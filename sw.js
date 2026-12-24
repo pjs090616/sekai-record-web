@@ -4,8 +4,9 @@
  * 모든 경로를 self.location 기준 상대 경로로 풀기 때문에
  * https://<계정>.github.io/sekai-record-web/ 같은 하위 경로에서도 그대로 동작한다.
  * 정적 파일은 캐시 우선, 한섭 전곡 DB(songs_kr.json)는 최신 우선(실패 시 캐시)으로 응답한다.
+ * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.1.0';
+const VERSION = 'v1.2.0';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 
@@ -20,6 +21,7 @@ const ASSETS = [
   './index.html',
   './css/app.css',
   './js/logic.js',
+  './js/cloud.js',
   './js/app.js',
   './manifest.json',
   './data/songs_kr.json',
@@ -53,6 +55,13 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+
+  // Firebase(익명 로그인 · Firestore) 와 gstatic SDK 요청은 절대 캐시하지 않고 그대로 네트워크로 보낸다.
+  // (같은 출처가 아니라 아래 origin 검사에서도 그냥 빠져나간다 — 명시적으로 한 번 더 적어 둔다.)
+  if (url.hostname === 'firestore.googleapis.com' || url.hostname === 'identitytoolkit.googleapis.com' ||
+      url.hostname === 'securetoken.googleapis.com' || url.hostname === 'www.gstatic.com') {
+    return;
+  }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.indexOf(SCOPE_URL.pathname) !== 0) return; // 이 앱의 범위(scope) 밖
 

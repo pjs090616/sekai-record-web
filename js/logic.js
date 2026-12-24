@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.1';
+  var APP_VERSION = '1.2';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -22,6 +22,13 @@
   var MAX_LOGS = 5000;
   var INQUIRY_EMAIL = 'pjs.852412@gmail.com';
   var CATALOG_PATH = './data/songs_kr.json';
+  /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
+  var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var SHARE_CODE_LENGTH = 6;
+  var MAX_SHARED_RECORDS = 400;
+  var MAX_SHARED_RECENT = 10;
+  /** 공유 문서(profiles/{uid})가 Firestore 1MB 제한을 넘지 않도록 잡아 두는 글자 수 상한 */
+  var MAX_SHARED_CHARS = 250000;
   var STORAGE_NAME = 'sekai_record_prefs';
   var STORAGE_KEY = 'sekai_data';
 
@@ -1129,6 +1136,240 @@
     return syncCatalog(data, catalog);
   }
 
+  // ---------------------------------------------------------------- 친구 공유 (프로필 · 채보 기록)
+
+  function defaultShareRandom() {
+    try {
+      if (global.crypto && typeof global.crypto.getRandomValues === 'function') {
+        var arr = new Uint32Array(1);
+        global.crypto.getRandomValues(arr);
+        return arr[0] / 4294967296;
+      }
+    } catch (e) { /* 아래 Math.random 으로 대체 */ }
+    return Math.random();
+  }
+
+  /** 6자리 친구 코드를 만든다 (예: SK4829). rand 는 0~1 난수 함수(검증용). */
+  function generateShareCode(rand) {
+    var r = typeof rand === 'function' ? rand : defaultShareRandom;
+    var out = '';
+    for (var i = 0; i < SHARE_CODE_LENGTH; i++) {
+      var v = r();
+      if (!(v >= 0 && v < 1)) v = 0;
+      out += SHARE_CODE_ALPHABET.charAt(Math.floor(v * SHARE_CODE_ALPHABET.length) % SHARE_CODE_ALPHABET.length);
+    }
+    return out;
+  }
+
+  /** 입력된 친구 코드를 정리한다: 대문자 · 영숫자만 · 최대 6자리. */
+  function normalizeShareCode(raw) {
+    return String(raw == null ? '' : raw).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, SHARE_CODE_LENGTH);
+  }
+
+  /** 6자리 대문자·숫자(0 · O · 1 · I 제외)인지 검사한다. */
+  function isValidShareCode(code) {
+    return typeof code === 'string' && /^[A-HJ-NP-Z2-9]{6}$/.test(code);
+  }
+
+  /** 사용자가 직접 적은 기록(상태 · 스코어 · 판정 · 메모 중 하나라도 있음). 카탈로그 기본값은 제외. */
+  function recHasPlayerData(rec) {
+    if (!rec) return false;
+    if (rec.status !== 'NONE') return true;
+    if (rec.score != null) return true;
+    if (recHasJudgment(rec)) return true;
+    return !!(rec.memo && String(rec.memo).trim() !== '');
+  }
+
+  /**
+   * 공유용 채보 기록 목록: 사용자가 실제로 남긴 기록만(미플레이 카탈로그 기본값 제외),
+   * 최근 수정순으로 최대 maxCount개. 문서 크기 상한(MAX_SHARED_CHARS)을 넘지 않게 자른다.
+   */
+  function sharedRecordEntries(data, maxCount) {
+    var cap = maxCount == null ? MAX_SHARED_RECORDS : Math.max(0, Math.trunc(maxCount));
+    var songs = (data && data.songs) || [];
+    var rows = [];
+    for (var i = 0; i < songs.length; i++) {
+      var song = songs[i];
+      if (!song || !song.records) continue;
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        var rec = song.records[diff];
+        if (!recHasPlayerData(rec)) continue;
+        var acc = accuracyPercent(rec);
+        rows.push({
+          songId: String(song.id || '').slice(0, 80),
+          title: String(song.title || '').slice(0, 80),
+          altTitle: String(song.altTitle || '').slice(0, 80),
+          unit: unitFromName(song.unit),
+          difficulty: diff,
+          level: rec.level > 0 ? rec.level : 0,
+          status: statusFromName(rec.status),
+          score: rec.score == null ? null : Math.max(0, Math.trunc(rec.score)),
+          accuracy: acc == null ? null : Math.round(acc * 100) / 100,
+          memo: String(rec.memo == null ? '' : rec.memo).trim().slice(0, 200),
+          updatedAt: rec.updatedAt || 0
+        });
+      }
+    }
+    rows.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+    var out = [];
+    var chars = 0;
+    for (var k = 0; k < rows.length && out.length < cap; k++) {
+      var row = rows[k];
+      delete row.updatedAt;
+      var size = JSON.stringify(row).length;
+      if (out.length > 0 && chars + size > MAX_SHARED_CHARS) break;
+      chars += size;
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** 공유용 최근 플레이(playLogs 최신순 최대 10개). 원제·레벨은 곡 정보에서 채운다. */
+  function sharedRecentPlays(data, maxCount) {
+    var cap = maxCount == null ? MAX_SHARED_RECENT : Math.max(0, Math.trunc(maxCount));
+    var songs = (data && data.songs) || [];
+    var logs = (data && data.playLogs) || [];
+    var byId = {};
+    for (var i = 0; i < songs.length; i++) if (songs[i]) byId[songs[i].id] = songs[i];
+    var out = [];
+    for (var j = 0; j < logs.length && out.length < cap; j++) {
+      var log = logs[j];
+      if (!log) continue;
+      var diff = difficultyFromName(log.difficulty);
+      if (!diff) continue;
+      var song = log.songId ? byId[log.songId] : null;
+      var rec = song && song.records ? song.records[diff] : null;
+      out.push({
+        songTitle: String(log.songTitle || '').slice(0, 80),
+        altTitle: song ? String(song.altTitle || '').slice(0, 80) : '',
+        difficulty: diff,
+        level: rec && rec.level > 0 ? rec.level : 0,
+        status: statusFromName(log.status),
+        score: log.score == null ? null : Math.max(0, Math.trunc(log.score)),
+        accuracy: log.accuracy == null ? null : Math.round(Number(log.accuracy) * 100) / 100,
+        playedAt: log.timestamp > 0 ? new Date(log.timestamp).toISOString() : ''
+      });
+    }
+    return out;
+  }
+
+  /** 공유 프로필의 요약 통계(통계 탭의 overallStats 와 같은 값). */
+  function sharedStats(data) {
+    var overall = overallStats((data && data.songs) || []);
+    return {
+      totalSongs: overall.songCount,
+      recordedCharts: overall.chartCount,
+      clearCount: overall.clearCount,
+      fcCount: overall.fcCount,
+      apCount: overall.apCount
+    };
+  }
+
+  /**
+   * Firestore profiles/{uid} 문서에 넣을 공유 프로필을 만든다.
+   * (uid 와 저장 시각은 cloud.js 가 붙인다.)
+   */
+  function buildSharedProfile(data, opts) {
+    opts = opts || {};
+    var profile = (data && data.profile) || defaultProfile();
+    var code = normalizeShareCode(opts.shareCode || '');
+    return {
+      shareCode: isValidShareCode(code) ? code : '',
+      nickname: String(profile.nickname == null ? '' : profile.nickname).trim().slice(0, 20) || '이치카 팬',
+      rank: clamp(Math.trunc(Number(profile.playerRank) || 0), 0, 9999),
+      favoriteUnit: unitFromName(profile.favoriteUnit),
+      favoriteCharacter: String(profile.favoriteCharacter == null ? '' : profile.favoriteCharacter).trim().slice(0, 30) || '호시노 이치카',
+      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200),
+      isPublic: opts.isPublic !== false,
+      stats: sharedStats(data),
+      recentPlays: sharedRecentPlays(data),
+      records: sharedRecordEntries(data),
+      schemaVersion: 1,
+      updatedAt: opts.updatedAt || new Date().toISOString()
+    };
+  }
+
+  function parseSharedTime(value) {
+    if (typeof value === 'string') return Date.parse(value) || 0;
+    if (typeof value === 'number') return value;
+    if (value && typeof value === 'object') {
+      if (typeof value.toDate === 'function') {
+        try { return value.toDate().getTime() || 0; } catch (e) { return 0; }
+      }
+      if (typeof value.seconds === 'number') return value.seconds * 1000;
+    }
+    return 0;
+  }
+
+  /** 친구 문서(Firestore 에서 읽은 값)를 화면에 안전하게 그릴 수 있는 형태로 다듬는다. */
+  function parseSharedProfile(o) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var stats = (o.stats && typeof o.stats === 'object') ? o.stats : {};
+    var rawRecords = Array.isArray(o.records) ? o.records : [];
+    var records = [];
+    for (var i = 0; i < rawRecords.length && records.length < MAX_SHARED_RECORDS; i++) {
+      var r = rawRecords[i];
+      if (!r || typeof r !== 'object') continue;
+      var rdiff = difficultyFromName(optString(r, 'difficulty'));
+      if (!rdiff) continue;
+      var racc = null;
+      if (r.accuracy != null && isFinite(Number(r.accuracy))) racc = Number(r.accuracy);
+      records.push({
+        songId: optString(r, 'songId').slice(0, 80),
+        title: optString(r, 'title').trim().slice(0, 80),
+        altTitle: optString(r, 'altTitle').trim().slice(0, 80),
+        unit: unitFromName(optString(r, 'unit')),
+        difficulty: rdiff,
+        level: clamp(optInt(r, 'level', 0), 0, MAX_LEVEL),
+        status: statusFromName(optString(r, 'status')),
+        score: atLeastZero(optNullableInt(r, 'score')),
+        accuracy: racc,
+        memo: optString(r, 'memo').slice(0, 200)
+      });
+    }
+    var rawRecent = Array.isArray(o.recentPlays) ? o.recentPlays : [];
+    var recent = [];
+    for (var j = 0; j < rawRecent.length && recent.length < MAX_SHARED_RECENT; j++) {
+      var p = rawRecent[j];
+      if (!p || typeof p !== 'object') continue;
+      var pdiff = difficultyFromName(optString(p, 'difficulty'));
+      if (!pdiff) continue;
+      var pacc = null;
+      if (p.accuracy != null && isFinite(Number(p.accuracy))) pacc = Number(p.accuracy);
+      recent.push({
+        songTitle: optString(p, 'songTitle').trim().slice(0, 80),
+        altTitle: optString(p, 'altTitle').trim().slice(0, 80),
+        difficulty: pdiff,
+        level: clamp(optInt(p, 'level', 0), 0, MAX_LEVEL),
+        status: statusFromName(optString(p, 'status')),
+        score: atLeastZero(optNullableInt(p, 'score')),
+        accuracy: pacc,
+        playedAt: optString(p, 'playedAt').slice(0, 40)
+      });
+    }
+    return {
+      uid: optString(o, 'uid').slice(0, 80),
+      shareCode: normalizeShareCode(optString(o, 'shareCode')),
+      nickname: optString(o, 'nickname').trim().slice(0, 20) || '이름 없는 친구',
+      rank: clamp(optInt(o, 'rank', 1), 0, 9999),
+      favoriteUnit: unitFromName(optString(o, 'favoriteUnit')),
+      favoriteCharacter: optString(o, 'favoriteCharacter').trim().slice(0, 30),
+      bio: optString(o, 'bio').slice(0, 200),
+      isPublic: optBoolean(o, 'isPublic', false),
+      stats: {
+        totalSongs: Math.max(0, optInt(stats, 'totalSongs', 0)),
+        recordedCharts: Math.max(0, optInt(stats, 'recordedCharts', 0)),
+        clearCount: Math.max(0, optInt(stats, 'clearCount', 0)),
+        fcCount: Math.max(0, optInt(stats, 'fcCount', 0)),
+        apCount: Math.max(0, optInt(stats, 'apCount', 0))
+      },
+      recentPlays: recent,
+      records: records,
+      updatedAt: parseSharedTime(o.updatedAt)
+    };
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -1143,6 +1384,10 @@
     MAX_LOGS: MAX_LOGS,
     INQUIRY_EMAIL: INQUIRY_EMAIL,
     CATALOG_PATH: CATALOG_PATH,
+    SHARE_CODE_ALPHABET: SHARE_CODE_ALPHABET,
+    SHARE_CODE_LENGTH: SHARE_CODE_LENGTH,
+    MAX_SHARED_RECORDS: MAX_SHARED_RECORDS,
+    MAX_SHARED_RECENT: MAX_SHARED_RECENT,
     STORAGE_NAME: STORAGE_NAME,
     STORAGE_KEY: STORAGE_KEY,
     UNITS: UNITS,
@@ -1237,7 +1482,18 @@
     saveRecord: saveRecord,
     deleteRecord: deleteRecord,
     replaceAll: replaceAll,
-    resyncCatalog: resyncCatalog
+    resyncCatalog: resyncCatalog,
+
+    generateShareCode: generateShareCode,
+    normalizeShareCode: normalizeShareCode,
+    isValidShareCode: isValidShareCode,
+    recHasPlayerData: recHasPlayerData,
+    sharedRecordEntries: sharedRecordEntries,
+    sharedRecentPlays: sharedRecentPlays,
+    sharedStats: sharedStats,
+    buildSharedProfile: buildSharedProfile,
+    parseSharedTime: parseSharedTime,
+    parseSharedProfile: parseSharedProfile
   };
 
   global.SekaiLogic = SekaiLogic;

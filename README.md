@@ -1,4 +1,4 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.2)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
 Android 앱 **세카이 레코드 v1.1** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며,
@@ -6,8 +6,8 @@ Android 앱 **세카이 레코드 v1.1** 의 데이터(`songs_kr.json` — 654�
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
 - **빌드 도구가 필요 없습니다.** 순수 HTML · CSS · ES6 JavaScript 라서 저장소에 올리면 끝입니다.
-- **이벤트 순위 · 크리스탈/가챠 기능은 없습니다.** 하단 탭은 **곡 기록 · 통계 · 설정** 3개뿐입니다.
-- 모든 기록은 **이 브라우저(기기)의 localStorage** 에만 저장됩니다. 서버로 보내는 데이터는 없습니다.
+- **이벤트 순위 · 크리스탈/가챠 기능은 없습니다.** 하단 탭은 **곡 기록 · 통계 · 친구 · 설정** 4개입니다.
+- 기록은 기본적으로 **이 브라우저(기기)의 localStorage** 에만 저장됩니다. 친구 탭에서 **"공개하기"** 를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 **"내 공유 데이터 삭제"** 로 지울 수 있습니다.
 - 게임의 이미지 · 앨범 아트 · 음원은 포함하지 않았습니다. 아이콘도 직접 그린 오리지널 그래픽입니다.
 
 ---
@@ -16,12 +16,14 @@ Android 앱 **세카이 레코드 v1.1** 의 데이터(`songs_kr.json` — 654�
 
 ```
 sekai-record-pwa/
-├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결)
+├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 4탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #0D1B2A · 상대 경로)
-├── sw.js                      Service Worker (정적 자산 + songs_kr.json 오프라인 캐시)
-├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역)
-├── js/logic.js                공용 로직 (Android v1.1 의 Models/SekaiLogic/CatalogSync/Repository 이식)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 설정)
+├── sw.js                      Service Worker (정적 자산 + songs_kr.json 오프라인 캐시, v1.2.0)
+├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
+├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 친구 화면)
+├── js/logic.js                공용 로직 (Android v1.1 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 변환)
+├── js/cloud.js                Firebase 실시간 공유 (익명 로그인 · 친구 코드 · Firestore 읽기/쓰기 · 오프라인 폴백)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 친구 · 설정)
 ├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일)
 ├── icons/
 │   ├── apple-touch-icon.png   180×180 (iOS 홈 화면 아이콘)
@@ -29,6 +31,75 @@ sekai-record-pwa/
 │   └── icon-512.png           512×512
 └── README.md
 ```
+
+### 4. 친구 (실시간 공유) — v1.2 신규
+- **내 공유 카드**: 공유 상태(`비공개` / `공개 중`), 6자리 **친구 코드**(0·O·1·I 를 뺀 대문자·숫자, 1탭 복사 + `?friend=CODE` 링크 공유), **공개하기 / 최신 기록 올리기**,
+  **"전체 공개 목록에 표시" 토글**, **"내 공유 데이터 삭제"**, 마지막 동기화 시각.
+- **익명 로그인 (이메일·비밀번호 없음)**: "공개하기"를 누를 때 Firebase `signInAnonymously()` 로 조용히 로그인합니다.
+- **자동 동기화**: 공유 중이면 기록을 저장/삭제할 때 1.5초 뒤 최신 프로필·기록을 클라우드에 올립니다.
+- **친구 코드로 찾기**: 6자리 코드를 넣으면 공개된 친구 프로필을 찾아 전체 화면 프로필 모달로 보여 줍니다.
+  `?friend=CODE` 링크로 열면 친구 탭이 자동으로 열리고 그 프로필이 바로 뜹니다.
+- **공개 프로필 구경**: `전체 공개 목록에 표시`를 켠 사용자 최신순 최대 30명 (아바타 엠블럼 · 닉네임 · 최애 캐릭터 · 랭크 · AP/FC/클리어 · 마지막 업데이트).
+- **친구 프로필 상세 모달(읽기 전용)**: 친구 최애 유닛 그라디언트 헤더, AP/FC/클리어 요약 타일, 최근 플레이 10건,
+  기록한 곡 목록(곡명·원제 검색 + 난이도·상태 필터, 난이도/상태 배지, 스코어, 정확도, 메모).
+- **오프라인 안전**: Firebase SDK 는 필요할 때만 gstatic CDN 에서 불러오고, 인터넷이 없거나 CDN 에 닿지 않아도
+  기록 저장 · 검색 · 통계 · 설정은 그대로 동작합니다. Service Worker 는 Firebase 통신을 캐시하지 않습니다.
+- **올라가는 데이터**: `profiles/{uid}` 문서 1개 — 프로필, 요약 통계, 최근 플레이 10건, 사용자가 직접 기록한 채보만(최대 400건, 카탈로그 기본값 제외).
+  공개를 끄면(`isPublic: false`) 본인만 볼 수 있고, 삭제하면 문서가 바로 지워집니다.
+
+---
+
+## Firebase 설정 (친구 공유 켜기)
+
+Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에 이미 들어 있습니다.
+(`apiKey` 는 서버 비밀값이 아니라 공개 클라이언트 식별자이며, 보안은 아래 **Firestore 규칙**으로 합니다.)
+
+1. [Firebase Console](https://console.firebase.google.com/) → 프로젝트 `sekai-record`
+2. **빌드 → Authentication → 시작하기 → Sign-in method → 익명(Anonymous)** 을 **사용 설정**
+   (이걸 켜야 "공개하기"가 동작합니다. 끄혀 있으면 앱이 한국어로 안내합니다.)
+3. **빌드 → Firestore Database → 데이터베이스 만들기** (프로덕션 모드 · 리전 예: `asia-northeast3`)
+4. Firestore **규칙** 탭에 저장소 루트의 **`firestore.rules`** 내용을 그대로 붙여넣고 **게시**
+5. 끝! 앱의 **친구** 탭에서 "공개하기"를 누르면 친구 코드가 만들어지고 공개 목록에 나타납니다.
+
+### Firestore 보안 규칙 (`firestore.rules`)
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /profiles/{userId} {
+      // 공개(isPublic == true) 프로필은 누구나 읽기, 본인은 항상 자기 문서 읽기
+      allow read: if resource.data.isPublic == true
+                  || (request.auth != null && request.auth.uid == userId);
+      // 만들기 · 수정: 본인(익명 로그인 포함)만, 정해진 형식만
+      allow create, update: if request.auth != null
+                            && request.auth.uid == userId
+                            && request.resource.data.uid == userId
+                            && request.resource.data.shareCode is string
+                            && request.resource.data.shareCode.size() == 6
+                            && request.resource.data.nickname is string
+                            && request.resource.data.nickname.size() <= 20
+                            && request.resource.data.bio is string
+                            && request.resource.data.bio.size() <= 200
+                            && request.resource.data.rank is number
+                            && request.resource.data.favoriteUnit is string
+                            && request.resource.data.isPublic is bool
+                            && request.resource.data.stats is map
+                            && request.resource.data.recentPlays is list
+                            && request.resource.data.recentPlays.size() <= 10
+                            && request.resource.data.records is list
+                            && request.resource.data.records.size() <= 500
+                            && request.resource.data.updatedAt is string;
+      // 삭제: 본인만
+      allow delete: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
+```
+
+- 공개 목록과 친구 코드 검색은 모두 `where('isPublic', '==', true)` 조건을 붙인 쿼리라서 위 규칙과 정확히 맞물립니다. (복합 색인 불필요)
+- "전체 공개 목록에 표시"를 끄면 문서는 본인만 볼 수 있고, 목록·코드 검색에서도 보이지 않습니다.
+- 익명 로그인 계정은 앱을 지우면 다시 생기므로, 기기를 바꾸기 전에는 공유 데이터를 새 기기에서 다시 올리는 게 좋습니다.
 
 ---
 
@@ -53,6 +124,7 @@ sekai-record-pwa/
 
 ### 3. 설정
 - **프로필**: 닉네임(기본 `이치카 팬`), 플레이어 랭크, 즐겨찾는 유닛(기본 `Leo/need`), 최애 캐릭터(기본 `호시노 이치카`), 한 줄 메모
+  (프로필을 바꾸면 공유 중일 때 자동으로 최신 내용이 올라갑니다)
 - **테마**: 유닛 강조 테마 6종(기본 Leo/need 별하늘 블루 `#33AAEE` / `#0D1B2A`), 화면 모드 **시스템 · 다크 · 라이트**(기본 다크)
 - **JSON 백업 / 복원**: Android 앱의 `SekaiData` JSON과 **100% 호환**
   - 내보내기(`sekai-record-backup-YYYY-MM-DD.json`) · 클립보드 복사 · 파일에서 복원(검증 + 확인 대화상자)
@@ -60,6 +132,7 @@ sekai-record-pwa/
 - **한섭 전곡 DB 다시 동기화** (빠진 곡 · 빈 레벨만 채워 넣기, 내 기록은 유지)
 - **문의하기**: `mailto:pjs.852412@gmail.com` — 제목 `[세카이 레코드 문의] {닉네임}`, 본문에 앱·브라우저 버전 정보 자동 입력
 - **홈 화면에 추가** 안내(아이폰 Safari · 안드로이드 Chrome · PC), 그리고 "모든 기록은 이 브라우저(기기)에만 저장돼요." 안내
+  (친구 탭에서 공개를 켠 경우에만 클라우드에 올라간다는 설명 포함)
 
 ---
 
@@ -105,7 +178,7 @@ python3 -m http.server 8000
 
 1. `data/songs_kr.json` 을 새 한섭 전곡 DB로 교체합니다. (형식: `[{ "id", "title", "altTitle", "artist", "unit", "difficulties": { "EASY": 8, ... } }, ...]`)
 2. `js/logic.js` 의 `CATALOG_VERSION` 을 올립니다. (예: `1` → `2`) → 사용자 앱이 열릴 때 비파괴 병합을 다시 수행합니다.
-3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.1.0` → `v1.1.1`) → 새 파일을 캐시로 내려받습니다.
+3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.2.0` → `v1.2.1`) → 새 파일을 캐시로 내려받습니다.
 4. 커밋 · 푸시하면 끝. (앱을 두 번 열면 새 버전으로 바뀝니다)
 
 ---

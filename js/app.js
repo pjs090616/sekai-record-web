@@ -34,7 +34,10 @@
     refresh: '<path d="M20 12a8 8 0 1 1-2.35-5.65M20 4v4h-4"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
-    install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'
+    install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
+    cloud: '<path d="M7 18h10.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7.6 9.02 4.5 4.5 0 0 0 7 18z"/>',
+    share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.7M8.2 13.2l7.6 4.7"/>',
+    users: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1.3a3.2 3.2 0 0 0-2.4-3.1"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/>'
   };
 
   function icon(name, size, cls) {
@@ -53,7 +56,21 @@
     renderedTab: null,
     settingsMessage: '',
     installPrompt: null,
-    scrollTops: { songs: 0, stats: 0, settings: 0 },
+    scrollTops: { songs: 0, stats: 0, friends: 0, settings: 0 },
+    friends: {
+      listLoaded: false,
+      listLoading: false,
+      listError: '',
+      list: [],
+      searchCode: '',
+      searchBusy: false,
+      searchError: '',
+      searchInfo: '',
+      busy: false,
+      cardMessage: '',
+      cardError: false,
+      syncing: false
+    },
     songs: {
       query: '',
       unit: null,
@@ -811,6 +828,7 @@
               commit(L.deleteSong(data, songId));
               closeModal(entry);
               refreshAfterSongDelete();
+              scheduleCloudSync();
             }
           });
           break;
@@ -897,6 +915,7 @@
         if (!result.ok) { msg('곡명을 입력해 주세요.'); return; }
         commit(result.data);
         closeModal(entry);
+        scheduleCloudSync();
         if (initial) {
           if (detailEntry) detailEntry.refresh();
           refreshAfterSongChange(initial.id);
@@ -1022,6 +1041,7 @@
         closeModal(entry);
         if (detailEntry) detailEntry.refresh();
         refreshAfterSongChange(songId);
+        scheduleCloudSync();
         return;
       }
       if (action === 'rec-save') {
@@ -1052,6 +1072,7 @@
         closeModal(entry);
         if (detailEntry) detailEntry.refresh();
         refreshAfterSongChange(songId);
+        scheduleCloudSync();
       }
     });
     addModal(entry);
@@ -1402,7 +1423,7 @@
   function aboutSectionInner() {
     return '<div class="about-head">' + icon('sparkle', 18) + '<span class="about-title">세카이 레코드 v' + L.APP_VERSION + '</span></div>' +
       '<p class="about-lead">모든 기록은 이 브라우저(기기)에만 저장돼요.</p>' +
-      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.</p>';
+      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.\n친구 탭에서 "공개하기"를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 "내 공유 데이터 삭제"로 지울 수 있어요.</p>';
   }
 
   function isStandalone() {
@@ -1504,6 +1525,7 @@
     var mailLink = document.querySelector('#inquirySection a');
     if (mailLink) mailLink.setAttribute('href', inquiryMailto());
     setSettingsMessage('프로필을 저장했어요.');
+    scheduleCloudSync();
   }
 
   // ---------------------------------------------------------------- 백업 · 복원
@@ -1599,6 +1621,7 @@
       ui.settingsMessage = '백업을 복원했어요.';
       ui.scrollTops.settings = 0;
       renderTab();
+      scheduleCloudSync();
     };
     if (!catalog) {
       fetchCatalog().then(function (c) { catalog = c; finish(); }, function () { finish(); });
@@ -1635,6 +1658,627 @@
     refreshInstallSection();
   }
 
+  // ---------------------------------------------------------------- 친구 · 공유 화면 (Firebase)
+
+  function cloudAvailable() {
+    return !!(window.SekaiCloud && typeof window.SekaiCloud.publish === 'function');
+  }
+
+  function cloudMeta() {
+    if (!cloudAvailable()) return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '' };
+    return window.SekaiCloud.getMeta();
+  }
+
+  function cloudFriendly(err) {
+    if (window.SekaiCloud && typeof window.SekaiCloud.friendlyError === 'function') return window.SekaiCloud.friendlyError(err);
+    return '공유 기능을 사용할 수 없어요. 잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function profileEmblemHtml(unitName, size) {
+    var u = L.unitOf(unitName);
+    return '<span class="profile-emblem" style="background:' + u.color + '" aria-hidden="true">' + icon('star', size || 17) + '</span>';
+  }
+
+  function myShareCardInner() {
+    if (!cloudAvailable()) {
+      return '<div class="card-title">내 공유 카드</div>' +
+        '<p class="hint">이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.\n기록은 이 기기에 그대로 저장돼요.</p>';
+    }
+    var meta = cloudMeta();
+    var isOn = meta.shared && meta.isPublic;
+    var statusText = isOn ? '공개 중' : '비공개';
+    var synced = meta.lastSyncedAt > 0 ? '마지막 동기화 ' + L.relativeTime(meta.lastSyncedAt) : '아직 클라우드에 올린 기록이 없어요';
+    var busy = ui.friends.busy;
+    var html = '<div class="share-card-head">' +
+        '<div class="card-title">내 공유 카드</div>' +
+        '<span class="share-status ' + (isOn ? 'is-public' : 'is-private') + '">' + statusText + '</span>' +
+      '</div>' +
+      '<div class="caption" style="margin-top:0" id="shareSyncedLabel">' + esc(synced) + '</div>';
+
+    if (meta.shareCode) {
+      html += '<div class="code-box">' +
+          '<div class="code-label">내 친구 코드</div>' +
+          '<div class="friend-code" id="myFriendCode">' + esc(meta.shareCode) + '</div>' +
+          '<div class="code-actions">' +
+            '<button type="button" class="btn-outline btn-sm" data-action="share-copy-code">' + icon('copy', 15) + '코드 복사</button>' +
+            '<button type="button" class="btn-outline btn-sm" data-action="share-copy-link">' + icon('share', 15) + '링크 공유</button>' +
+          '</div>' +
+        '</div>';
+    }
+
+    if (ui.friends.cardMessage) {
+      html += '<div class="friend-message' + (ui.friends.cardError ? ' is-error' : '') + '" role="status">' + esc(ui.friends.cardMessage) + '</div>';
+    }
+
+    if (!meta.shared) {
+      html += '<button type="button" class="btn-primary btn-block" data-action="share-publish"' + (busy ? ' disabled' : '') + '>' + icon('cloud', 17) + (busy ? '올리는 중…' : '공개하기') + '</button>' +
+        '<div class="caption">내 프로필과 기록한 채보를 클라우드(Firebase)에 올리고 6자리 친구 코드를 만들어요.\n이메일 · 비밀번호 없이 익명으로 시작해요.</div>';
+    } else {
+      html += '<button type="button" class="btn-primary btn-block" data-action="share-sync"' + (busy ? ' disabled' : '') + '>' + icon('refresh', 17) + (busy ? '올리는 중…' : '최신 기록 올리기') + '</button>' +
+        '<div class="switch-row">' +
+          '<div class="switch-text"><div class="switch-title">전체 공개 목록에 표시</div>' +
+            '<div class="switch-sub">켜면 친구 코드로 찾거나 공개 목록에서 볼 수 있어요</div></div>' +
+          '<button type="button" class="switch' + (meta.isPublic ? ' is-on' : '') + '" role="switch" aria-checked="' + (meta.isPublic ? 'true' : 'false') + '" aria-label="전체 공개 목록에 표시" data-action="share-toggle-public"' + (busy ? ' disabled' : '') + '><span></span></button>' +
+        '</div>' +
+        '<button type="button" class="text-btn danger-text" data-action="share-delete"' + (busy ? ' disabled' : '') + '>내 공유 데이터 삭제</button>';
+    }
+
+    html += '<div class="caption">공개를 켜면 전체 목록 + 친구 코드로 누구나 볼 수 있고, 끄면 나만 볼 수 있어요!\n공유 중에는 기록을 저장할 때마다 최신 내용이 자동으로 올라가요.</div>';
+    return html;
+  }
+
+  function publicProfileCardHtml(p) {
+    var u = L.unitOf(p.favoriteUnit);
+    var updated = p.updatedAt ? L.relativeTime(p.updatedAt) + ' 업데이트' : '업데이트 시각 없음';
+    return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname) + ' 프로필 보기">' +
+        profileEmblemHtml(p.favoriteUnit) +
+        '<span class="profile-card-body">' +
+          '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span><span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
+          '<span class="profile-card-sub"><span class="unit-dot" style="background:' + u.color + '"></span>' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</span>' +
+          '<span class="profile-card-stats">AP ' + p.stats.apCount + ' · FC ' + p.stats.fcCount + ' · 클리어 ' + p.stats.clearCount + ' <span class="profile-card-sep">·</span> 기록 ' + p.records.length + '채보</span>' +
+          '<span class="profile-card-time">' + esc(updated) + '</span>' +
+        '</span>' +
+        icon('chevronRight', 18, 'chev') +
+      '</button>';
+  }
+
+  function publicListInner() {
+    if (ui.friends.listLoading) {
+      return '<div class="friend-list-state"><div class="spinner" aria-hidden="true"></div><div class="hint">공개 프로필을 불러오는 중이에요…</div></div>';
+    }
+    if (ui.friends.listError) {
+      return '<p class="hint">' + esc(ui.friends.listError) + '</p>' +
+        '<button type="button" class="btn-outline btn-block" data-action="friend-retry-list">다시 불러오기</button>';
+    }
+    if (!ui.friends.list.length) {
+      return '<p class="hint">아직 공개로 올린 프로필이 없어요.\n내 공유 카드에서 "공개하기"를 누르면 이 목록에 가장 먼저 나타나요.</p>';
+    }
+    return '<div class="profile-list">' + ui.friends.list.map(publicProfileCardHtml).join('') + '</div>';
+  }
+
+  function refreshMyShareCard() {
+    var el = $('myShareCard');
+    if (el) el.innerHTML = myShareCardInner();
+  }
+
+  function refreshPublicList() {
+    var el = $('publicListBody');
+    if (el) el.innerHTML = publicListInner();
+  }
+
+  function updateFriendSearchMessage() {
+    var el = $('friendSearchMessage');
+    if (!el) return;
+    if (ui.friends.searchError) {
+      el.innerHTML = '<div class="friend-message is-error" role="alert">' + esc(ui.friends.searchError) + '</div>';
+    } else if (ui.friends.searchInfo) {
+      el.innerHTML = '<div class="friend-message" role="status">' + esc(ui.friends.searchInfo) + '</div>';
+    } else {
+      el.innerHTML = '';
+    }
+  }
+
+  function refreshFriendSearchButton() {
+    var btn = $('friendSearchBtn');
+    if (!btn) return;
+    btn.disabled = ui.friends.searchBusy;
+    btn.innerHTML = icon('users', 16) + (ui.friends.searchBusy ? '찾는 중…' : '친구 찾기');
+  }
+
+  var friendCodeTimer = null;
+
+  function bindFriendCodeInput() {
+    var input = $('friendCodeInput');
+    var clear = $('friendCodeClear');
+    if (!input) return;
+    input.addEventListener('input', function () {
+      ui.friends.searchCode = input.value.slice(0, 10);
+      if (clear) clear.hidden = !input.value;
+      if (ui.friends.searchError || ui.friends.searchInfo) {
+        clearTimeout(friendCodeTimer);
+        friendCodeTimer = setTimeout(function () {
+          ui.friends.searchError = '';
+          ui.friends.searchInfo = '';
+          updateFriendSearchMessage();
+        }, 140);
+      }
+    });
+    input.addEventListener('search', function () { searchFriendByCode(); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        searchFriendByCode();
+      }
+    });
+    if (clear) {
+      clear.addEventListener('click', function () {
+        input.value = '';
+        ui.friends.searchCode = '';
+        clear.hidden = true;
+        ui.friends.searchError = '';
+        ui.friends.searchInfo = '';
+        updateFriendSearchMessage();
+        input.focus();
+      });
+    }
+  }
+
+  function renderFriendsScreen() {
+    $('screen').innerHTML =
+      '<div class="screen-col">' +
+        '<header class="topbar"><div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">친구 코드로 서로의 채보 기록을 구경해요</p></div></header>' +
+        '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
+          '<section class="section-card" id="myShareCard">' + myShareCardInner() + '</section>' +
+          '<section class="section-card" id="friendSearchCard">' +
+            '<div class="card-title">친구 코드로 찾기</div>' +
+            '<div class="search-box friend-code-search">' + icon('search', 18) +
+              '<input id="friendCodeInput" type="search" placeholder="6자리 친구 코드 (예: SK4829)" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="친구 코드 입력" value="' + esc(ui.friends.searchCode) + '">' +
+              '<button type="button" id="friendCodeClear" class="search-clear" aria-label="친구 코드 지우기"' + (ui.friends.searchCode ? '' : ' hidden') + '>' + icon('close', 13) + '</button>' +
+            '</div>' +
+            '<button type="button" class="btn-primary btn-block" id="friendSearchBtn" data-action="friend-search"' + (ui.friends.searchBusy ? ' disabled' : '') + '>' + icon('users', 16) + (ui.friends.searchBusy ? '찾는 중…' : '친구 찾기') + '</button>' +
+            '<div id="friendSearchMessage"></div>' +
+            '<div class="caption">친구가 "전체 공개 목록에 표시"를 켠 경우에만 코드로 찾을 수 있어요.</div>' +
+          '</section>' +
+          '<section class="section-card" id="publicListCard">' +
+            '<div class="card-title">공개 프로필 구경</div>' +
+            '<div id="publicListBody">' + publicListInner() + '</div>' +
+          '</section>' +
+        '</div></div>' +
+      '</div>';
+    bindFriendCodeInput();
+    updateFriendSearchMessage();
+    ensurePublicList();
+  }
+
+  function ensurePublicList(force) {
+    if (!cloudAvailable()) {
+      ui.friends.listError = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.';
+      refreshPublicList();
+      return;
+    }
+    if (ui.friends.listLoading) return;
+    if (ui.friends.listLoaded && !force) return;
+    ui.friends.listLoading = true;
+    ui.friends.listError = '';
+    if (ui.tab === 'friends') refreshPublicList();
+    window.SekaiCloud.fetchPublicList().then(function (list) {
+      ui.friends.listLoading = false;
+      ui.friends.listLoaded = true;
+      ui.friends.list = list || [];
+      if (ui.tab === 'friends') refreshPublicList();
+    }, function (err) {
+      ui.friends.listLoading = false;
+      ui.friends.listError = cloudFriendly(err);
+      if (ui.tab === 'friends') refreshPublicList();
+    });
+  }
+
+  // ------------------------------------------------ 내 공유 카드 동작
+
+  function publishMyShare() {
+    if (ui.friends.busy) return;
+    if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
+    ui.friends.busy = true;
+    ui.friends.cardMessage = '';
+    if (ui.tab === 'friends') refreshMyShareCard();
+    window.SekaiCloud.publish(data, { isPublic: true }).then(function (res) {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = '내 기록을 공개했어요! 친구 코드 ' + res.meta.shareCode + ' 를 친구에게 알려 주세요.';
+      ui.friends.cardError = false;
+      if (ui.tab === 'friends') refreshMyShareCard();
+      ui.friends.listLoaded = false;
+      ensurePublicList(true);
+    }, function (err) {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = cloudFriendly(err);
+      ui.friends.cardError = true;
+      if (ui.tab === 'friends') refreshMyShareCard();
+    });
+  }
+
+  function syncMyShare() {
+    if (ui.friends.busy) return;
+    if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
+    var meta = cloudMeta();
+    ui.friends.busy = true;
+    ui.friends.cardMessage = '';
+    if (ui.tab === 'friends') refreshMyShareCard();
+    window.SekaiCloud.publish(data, { isPublic: meta.isPublic, shareCode: meta.shareCode }).then(function () {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = '최신 기록을 클라우드에 올렸어요.';
+      ui.friends.cardError = false;
+      if (ui.tab === 'friends') refreshMyShareCard();
+    }, function (err) {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = cloudFriendly(err);
+      ui.friends.cardError = true;
+      if (ui.tab === 'friends') refreshMyShareCard();
+    });
+  }
+
+  function toggleMyPublic() {
+    if (ui.friends.busy) return;
+    if (!cloudAvailable()) return;
+    var meta = cloudMeta();
+    if (!meta.shared) return;
+    var next = !meta.isPublic;
+    ui.friends.busy = true;
+    ui.friends.cardMessage = '';
+    if (ui.tab === 'friends') refreshMyShareCard();
+    window.SekaiCloud.setPublic(data, next).then(function () {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = next
+        ? '전체 공개 목록에 표시했어요. 이제 친구 코드로 누구나 찾을 수 있어요.'
+        : '공개를 껐어요. 이제 내 기록은 나만 볼 수 있어요.';
+      ui.friends.cardError = false;
+      if (ui.tab === 'friends') refreshMyShareCard();
+      ui.friends.listLoaded = false;
+      ensurePublicList(true);
+    }, function (err) {
+      ui.friends.busy = false;
+      ui.friends.cardMessage = cloudFriendly(err);
+      ui.friends.cardError = true;
+      if (ui.tab === 'friends') refreshMyShareCard();
+    });
+  }
+
+  function deleteMyShare() {
+    if (ui.friends.busy) return;
+    if (!cloudAvailable()) return;
+    confirmDialog({
+      title: '내 공유 데이터를 삭제할까요?',
+      message: '클라우드에 올린 프로필과 채보 기록, 친구 코드가 모두 삭제돼요.\n이 기기의 기록은 그대로 남아 있어요.',
+      confirmLabel: '삭제',
+      dismissLabel: '취소',
+      danger: true,
+      onConfirm: function () {
+        ui.friends.busy = true;
+        ui.friends.cardMessage = '';
+        if (ui.tab === 'friends') refreshMyShareCard();
+        window.SekaiCloud.deleteMyShare().then(function () {
+          ui.friends.busy = false;
+          ui.friends.cardMessage = '클라우드에 올린 공유 데이터를 삭제했어요. 이 기기의 기록은 그대로 있어요.';
+          ui.friends.cardError = false;
+          if (ui.tab === 'friends') refreshMyShareCard();
+          ui.friends.listLoaded = false;
+          ensurePublicList(true);
+        }, function (err) {
+          ui.friends.busy = false;
+          ui.friends.cardMessage = cloudFriendly(err);
+          ui.friends.cardError = true;
+          if (ui.tab === 'friends') refreshMyShareCard();
+        });
+      }
+    });
+  }
+
+  function copyTextWithToast(text, okMessage, failMessage) {
+    var ok = function () { showToast(okMessage); };
+    var fail = function () {
+      if (legacyCopy(text)) ok();
+      else showToast(failMessage || '클립보드에 복사하지 못했어요.');
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(ok, fail);
+    } else {
+      fail();
+    }
+  }
+
+  function shareLinkFor(code) {
+    var base = String(window.location.href).split('#')[0].split('?')[0];
+    return base + '?friend=' + encodeURIComponent(code);
+  }
+
+  function shareMyCode() {
+    var meta = cloudMeta();
+    if (!meta.shareCode) return;
+    copyTextWithToast(meta.shareCode, '친구 코드를 복사했어요: ' + meta.shareCode);
+  }
+
+  function shareMyLink() {
+    var meta = cloudMeta();
+    if (!meta.shareCode) return;
+    var url = shareLinkFor(meta.shareCode);
+    if (navigator.share) {
+      try {
+        navigator.share({ title: '세카이 레코드', text: '내 세카이 레코드 채보 기록을 구경해 보세요! 친구 코드: ' + meta.shareCode, url: url }).catch(function () {});
+        return;
+      } catch (e) { /* 공유 시트를 못 쓰면 링크 복사로 대체 */ }
+    }
+    copyTextWithToast(url, '공유 링크를 복사했어요.', '링크를 복사하지 못했어요.');
+  }
+
+  // ------------------------------------------------ 친구 코드로 찾기 · 프로필 모달
+
+  function searchFriendByCode() {
+    if (ui.friends.searchBusy) return;
+    if (friendCodeTimer) { clearTimeout(friendCodeTimer); friendCodeTimer = null; }
+    var input = $('friendCodeInput');
+    var raw = input ? input.value : ui.friends.searchCode;
+    var code = L.normalizeShareCode(raw);
+    ui.friends.searchCode = code;
+    if (input) input.value = code;
+    var clear = $('friendCodeClear');
+    if (clear) clear.hidden = !code;
+    ui.friends.searchError = '';
+    ui.friends.searchInfo = '';
+    if (!code) {
+      ui.friends.searchError = '친구 코드를 입력해 주세요.';
+      updateFriendSearchMessage();
+      return;
+    }
+    if (!L.isValidShareCode(code)) {
+      ui.friends.searchError = '친구 코드는 6자리 영문 대문자 · 숫자예요. (0 · O · 1 · I 는 쓰지 않아요)';
+      updateFriendSearchMessage();
+      return;
+    }
+    if (!cloudAvailable()) {
+      ui.friends.searchError = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.';
+      updateFriendSearchMessage();
+      return;
+    }
+    ui.friends.searchBusy = true;
+    refreshFriendSearchButton();
+    ui.friends.searchInfo = '친구 코드 ' + code + ' 의 프로필을 찾는 중이에요…';
+    updateFriendSearchMessage();
+    window.SekaiCloud.fetchByCode(code).then(function (profile) {
+      ui.friends.searchBusy = false;
+      refreshFriendSearchButton();
+      if (!profile) {
+        ui.friends.searchInfo = '';
+        ui.friends.searchError = '코드 ' + code + ' 에 해당하는 공개 프로필을 찾지 못했어요.\n친구가 "전체 공개 목록에 표시"를 켰는지, 코드가 맞는지 확인해 주세요.';
+        if (ui.tab === 'friends') updateFriendSearchMessage();
+        return;
+      }
+      ui.friends.searchInfo = '';
+      ui.friends.searchError = '';
+      if (ui.tab === 'friends') updateFriendSearchMessage();
+      openFriendProfile(profile);
+    }, function (err) {
+      ui.friends.searchBusy = false;
+      refreshFriendSearchButton();
+      ui.friends.searchInfo = '';
+      ui.friends.searchError = cloudFriendly(err);
+      if (ui.tab === 'friends') updateFriendSearchMessage();
+    });
+  }
+
+  function friendDiffChipsHtml(selected) {
+    var html = '<button type="button" class="chip' + (selected == null ? ' selected' : '') + '" data-action="friend-pick-diff" data-diff="">난이도 전체</button>';
+    L.DIFFICULTIES.forEach(function (d) {
+      var sel = selected === d.name;
+      html += '<button type="button" class="chip' + (sel ? ' selected' : '') + '" data-action="friend-pick-diff" data-diff="' + d.name + '">' + esc(d.label) + '</button>';
+    });
+    return html;
+  }
+
+  function friendStatusChipsHtml(selected) {
+    var html = '<button type="button" class="chip' + (selected == null ? ' selected' : '') + '" data-action="friend-pick-status" data-status="">상태 전체</button>';
+    L.STATUSES.forEach(function (s) {
+      var sel = selected === s.name;
+      html += '<button type="button" class="chip' + (sel ? ' selected' : '') + '" data-action="friend-pick-status" data-status="' + s.name + '">' + esc(s.label) + '</button>';
+    });
+    return html;
+  }
+
+  function friendRecentRowHtml(r) {
+    var d = L.DIFFICULTY_BY_NAME[r.difficulty];
+    var parts = [];
+    if (r.level > 0) parts.push('Lv ' + r.level);
+    if (r.score != null) parts.push('스코어 ' + L.formatNumber(r.score));
+    if (r.accuracy != null) parts.push('정확도 ' + L.formatAccuracy(r.accuracy));
+    if (r.playedAt) {
+      var t = Date.parse(r.playedAt);
+      if (t > 0) parts.push(L.relativeTime(t));
+    }
+    return '<div class="friend-recent">' +
+      '<div class="tl-top"><span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
+        '<span class="tl-title">' + esc(r.songTitle) + '</span>' +
+        '<span class="badge small ' + recordStatusClass(r.status) + '">' + esc(L.statusLabel(r.status)) + '</span></div>' +
+      (r.altTitle ? '<div class="tl-parts">' + esc(r.altTitle) + '</div>' : '') +
+      (parts.length ? '<div class="tl-parts">' + esc(parts.join(' · ')) + '</div>' : '') +
+    '</div>';
+  }
+
+  function friendRecordRowHtml(r) {
+    var d = L.DIFFICULTY_BY_NAME[r.difficulty];
+    var u = L.unitOf(r.unit);
+    var meta = [];
+    if (r.score != null) meta.push('스코어 ' + L.formatNumber(r.score));
+    if (r.accuracy != null) meta.push('정확도 ' + L.formatAccuracy(r.accuracy));
+    return '<div class="friend-record">' +
+      '<div class="friend-record-title-row"><span class="friend-record-title">' + esc(r.title) + '</span>' +
+        (r.altTitle ? '<span class="friend-record-alt">' + esc(r.altTitle) + '</span>' : '') + '</div>' +
+      '<div class="friend-record-meta">' +
+        '<span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
+        '<span class="friend-record-level">' + (r.level > 0 ? 'Lv ' + r.level : 'Lv -') + '</span>' +
+        '<span class="badge small ' + recordStatusClass(r.status) + '">' + esc(L.statusLabel(r.status)) + '</span>' +
+        '<span class="unit-dot" style="background:' + u.color + '"></span>' +
+        (meta.length ? '<span class="friend-record-parts">' + esc(meta.join(' · ')) + '</span>' : '') +
+      '</div>' +
+      (r.memo ? '<div class="friend-record-memo">' + esc(r.memo) + '</div>' : '') +
+    '</div>';
+  }
+
+  function filterFriendRecords(records, view) {
+    var q = String(view.query || '').trim().toLowerCase();
+    return (records || []).filter(function (r) {
+      if (view.difficulty && r.difficulty !== view.difficulty) return false;
+      if (view.status && r.status !== view.status) return false;
+      if (q) {
+        var hay = (String(r.title || '') + ' ' + String(r.altTitle || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+  }
+
+  function friendProfileModalInner(p, view) {
+    var theme = L.themeFor(p.favoriteUnit);
+    var u = L.unitOf(p.favoriteUnit);
+    var s = p.stats;
+    var filtered = filterFriendRecords(p.records, view);
+    var recents = p.recentPlays.length
+      ? p.recentPlays.map(friendRecentRowHtml).join('')
+      : '<p class="hint">아직 최근 플레이 기록이 없어요.</p>';
+    var recordsHtml = filtered.length
+      ? filtered.map(friendRecordRowHtml).join('')
+      : '<p class="hint">조건에 맞는 기록이 없어요.</p>';
+    return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
+        '<div class="hero-content">' +
+          '<div class="hero-avatar friend-avatar" style="background:' + u.color + '">' + icon('star', 28) + '</div>' +
+          '<div class="hero-text">' +
+            '<div class="hero-name friend-hero-name">' + esc(p.nickname) + '</div>' +
+            '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
+            (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
+            (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
+          '</div>' +
+          '<button type="button" class="icon-btn friend-close" data-action="friend-close" aria-label="닫기">' + icon('close', 20) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-scroll friend-modal-scroll">' +
+        '<div class="stat-tiles">' +
+          '<div class="stat-tile"><b>' + s.apCount + '</b><span>AP</span></div>' +
+          '<div class="stat-tile"><b>' + s.fcCount + '</b><span>FC</span></div>' +
+          '<div class="stat-tile"><b>' + s.clearCount + '</b><span>클리어</span></div>' +
+          '<div class="stat-tile"><b>' + s.recordedCharts + '</b><span>기록된 채보</span></div>' +
+        '</div>' +
+        '<div class="caption friend-modal-caption">친구 코드 ' + esc(p.shareCode || '-') + (p.updatedAt ? ' · ' + esc(L.relativeTime(p.updatedAt)) + ' 동기화' : '') + '</div>' +
+        '<div class="section-label" style="margin-top:8px">최근 플레이</div>' +
+        recents +
+        '<div class="section-label" style="margin-top:10px">기록한 곡 <span class="friend-count">' + filtered.length + ' / ' + p.records.length + '</span></div>' +
+        '<div class="search-box friend-record-search">' + icon('search', 16) +
+          '<input id="friendRecordSearch" type="search" placeholder="곡명 · 원제 검색" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="친구 기록에서 곡 검색" value="' + esc(view.query) + '">' +
+        '</div>' +
+        '<div class="chip-row" id="friendDiffChips">' + friendDiffChipsHtml(view.difficulty) + '</div>' +
+        '<div class="chip-row" id="friendStatusChips">' + friendStatusChipsHtml(view.status) + '</div>' +
+        '<div id="friendRecordList" class="friend-record-list">' + recordsHtml + '</div>' +
+      '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn-primary" data-action="friend-close">닫기</button></div>';
+  }
+
+  function openFriendProfile(profile) {
+    if (!profile) return;
+    var view = { query: '', difficulty: null, status: null };
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('friend-modal-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function refreshRecords() {
+      var list = card.querySelector('#friendRecordList');
+      if (!list) return;
+      var filtered = filterFriendRecords(profile.records, view);
+      list.innerHTML = filtered.length ? filtered.map(friendRecordRowHtml).join('') : '<p class="hint">조건에 맞는 기록이 없어요.</p>';
+      var cnt = card.querySelector('.friend-count');
+      if (cnt) cnt.textContent = filtered.length + ' / ' + profile.records.length;
+      var dc = card.querySelector('#friendDiffChips');
+      if (dc) dc.innerHTML = friendDiffChipsHtml(view.difficulty);
+      var sc = card.querySelector('#friendStatusChips');
+      if (sc) sc.innerHTML = friendStatusChipsHtml(view.status);
+    }
+
+    card.innerHTML = friendProfileModalInner(profile, view);
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'friend-close') {
+        closeModal(entry);
+        return;
+      }
+      if (action === 'friend-pick-diff') {
+        view.difficulty = a.dataset.diff || null;
+        refreshRecords();
+        return;
+      }
+      if (action === 'friend-pick-status') {
+        view.status = a.dataset.status || null;
+        refreshRecords();
+        return;
+      }
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'friendRecordSearch') {
+        view.query = e.target.value.slice(0, 40);
+        refreshRecords();
+      }
+    });
+    addModal(entry);
+    return entry;
+  }
+
+  // ------------------------------------------------ 자동 동기화 (기록 저장 후 잠시 뒤 한 번)
+
+  var cloudSyncTimer = null;
+
+  function scheduleCloudSync() {
+    if (!cloudAvailable()) return;
+    if (navigator.onLine === false) return;
+    var meta = cloudMeta();
+    if (!meta.shared || !meta.shareCode) return;
+    if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(function () {
+      cloudSyncTimer = null;
+      autoSyncNow();
+    }, 1500);
+  }
+
+  function autoSyncNow() {
+    if (!cloudAvailable()) return;
+    if (ui.friends.syncing) { scheduleCloudSync(); return; }
+    var meta = cloudMeta();
+    if (!meta.shared || !meta.shareCode) return;
+    ui.friends.syncing = true;
+    window.SekaiCloud.publish(data, { isPublic: meta.isPublic, shareCode: meta.shareCode }).then(function () {
+      ui.friends.syncing = false;
+      if (ui.tab === 'friends') refreshMyShareCard();
+    }, function (err) {
+      ui.friends.syncing = false;
+      if (ui.tab === 'friends') {
+        ui.friends.cardMessage = '자동 동기화에 실패했어요.\n' + cloudFriendly(err);
+        ui.friends.cardError = true;
+        refreshMyShareCard();
+      }
+    });
+  }
+
+  function readFriendCodeFromUrl() {
+    try {
+      var search = String(window.location.search || '');
+      if (search.length < 2) return '';
+      var parts = search.replace(/^\?/, '').split('&');
+      for (var i = 0; i < parts.length; i++) {
+        var kv = parts[i].split('=');
+        if (decodeURIComponent(kv[0] || '') !== 'friend') continue;
+        var code = L.normalizeShareCode(decodeURIComponent((kv[1] || '').replace(/\+/g, ' ')));
+        return L.isValidShareCode(code) ? code : '';
+      }
+    } catch (e) { /* 무시 */ }
+    return '';
+  }
+
   // ---------------------------------------------------------------- 탭 · 이벤트
 
   function updateTabbar() {
@@ -1650,6 +2294,7 @@
     ui.renderedTab = ui.tab;
     if (ui.tab === 'songs') renderSongsScreen();
     else if (ui.tab === 'stats') renderStatsScreen();
+    else if (ui.tab === 'friends') renderFriendsScreen();
     else renderSettingsScreen();
     updateTabbar();
     var el = document.querySelector('#screen .scroll-area');
@@ -1657,7 +2302,7 @@
   }
 
   function switchTab(tab) {
-    if (tab !== 'songs' && tab !== 'stats' && tab !== 'settings') return;
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'friends' && tab !== 'settings') return;
     if (tab === ui.tab) return;
     var prev = document.querySelector('#screen .scroll-area');
     if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
@@ -1712,6 +2357,24 @@
       case 'import-json': { var inp = $('importFile'); if (inp) inp.click(); break; }
       case 'resync-db': resyncCatalogAction(); break;
       case 'install-app': promptInstall(); break;
+      // ---- 친구 · 공유
+      case 'share-publish': publishMyShare(); break;
+      case 'share-sync': syncMyShare(); break;
+      case 'share-toggle-public': toggleMyPublic(); break;
+      case 'share-delete': deleteMyShare(); break;
+      case 'share-copy-code': shareMyCode(); break;
+      case 'share-copy-link': shareMyLink(); break;
+      case 'friend-search': searchFriendByCode(); break;
+      case 'friend-retry-list': ensurePublicList(true); break;
+      case 'friend-open': {
+        var openUid = target.dataset.uid;
+        var openProfile = null;
+        for (var fi = 0; fi < ui.friends.list.length; fi++) {
+          if (ui.friends.list[fi].uid === openUid) { openProfile = ui.friends.list[fi]; break; }
+        }
+        if (openProfile) openFriendProfile(openProfile);
+        break;
+      }
     }
   }
 
@@ -1806,10 +2469,22 @@
     data = stored || L.defaultData();
     applyTheme();
 
+    // 친구 링크(?friend=CODE)로 열었으면 친구 탭을 보여 주고 그 프로필을 바로 연다.
+    var pendingCode = readFriendCodeFromUrl();
+    if (pendingCode) {
+      ui.tab = 'friends';
+      ui.friends.searchCode = pendingCode;
+    }
+
     var needsSync = data.catalogVersion < L.CATALOG_VERSION;
     booting = needsSync;
     catalogError = false;
     renderTab();
+    if (pendingCode) {
+      ui.friends.searchInfo = '친구 코드 ' + pendingCode + ' 의 프로필을 찾는 중이에요…';
+      updateFriendSearchMessage();
+      searchFriendByCode();
+    }
 
     if (needsSync) {
       fetchCatalog().then(function (c) {
