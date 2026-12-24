@@ -76,7 +76,7 @@
     'auth/operation-not-allowed': "Firebase 콘솔에서 '이메일/비밀번호' 로그인이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 '이메일/비밀번호'를 사용 설정하면 바로 로그인할 수 있어요.",
     'auth/admin-restricted-operation': "Firebase 콘솔에서 '이메일/비밀번호' 로그인이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 '이메일/비밀번호'를 사용 설정하면 바로 로그인할 수 있어요.",
     'auth/not-signed-in': '먼저 로그인해 주세요.',
-    'invalid-username': '아이디는 영문 소문자 · 숫자 · _ . - 로 3~20자로 입력해 주세요.',
+    'invalid-username': '아이디는 3~20자의 영문 소문자, 숫자, 밑줄(_), 점(.), 하이픈(-)만 쓸 수 있어요.',
     'weak-password': '비밀번호는 6자 이상으로 입력해 주세요.',
     'auth/network-request-failed': '인터넷에 연결되지 않았어요. 연결을 확인한 뒤 다시 시도해 주세요.\n지금도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
     'auth/invalid-api-key': 'Firebase 설정(apiKey)이 올바르지 않아요.',
@@ -419,6 +419,7 @@
         var codePromise = L.isValidShareCode(code) ? Promise.resolve(code) : generateUniqueCode(f);
         return codePromise.then(function (finalCode) {
           var profile = L.buildSharedProfile(data, {
+            username: usernameFromEmail(user.email) || meta.username || '',
             shareCode: finalCode,
             isPublic: isPublic,
             updatedAt: new Date().toISOString()

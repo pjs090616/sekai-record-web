@@ -1924,7 +1924,8 @@
       ui.friends.authError = true;
       if (ui.tab === 'friends') refreshMyShareCard();
     };
-    if (!L.isValidUsername(username)) { fail('아이디는 영문 소문자 · 숫자 · _ . - 로 3~20자로 입력해 주세요.'); return; }
+    var usernameProblem = L.usernameError(username);
+    if (usernameProblem) { fail(usernameProblem); return; }
     if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
     if (isSignup && password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
     ui.friends.authBusy = true;
@@ -1980,21 +1981,42 @@
     ui.friends.busy = true;
     ui.friends.cardMessage = '';
     if (ui.tab === 'friends') refreshMyShareCard();
-    window.SekaiCloud.publish(data, { isPublic: meta.shared ? meta.isPublic : true, shareCode: meta.shareCode }).then(function (res) {
-      ui.friends.busy = false;
-      ui.friends.cardMessage = firstTime
-        ? '내 기록을 올렸어요! 친구 코드 ' + res.meta.shareCode + ' 를 친구에게 알려 주세요.'
-        : '최신 기록을 클라우드에 올렸어요.';
-      ui.friends.cardError = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
-      ui.friends.listLoaded = false;
-      ensurePublicList(true);
-    }, function (err) {
-      ui.friends.busy = false;
-      ui.friends.cardMessage = cloudFriendly(err);
-      ui.friends.cardError = true;
-      if (ui.tab === 'friends') refreshMyShareCard();
-    });
+    var doPublish = function () {
+      window.SekaiCloud.publish(data, { isPublic: meta.shared ? meta.isPublic : true, shareCode: meta.shareCode }).then(function (res) {
+        ui.friends.busy = false;
+        ui.friends.cardMessage = firstTime
+          ? '내 기록을 올렸어요! 친구 코드 ' + res.meta.shareCode + ' 를 친구에게 알려 주세요.'
+          : '최신 기록을 클라우드에 올렸어요.';
+        ui.friends.cardError = false;
+        if (ui.tab === 'friends') refreshMyShareCard();
+        ui.friends.listLoaded = false;
+        ensurePublicList(true);
+      }, function (err) {
+        ui.friends.busy = false;
+        ui.friends.cardMessage = cloudFriendly(err);
+        ui.friends.cardError = true;
+        if (ui.tab === 'friends') refreshMyShareCard();
+      });
+    };
+    if (!firstTime) { doPublish(); return; }
+    // 새 기기(로컬에 공유 정보 없음)에서 서버에 이미 올린 기록을 빈 기록으로 덮어쓰지 않도록 먼저 확인한다.
+    window.SekaiCloud.fetchMyProfile().then(function (existing) {
+      if (existing && (existing.shareCode || existing.records.length > 0)) {
+        window.SekaiCloud.patchMeta({
+          shareCode: existing.shareCode || '',
+          shared: true,
+          isPublic: existing.isPublic,
+          lastSyncedAt: existing.updatedAt || Date.now(),
+          uid: existing.uid || (currentAuthUser() || {}).uid || ''
+        });
+        ui.friends.busy = false;
+        ui.friends.cardMessage = '서버에 이미 올린 기록이 있어요.\n먼저 "서버 기록 불러오기"로 이 기기로 가져온 뒤 다시 올려 주세요. (서버 기록 덮어쓰기 방지)';
+        ui.friends.cardError = false;
+        if (ui.tab === 'friends') refreshMyShareCard();
+        return;
+      }
+      doPublish();
+    }, function () { doPublish(); });
   }
 
   /** 서버(profiles/{uid})에 저장된 내 프로필·기록을 이 기기로 가져와 병합한다. */

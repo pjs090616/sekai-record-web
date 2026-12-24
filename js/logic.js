@@ -1275,6 +1275,7 @@
     var profile = (data && data.profile) || defaultProfile();
     var code = normalizeShareCode(opts.shareCode || '');
     return {
+      username: normalizeUsername(opts.username || '').slice(0, 20),
       shareCode: isValidShareCode(code) ? code : '',
       nickname: String(profile.nickname == null ? '' : profile.nickname).trim().slice(0, 20) || '이치카 팬',
       rank: clamp(Math.trunc(Number(profile.playerRank) || 0), 0, 9999),
@@ -1350,6 +1351,7 @@
     }
     return {
       uid: optString(o, 'uid').slice(0, 80),
+      username: normalizeUsername(optString(o, 'username')).slice(0, 20),
       shareCode: normalizeShareCode(optString(o, 'shareCode')),
       nickname: optString(o, 'nickname').trim().slice(0, 20) || '이름 없는 친구',
       rank: clamp(optInt(o, 'rank', 1), 0, 9999),
@@ -1398,6 +1400,14 @@
 
   function isValidPassword(password) {
     return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH && password.length <= MAX_PASSWORD_LENGTH;
+  }
+
+  /** 아이디 검증. 문제가 있으면 한국어 안내 문구, 없으면 null. (Android ShareLogic.usernameError 와 같은 문구) */
+  function usernameError(username) {
+    var u = username == null ? '' : String(username);
+    if (u === '') return '아이디를 입력해 주세요.';
+    if (!isValidUsername(u)) return '아이디는 3~20자의 영문 소문자, 숫자, 밑줄(_), 점(.), 하이픈(-)만 쓸 수 있어요.';
+    return null;
   }
 
   /**
@@ -1608,6 +1618,7 @@
     parseSharedProfile: parseSharedProfile,
     normalizeUsername: normalizeUsername,
     isValidUsername: isValidUsername,
+    usernameError: usernameError,
     usernameToEmail: usernameToEmail,
     isValidPassword: isValidPassword
   };
