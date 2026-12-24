@@ -60,9 +60,8 @@
     renderedTab: null,
     settingsMessage: '',
     installPrompt: null,
-    scrollTops: { songs: 0, stats: 0, friends: 0, settings: 0 },
+    scrollTops: { songs: 0, stats: 0, friends: 0, community: 0, settings: 0 },
     friends: {
-      segment: 'friends',
       listLoaded: false,
       listLoading: false,
       listError: '',
@@ -2084,48 +2083,40 @@
       '</section>';
   }
 
-  function segmentInner() {
-    var seg = ui.friends.segment === 'community' ? 'community' : 'friends';
-    var defs = [{ id: 'friends', label: '공개 친구' }, { id: 'community', label: '커뮤니티' }];
-    return defs.map(function (d) {
-      var on = seg === d.id;
-      return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="friends-segment" data-segment="' + d.id + '">' + d.label + '</button>';
-    }).join('');
-  }
-
   function renderFriendsScreen() {
-    var isCommunity = ui.friends.segment === 'community';
     $('screen').innerHTML =
       '<div class="screen-col">' +
         '<header class="topbar">' +
-          '<div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">' + esc(isCommunity ? '채보 자랑 · 질문 · 이벤트런 모집을 나눠요' : '친구 코드로 서로의 채보 기록을 구경해요') + '</p></div>' +
-          '<div class="segment-row" role="tablist" aria-label="친구 화면 보기">' + segmentInner() + '</div>' +
+          '<div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">친구 코드로 서로의 채보 기록을 구경해요</p></div>' +
         '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
-          (isCommunity ? communityPanelInner() : friendsPanelInner()) +
+          friendsPanelInner() +
         '</div></div>' +
       '</div>';
-    if (isCommunity) {
-      refreshAuthFromCloud();
-      // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
-      ensureCommunityPosts(ui.community.loaded === true);
-    } else {
-      bindFriendCodeInput();
-      updateFriendSearchMessage();
-      refreshAuthFromCloud();
-      ensurePublicList();
-    }
+    bindFriendCodeInput();
+    updateFriendSearchMessage();
+    refreshAuthFromCloud();
+    ensurePublicList();
   }
 
-  function switchFriendsSegment(seg) {
-    var next = seg === 'community' ? 'community' : 'friends';
-    if (ui.friends.segment === next) return;
-    ui.friends.segment = next;
-    if (ui.tab === 'friends') {
-      renderFriendsScreen();
-      var sc = $('pageScroll');
-      if (sc) sc.scrollTop = 0;
-    }
+  /** 커뮤니티 전용 화면 (v1.3.1 — 친구 탭에서 분리된 5번째 하단 탭) */
+  function renderCommunityScreen() {
+    $('screen').innerHTML =
+      '<div class="screen-col">' +
+        '<header class="topbar">' +
+          '<div class="title-row">' +
+            '<div class="title-text"><h1 class="page-title">커뮤니티</h1><p class="page-sub">채보 자랑 · 질문 · 이벤트런 모집</p></div>' +
+            '<button type="button" class="icon-btn community-refresh-btn" data-action="community-refresh" aria-label="커뮤니티 새로고침"' + (ui.community.loading ? ' disabled' : '') + '>' + icon('refresh', 19) + '</button>' +
+            '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>' +
+          '</div>' +
+        '</header>' +
+        '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
+          communityPanelInner() +
+        '</div></div>' +
+      '</div>';
+    refreshAuthFromCloud();
+    // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
+    ensureCommunityPosts(ui.community.loaded === true);
   }
 
   // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
@@ -2144,7 +2135,6 @@
   function communityPanelInner() {
     return '<div class="community-toolbar">' +
         '<div class="chip-row community-chips" id="communityChips">' + communityChipsHtml() + '</div>' +
-        '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>' +
       '</div>' +
       '<div id="communityMessage"></div>' +
       '<div id="communityPostList" class="post-list">' + communityListInner() + '</div>';
@@ -2205,6 +2195,8 @@
       chipsEl.innerHTML = communityChipsHtml();
       chipsEl.scrollLeft = sl;
     }
+    var refreshBtn = document.querySelector('.community-refresh-btn');
+    if (refreshBtn) refreshBtn.disabled = !!ui.community.loading;
   }
 
   function refreshPostCardInList(post) {
@@ -2224,23 +2216,23 @@
       ui.community.loading = false;
       ui.community.loaded = true;
       ui.community.error = '이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.';
-      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+      if (ui.tab === 'community') refreshCommunityList();
       return;
     }
     if (ui.community.loading) return;
     if (ui.community.loaded && !force) return;
     ui.community.loading = true;
     ui.community.error = '';
-    if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+    if (ui.tab === 'community') refreshCommunityList();
     window.SekaiCloud.fetchPosts().then(function (posts) {
       ui.community.loading = false;
       ui.community.loaded = true;
       ui.community.posts = posts || [];
-      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+      if (ui.tab === 'community') refreshCommunityList();
     }, function (err) {
       ui.community.loading = false;
       ui.community.error = cloudFriendly(err);
-      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+      if (ui.tab === 'community') refreshCommunityList();
     });
   }
 
@@ -3275,6 +3267,7 @@
     if (ui.tab === 'songs') renderSongsScreen();
     else if (ui.tab === 'stats') renderStatsScreen();
     else if (ui.tab === 'friends') renderFriendsScreen();
+    else if (ui.tab === 'community') renderCommunityScreen();
     else renderSettingsScreen();
     updateTabbar();
     var el = document.querySelector('#screen .scroll-area');
@@ -3282,7 +3275,7 @@
   }
 
   function switchTab(tab) {
-    if (tab !== 'songs' && tab !== 'stats' && tab !== 'friends' && tab !== 'settings') return;
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'friends' && tab !== 'community' && tab !== 'settings') return;
     if (tab === ui.tab) return;
     var prev = document.querySelector('#screen .scroll-area');
     if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
@@ -3358,10 +3351,10 @@
         if (openProfile) openFriendProfile(openProfile);
         break;
       }
-      // ---- 커뮤니티 게시판 (v1.3.0)
-      case 'friends-segment': switchFriendsSegment(target.dataset.segment); break;
+      // ---- 커뮤니티 게시판 (v1.3.0 · v1.3.1 전용 탭)
       case 'community-category': ui.community.category = target.dataset.category || null; refreshCommunityList(); break;
       case 'community-retry': ensureCommunityPosts(true); break;
+      case 'community-refresh': ensureCommunityPosts(true); break;
       case 'post-compose': openPostCompose(); break;
       case 'post-open': {
         var postEl = target.closest('[data-post-id]');
