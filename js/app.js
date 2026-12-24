@@ -60,7 +60,7 @@
     renderedTab: null,
     settingsMessage: '',
     installPrompt: null,
-    scrollTops: { songs: 0, stats: 0, friends: 0, community: 0, settings: 0 },
+    scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0 },
     friends: {
       listLoaded: false,
       listLoading: false,
@@ -85,7 +85,8 @@
       loading: false,
       error: '',
       posts: [],
-      category: null
+      category: null,
+      segment: 'board'
     },
     songs: {
       query: '',
@@ -1408,7 +1409,7 @@
   function aboutSectionInner() {
     return '<div class="about-head">' + icon('sparkle', 18) + '<span class="about-title">세카이 레코드 v' + L.APP_VERSION + '</span></div>' +
       '<p class="about-lead">모든 기록은 이 브라우저(기기)에만 저장돼요.</p>' +
-      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.\n친구 탭에서 아이디로 로그인한 뒤 "내 기록 올리기"를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 "내 공유 데이터 삭제"로 지울 수 있어요.</p>';
+      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.\n계정 탭에서 아이디로 로그인한 뒤 "내 기록 올리기"를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 "내 공유 데이터 삭제"로 지울 수 있어요.</p>';
   }
 
   function isStandalone() {
@@ -1661,7 +1662,7 @@
     '</span>';
   }
 
-  /** 사진 선택 · 사진 삭제 컨트롤 (설정 → 프로필 / 친구 → 내 계정·공유 카드) */
+  /** 사진 선택 · 사진 삭제 컨트롤 (설정 → 프로필 / 계정 → 내 계정·공유 카드) */
   function photoEditorInner(source) {
     var hasPhoto = L.hasPhotoData(data.profile.photoData);
     var src = esc(source || 'settings');
@@ -1914,12 +1915,12 @@
   function myShareCardInner() {
     if (!cloudAvailable()) {
       return '<div class="card-title">내 계정 / 공유</div>' +
-        '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div>' +
+        '<div class="photo-editor" data-source="account">' + photoEditorInner('account') + '</div>' +
         '<p class="hint">이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.\n기록은 이 기기에 그대로 저장돼요.</p>';
     }
     var user = currentAuthUser();
     if (!user) {
-      return authFormInner().replace('<div class="auth-tabs"', '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div><div class="auth-tabs"');
+      return authFormInner().replace('<div class="auth-tabs"', '<div class="photo-editor" data-source="account">' + photoEditorInner('account') + '</div><div class="auth-tabs"');
     }
 
     var meta = cloudMeta();
@@ -1931,7 +1932,7 @@
         '<div class="card-title">내 계정 / 공유</div>' +
         '<span class="account-badge" id="myAccountBadge">@' + esc(user.username) + ' 로그인 중</span>' +
       '</div>' +
-      '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div>' +
+      '<div class="photo-editor" data-source="account">' + photoEditorInner('account') + '</div>' +
       '<div class="account-share-row">' +
         '<span class="share-status ' + (isOn ? 'is-public' : 'is-private') + '">' + statusText + '</span>' +
         '<span class="caption" style="margin-top:0" id="shareSyncedLabel">' + esc(synced) + '</span>' +
@@ -2065,9 +2066,9 @@
     }
   }
 
-  function friendsPanelInner() {
-    return '<section class="section-card" id="myShareCard">' + myShareCardInner() + '</section>' +
-      '<section class="section-card" id="friendSearchCard">' +
+  /** 공개 프로필 보기: 친구 코드로 찾기 + 공개 프로필 구경 (커뮤니티 → 공개 프로필 세그먼트) */
+  function profilesPanelInner() {
+    return '<section class="section-card" id="friendSearchCard">' +
         '<div class="card-title">친구 코드로 찾기</div>' +
         '<div class="search-box friend-code-search">' + icon('search', 18) +
           '<input id="friendCodeInput" type="search" placeholder="6자리 친구 코드 (예: SK4829)" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="친구 코드 입력" value="' + esc(ui.friends.searchCode) + '">' +
@@ -2083,40 +2084,72 @@
       '</section>';
   }
 
-  function renderFriendsScreen() {
+  /** 계정 탭 (v1.3.2 — 맨 오른쪽): 회원가입 / 로그인 · @아이디 로그인 중 · 프로필 사진 · 내 공유 카드 */
+  function renderAccountScreen() {
     $('screen').innerHTML =
       '<div class="screen-col">' +
         '<header class="topbar">' +
-          '<div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">친구 코드로 서로의 채보 기록을 구경해요</p></div>' +
+          '<div class="title-text"><h1 class="page-title">계정</h1><p class="page-sub">회원가입 · 로그인 · 내 공유 카드</p></div>' +
         '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
-          friendsPanelInner() +
+          '<section class="section-card" id="myShareCard">' + myShareCardInner() + '</section>' +
         '</div></div>' +
       '</div>';
-    bindFriendCodeInput();
-    updateFriendSearchMessage();
     refreshAuthFromCloud();
-    ensurePublicList();
   }
 
-  /** 커뮤니티 전용 화면 (v1.3.1 — 친구 탭에서 분리된 5번째 하단 탭) */
+  /** 커뮤니티 허브 (v1.3.2 — 상단 세그먼트: 게시판 | 공개 프로필) */
+  function communitySegmentInner() {
+    var seg = ui.community.segment === 'profiles' ? 'profiles' : 'board';
+    var defs = [{ id: 'board', label: '게시판' }, { id: 'profiles', label: '공개 프로필' }];
+    return defs.map(function (d) {
+      var on = seg === d.id;
+      return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="community-segment" data-segment="' + d.id + '">' + d.label + '</button>';
+    }).join('');
+  }
+
+  function isCommunityProfiles() {
+    return ui.tab === 'community' && ui.community.segment === 'profiles';
+  }
+
   function renderCommunityScreen() {
+    var isProfiles = ui.community.segment === 'profiles';
     $('screen').innerHTML =
       '<div class="screen-col">' +
-        '<header class="topbar">' +
+        '<header class="topbar community-top">' +
           '<div class="title-row">' +
-            '<div class="title-text"><h1 class="page-title">커뮤니티</h1><p class="page-sub">채보 자랑 · 질문 · 이벤트런 모집</p></div>' +
-            '<button type="button" class="icon-btn community-refresh-btn" data-action="community-refresh" aria-label="커뮤니티 새로고침"' + (ui.community.loading ? ' disabled' : '') + '>' + icon('refresh', 19) + '</button>' +
-            '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>' +
+            '<div class="title-text"><h1 class="page-title">커뮤니티</h1><p class="page-sub">' + (isProfiles ? '친구 코드로 서로의 채보 기록을 구경해요' : '채보 자랑 · 질문 · 이벤트런 모집') + '</p></div>' +
+            (isProfiles ? '' :
+              '<button type="button" class="icon-btn community-refresh-btn" data-action="community-refresh" aria-label="커뮤니티 새로고침"' + (ui.community.loading ? ' disabled' : '') + '>' + icon('refresh', 19) + '</button>' +
+              '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>') +
           '</div>' +
+          '<div class="segment-row compact" role="tablist" aria-label="커뮤니티 보기">' + communitySegmentInner() + '</div>' +
         '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
-          communityPanelInner() +
+          (isProfiles ? profilesPanelInner() : communityPanelInner()) +
         '</div></div>' +
       '</div>';
-    refreshAuthFromCloud();
-    // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
-    ensureCommunityPosts(ui.community.loaded === true);
+    if (isProfiles) {
+      bindFriendCodeInput();
+      updateFriendSearchMessage();
+      refreshAuthFromCloud();
+      ensurePublicList();
+    } else {
+      refreshAuthFromCloud();
+      // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
+      ensureCommunityPosts(ui.community.loaded === true);
+    }
+  }
+
+  function switchCommunitySegment(seg) {
+    var next = seg === 'profiles' ? 'profiles' : 'board';
+    if (ui.community.segment === next) return;
+    ui.community.segment = next;
+    if (ui.tab === 'community') {
+      renderCommunityScreen();
+      var sc = $('pageScroll');
+      if (sc) sc.scrollTop = 0;
+    }
   }
 
   // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
@@ -2344,7 +2377,7 @@
     function toggleLike() {
       if (state.busy) return;
       if (!currentAuthUser()) {
-        state.message = '좋아요를 누르려면 @아이디로 로그인해 주세요.\n친구 탭의 내 계정 / 공유 카드에서 로그인할 수 있어요.';
+        state.message = '좋아요를 누르려면 @아이디로 로그인해 주세요.\n계정 탭의 내 계정 / 공유 카드에서 로그인할 수 있어요.';
         state.messageError = true;
         refresh();
         return;
@@ -2532,7 +2565,7 @@
     if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
     var user = currentAuthUser();
     if (!user) {
-      noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n친구 탭의 내 계정 / 공유 카드에서 로그인하거나 회원가입할 수 있어요.');
+      noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n계정 탭의 내 계정 / 공유 카드에서 로그인하거나 회원가입할 수 있어요.');
       return;
     }
     var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, busy: false, message: '' };
@@ -2696,7 +2729,7 @@
     var meta = cloudMeta();
     if (!meta.uid && !meta.username) return;
     window.SekaiCloud.refreshAuthState().then(function () {
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     }, function () {});
   }
 
@@ -2710,16 +2743,16 @@
     if (ui.friends.listLoaded && !force) return;
     ui.friends.listLoading = true;
     ui.friends.listError = '';
-    if (ui.tab === 'friends') refreshPublicList();
+    if (isCommunityProfiles()) refreshPublicList();
     window.SekaiCloud.fetchPublicList().then(function (list) {
       ui.friends.listLoading = false;
       ui.friends.listLoaded = true;
       ui.friends.list = list || [];
-      if (ui.tab === 'friends') refreshPublicList();
+      if (isCommunityProfiles()) refreshPublicList();
     }, function (err) {
       ui.friends.listLoading = false;
       ui.friends.listError = cloudFriendly(err);
-      if (ui.tab === 'friends') refreshPublicList();
+      if (isCommunityProfiles()) refreshPublicList();
     });
   }
 
@@ -2731,7 +2764,7 @@
     ui.friends.authMode = next;
     ui.friends.authMessage = '';
     ui.friends.authError = false;
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
   }
 
   function submitAuth() {
@@ -2749,7 +2782,7 @@
       ui.friends.authBusy = false;
       ui.friends.authMessage = text;
       ui.friends.authError = true;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     };
     var usernameProblem = L.usernameError(username);
     if (usernameProblem) { fail(usernameProblem); return; }
@@ -2758,7 +2791,7 @@
     ui.friends.authBusy = true;
     ui.friends.authMessage = '';
     ui.friends.authError = false;
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
     var call = isSignup ? window.SekaiCloud.signUp(username, password) : window.SekaiCloud.signIn(username, password);
     call.then(function (res) {
       ui.friends.authBusy = false;
@@ -2769,7 +2802,7 @@
         ? '@' + res.username + ' 계정을 만들었어요. 이제 "내 기록 올리기 (동기화)"로 기록을 올려 보세요.'
         : '@' + res.username + ' 로그인했어요.';
       ui.friends.cardError = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     }, function (err) {
       fail(cloudFriendly(err));
     });
@@ -2783,31 +2816,31 @@
     ui.friends.cardError = false;
     ui.friends.authMessage = '';
     ui.friends.authError = false;
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
     window.SekaiCloud.signOut().then(function () {
       ui.friends.busy = false;
       ui.friends.authMode = 'signin';
       ui.friends.authUsername = '';
       ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
       ui.friends.authError = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     }, function (err) {
       ui.friends.busy = false;
       ui.friends.cardMessage = cloudFriendly(err);
       ui.friends.cardError = true;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     });
   }
 
   function syncMyShare() {
     if (ui.friends.busy) return;
     if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
-    if (!currentAuthUser()) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'friends') refreshMyShareCard(); return; }
+    if (!currentAuthUser()) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'account') refreshMyShareCard(); return; }
     var meta = cloudMeta();
     var firstTime = !meta.shared;
     ui.friends.busy = true;
     ui.friends.cardMessage = '';
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
     var doPublish = function () {
       window.SekaiCloud.publish(data, { isPublic: meta.shared ? meta.isPublic : true, shareCode: meta.shareCode }).then(function (res) {
         ui.friends.busy = false;
@@ -2815,14 +2848,14 @@
           ? '내 기록을 올렸어요! 친구 코드 ' + res.meta.shareCode + ' 를 친구에게 알려 주세요.'
           : '최신 기록을 클라우드에 올렸어요.';
         ui.friends.cardError = false;
-        if (ui.tab === 'friends') refreshMyShareCard();
+        if (ui.tab === 'account') refreshMyShareCard();
         ui.friends.listLoaded = false;
         ensurePublicList(true);
       }, function (err) {
         ui.friends.busy = false;
         ui.friends.cardMessage = cloudFriendly(err);
         ui.friends.cardError = true;
-        if (ui.tab === 'friends') refreshMyShareCard();
+        if (ui.tab === 'account') refreshMyShareCard();
       });
     };
     if (!firstTime) { doPublish(); return; }
@@ -2839,7 +2872,7 @@
         ui.friends.busy = false;
         ui.friends.cardMessage = '서버에 이미 올린 기록이 있어요.\n먼저 "서버 기록 불러오기"로 이 기기로 가져온 뒤 다시 올려 주세요. (서버 기록 덮어쓰기 방지)';
         ui.friends.cardError = false;
-        if (ui.tab === 'friends') refreshMyShareCard();
+        if (ui.tab === 'account') refreshMyShareCard();
         return;
       }
       doPublish();
@@ -2851,16 +2884,16 @@
     if (ui.friends.busy) return;
     if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
     var user = currentAuthUser();
-    if (!user) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'friends') refreshMyShareCard(); return; }
+    if (!user) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'account') refreshMyShareCard(); return; }
     ui.friends.busy = true;
     ui.friends.cardMessage = '';
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
     window.SekaiCloud.fetchMyProfile().then(function (profile) {
       if (!profile) {
         ui.friends.busy = false;
         ui.friends.cardMessage = '서버에 저장된 기록이 아직 없어요. "내 기록 올리기 (동기화)"로 먼저 올려 보세요.';
         ui.friends.cardError = false;
-        if (ui.tab === 'friends') refreshMyShareCard();
+        if (ui.tab === 'account') refreshMyShareCard();
         return;
       }
       var imported = L.importSharedProfile(data, profile);
@@ -2877,14 +2910,14 @@
       ui.friends.busy = false;
       ui.friends.cardMessage = '서버 기록을 불러왔어요. 채보 ' + imported.applied + '개 반영 (새 기록 ' + imported.added + ' · 갱신 ' + imported.updated + ')\n프로필도 서버 값으로 맞췄어요.';
       ui.friends.cardError = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
       ui.friends.listLoaded = false;
       ensurePublicList(true);
     }, function (err) {
       ui.friends.busy = false;
       ui.friends.cardMessage = cloudFriendly(err);
       ui.friends.cardError = true;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     });
   }
 
@@ -2896,21 +2929,21 @@
     var next = !meta.isPublic;
     ui.friends.busy = true;
     ui.friends.cardMessage = '';
-    if (ui.tab === 'friends') refreshMyShareCard();
+    if (ui.tab === 'account') refreshMyShareCard();
     window.SekaiCloud.setPublic(data, next).then(function () {
       ui.friends.busy = false;
       ui.friends.cardMessage = next
         ? '전체 공개 목록에 표시했어요. 이제 친구 코드로 누구나 찾을 수 있어요.'
         : '공개를 껐어요. 이제 내 기록은 나만 볼 수 있어요.';
       ui.friends.cardError = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
       ui.friends.listLoaded = false;
       ensurePublicList(true);
     }, function (err) {
       ui.friends.busy = false;
       ui.friends.cardMessage = cloudFriendly(err);
       ui.friends.cardError = true;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     });
   }
 
@@ -2926,19 +2959,19 @@
       onConfirm: function () {
         ui.friends.busy = true;
         ui.friends.cardMessage = '';
-        if (ui.tab === 'friends') refreshMyShareCard();
+        if (ui.tab === 'account') refreshMyShareCard();
         window.SekaiCloud.deleteMyShare().then(function () {
           ui.friends.busy = false;
           ui.friends.cardMessage = '클라우드에 올린 공유 데이터를 삭제했어요. 이 기기의 기록은 그대로 있어요.';
           ui.friends.cardError = false;
-          if (ui.tab === 'friends') refreshMyShareCard();
+          if (ui.tab === 'account') refreshMyShareCard();
           ui.friends.listLoaded = false;
           ensurePublicList(true);
         }, function (err) {
           ui.friends.busy = false;
           ui.friends.cardMessage = cloudFriendly(err);
           ui.friends.cardError = true;
-          if (ui.tab === 'friends') refreshMyShareCard();
+          if (ui.tab === 'account') refreshMyShareCard();
         });
       }
     });
@@ -3020,19 +3053,19 @@
       if (!profile) {
         ui.friends.searchInfo = '';
         ui.friends.searchError = '코드 ' + code + ' 에 해당하는 공개 프로필을 찾지 못했어요.\n친구가 "전체 공개 목록에 표시"를 켰는지, 코드가 맞는지 확인해 주세요.';
-        if (ui.tab === 'friends') updateFriendSearchMessage();
+        if (isCommunityProfiles()) updateFriendSearchMessage();
         return;
       }
       ui.friends.searchInfo = '';
       ui.friends.searchError = '';
-      if (ui.tab === 'friends') updateFriendSearchMessage();
+      if (isCommunityProfiles()) updateFriendSearchMessage();
       openFriendProfile(profile);
     }, function (err) {
       ui.friends.searchBusy = false;
       refreshFriendSearchButton();
       ui.friends.searchInfo = '';
       ui.friends.searchError = cloudFriendly(err);
-      if (ui.tab === 'friends') updateFriendSearchMessage();
+      if (isCommunityProfiles()) updateFriendSearchMessage();
     });
   }
 
@@ -3225,10 +3258,10 @@
     ui.friends.syncing = true;
     window.SekaiCloud.publish(data, { isPublic: meta.isPublic, shareCode: meta.shareCode }).then(function () {
       ui.friends.syncing = false;
-      if (ui.tab === 'friends') refreshMyShareCard();
+      if (ui.tab === 'account') refreshMyShareCard();
     }, function (err) {
       ui.friends.syncing = false;
-      if (ui.tab === 'friends') {
+      if (ui.tab === 'account') {
         ui.friends.cardMessage = '자동 동기화에 실패했어요.\n' + cloudFriendly(err);
         ui.friends.cardError = true;
         refreshMyShareCard();
@@ -3266,16 +3299,16 @@
     ui.renderedTab = ui.tab;
     if (ui.tab === 'songs') renderSongsScreen();
     else if (ui.tab === 'stats') renderStatsScreen();
-    else if (ui.tab === 'friends') renderFriendsScreen();
     else if (ui.tab === 'community') renderCommunityScreen();
-    else renderSettingsScreen();
+    else if (ui.tab === 'settings') renderSettingsScreen();
+    else renderAccountScreen();
     updateTabbar();
     var el = document.querySelector('#screen .scroll-area');
     if (el) el.scrollTop = ui.scrollTops[ui.tab] || 0;
   }
 
   function switchTab(tab) {
-    if (tab !== 'songs' && tab !== 'stats' && tab !== 'friends' && tab !== 'community' && tab !== 'settings') return;
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'community' && tab !== 'settings' && tab !== 'account') return;
     if (tab === ui.tab) return;
     var prev = document.querySelector('#screen .scroll-area');
     if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
@@ -3351,7 +3384,8 @@
         if (openProfile) openFriendProfile(openProfile);
         break;
       }
-      // ---- 커뮤니티 게시판 (v1.3.0 · v1.3.1 전용 탭)
+      // ---- 커뮤니티 게시판 (v1.3.0 · v1.3.2 커뮤니티 허브의 게시판 세그먼트)
+      case 'community-segment': switchCommunitySegment(target.dataset.segment); break;
       case 'community-category': ui.community.category = target.dataset.category || null; refreshCommunityList(); break;
       case 'community-retry': ensureCommunityPosts(true); break;
       case 'community-refresh': ensureCommunityPosts(true); break;
@@ -3371,7 +3405,7 @@
     });
     $('screen').addEventListener('click', onScreenClick);
 
-    // 프로필 사진 파일 선택 (설정 → 프로필 / 친구 → 내 계정·공유 카드)
+    // 프로필 사진 파일 선택 (설정 → 프로필 / 계정 → 내 계정·공유 카드)
     $('screen').addEventListener('change', function (e) {
       var t = e.target;
       if (t && t.classList && t.classList.contains('photo-file-input')) handlePhotoInput(t);
@@ -3473,10 +3507,11 @@
     data = stored || L.defaultData();
     applyTheme();
 
-    // 친구 링크(?friend=CODE)로 열었으면 친구 탭을 보여 주고 그 프로필을 바로 연다.
+    // 친구 링크(?friend=CODE)로 열었으면 커뮤니티 → 공개 프로필 세그먼트를 보여 주고 그 프로필을 바로 연다.
     var pendingCode = readFriendCodeFromUrl();
     if (pendingCode) {
-      ui.tab = 'friends';
+      ui.tab = 'community';
+      ui.community.segment = 'profiles';
       ui.friends.searchCode = pendingCode;
     }
 
