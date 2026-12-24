@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.3.2';
+  var APP_VERSION = '1.4.0';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -49,6 +49,43 @@
   var ATTACHABLE_RECORD_LIMIT = 80;
   var STORAGE_NAME = 'sekai_record_prefs';
   var STORAGE_KEY = 'sekai_data';
+
+  /** v1.4.0 거병 포스 (거병 점수 · 문어 점수) — 거병 세카이(drmiku.top) 공식 그대로 */
+  var RATING_WEIGHTS = { AP: 8, FC: 7.65, CLEAR: 5 };
+  var RATING_APPEND_MULTIPLIER = 2.6;
+  var RATING_TOP_MAIN = 39;
+  var RATING_TOP_APPEND = 15;
+  /** 거병 세카이 계산에서 제외하는 곡(공식 musicId). 우리 DB(654곡)에는 없는 곡이라 현재 영향은 없지만 규칙은 그대로 둔다. */
+  var RATING_EXCLUDED_MUSIC_IDS = [707, 708, 709];
+  /** FC·AP 난이도 상수(Level+) 필드. CLEAR 와 EASY~HARD 는 항상 공식 정수 레벨을 쓴다. */
+  var RATING_CONSTANT_FIELDS = {
+    EXPERT: { FC: 'ex_fc', AP: 'ex_ap' },
+    MASTER: { FC: 'mas_fc', AP: 'mas_ap' },
+    APPEND: { FC: 'apd_fc', AP: 'apd_ap' }
+  };
+  var RATING_CONSTANT_KEYS = ['ex_fc', 'ex_ap', 'mas_fc', 'mas_ap', 'apd_fc', 'apd_ap'];
+  /** 난이도 상수(Level+) 파일 경로 (앱 시작 때 내려받아 둔다) */
+  var CONSTANTS_PATH = './data/constants.json';
+  /** 곡 자켓 이미지 URL 파일 경로 */
+  var JACKETS_PATH = './data/jackets.json';
+  /** 곡 분류(하코/공모전/원곡) · 일섭 공식 난이도 +(isPlus) 파일 경로 */
+  var SONG_META_PATH = './data/song_meta.json';
+  /** 곡 분류 배지 (하코 = 이벤트 오리지널, 공모전 = 공모 채용곡, 원곡 = 기존 보컬로이드 원곡·커버) */
+  var ORIGIN_TAGS = [
+    { name: 'hako', label: '하코', fullLabel: '이벤트 오리지널 (하코곡)' },
+    { name: 'contest', label: '공모전', fullLabel: '공모전 채용곡' },
+    { name: 'original', label: '원곡', fullLabel: '기존 보컬로이드 원곡·커버' }
+  ];
+  var ORIGIN_BY_NAME = {};
+  ORIGIN_TAGS.forEach(function (t) { ORIGIN_BY_NAME[t.name] = t; });
+  /** 곡 유튜브 검색 링크 접두어 (새 탭에서 검색 결과를 연다) */
+  var YOUTUBE_SEARCH_BASE = 'https://www.youtube.com/results?search_query=';
+  /** 앱이 불러온 난이도 상수(Level+) — setRatingConstants 로 넣는다. */
+  var ratingConstants = null;
+  /** 앱이 불러온 곡 분류·일섭 + 메타 — setSongMeta 로 넣는다. */
+  var songMeta = null;
+  /** 앱이 불러온 자켓 URL 표 (kr_N → URL) — setJackets 로 넣는다. */
+  var jacketMap = {};
 
   // ---------------------------------------------------------------- 모델 정의
 
@@ -445,6 +482,360 @@
       var unitSongs = songs.filter(function (s) { return s.unit === unit.name; });
       return { unit: unit.name, songCount: unitSongs.length, breakdown: breakdownOf(contentRecords(unitSongs)) };
     });
+  }
+
+  // ---------------------------------------------------------------- 거병 포스 (v1.4.0 · 거병 점수 / 문어 점수)
+  //
+  // 공식 출처: 거병 세카이(drmiku.top, 셐포스 난이도 상수 Level+ 2026-10-21 기준)
+  //  · AP(ALL PERFECT) = AP레벨 × 8 · FC(FULL COMBO) = FC레벨 × 7.65 · CL(CLEAR) = 레벨 × 5
+  //  · 상수(Level+)는 EXPERT(ex_fc/ex_ap) · MASTER(mas_fc/mas_ap) · APPEND(apd_fc/apd_ap) 의 FC·AP 에만 적용
+  //    (CLEAR 와 EASY~HARD 는 항상 공식 정수 레벨, 상수가 없는 채보는 공식 정수 레벨로 대체)
+  //  · 채보(곡 × 난이도) 하나하나가 점수 항목 — 한 곡의 여러 난이도가 모두 상위 목록에 들어갈 수 있다
+  //  · 거병 점수 = Easy~Master 상위 39채보, 채보별 Math.round(레벨 × 가중치) 합산
+  //  · 문어 점수 = APPEND 상위 15채보, 채보별 Math.round(레벨 × 가중치) 합산 후 × 2.6 → Math.floor
+  //  · 정렬은 반올림 전 점수(rawScore) 내림차순, 같으면 공식 musicId 오름차순
+
+  /** 앱이 내려받은 난이도 상수 파일(data/constants.json)을 안전하게 정리한다. */
+  function parseRatingConstants(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var srcEntries = (raw.entries && typeof raw.entries === 'object' && !Array.isArray(raw.entries)) ? raw.entries : null;
+    if (!srcEntries) return null;
+    var entries = {};
+    var keys = Object.keys(srcEntries);
+    for (var i = 0; i < keys.length; i++) {
+      var id = String(keys[i]).slice(0, 40);
+      var e = srcEntries[keys[i]];
+      if (!id || !e || typeof e !== 'object') continue;
+      var out = {};
+      for (var j = 0; j < RATING_CONSTANT_KEYS.length; j++) {
+        var k = RATING_CONSTANT_KEYS[j];
+        var v = e[k];
+        out[k] = (typeof v === 'number' && isFinite(v) && v > 0) ? v : null;
+      }
+      entries[id] = out;
+    }
+    return {
+      source: typeof raw.source === 'string' ? raw.source.slice(0, 40) : '',
+      sourceLabel: typeof raw.sourceLabel === 'string' ? raw.sourceLabel.slice(0, 80) : '',
+      sourceUrl: typeof raw.sourceUrl === 'string' ? raw.sourceUrl.slice(0, 200) : '',
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt.slice(0, 40) : '',
+      fetchedAt: typeof raw.fetchedAt === 'string' ? raw.fetchedAt.slice(0, 40) : '',
+      entries: entries
+    };
+  }
+
+  /** 난이도 상수를 모듈에 기억시킨다 (null 이면 공식 레벨만으로 계산). */
+  function setRatingConstants(raw) {
+    ratingConstants = parseRatingConstants(raw);
+    return ratingConstants;
+  }
+
+  function getRatingConstants() {
+    return ratingConstants;
+  }
+
+  /** kr_123 → 123 (공식 musicId). 숫자가 없으면 큰 값으로 두어 정렬에서 뒤로 보낸다. */
+  function ratingMusicId(songId) {
+    var m = /^kr_(\d+)$/.exec(String(songId == null ? '' : songId));
+    if (m) return parseInt(m[1], 10);
+    var m2 = /(\d+)$/.exec(String(songId == null ? '' : songId));
+    return m2 ? parseInt(m2[1], 10) : 999999;
+  }
+
+  function ratingWeight(status) {
+    var w = RATING_WEIGHTS[status];
+    return typeof w === 'number' ? w : 0;
+  }
+
+  /**
+   * 채보 하나의 점수 항목. status 가 AP/FC/CLEAR 가 아니거나 레벨이 없으면 null.
+   * baseLevel 은 공식 정수 레벨(playLevel), level 은 상수를 적용한 실제 계산 레벨.
+   */
+  function ratingChartEntry(song, difficulty, status, baseLevel, constants) {
+    var weight = ratingWeight(status);
+    if (!weight || !(baseLevel > 0)) return null;
+    var songId = String(song.id != null ? song.id : (song.songId != null ? song.songId : ''));
+    var level = baseLevel;
+    var constantUsed = false;
+    var constantKey = '';
+    if (status !== 'CLEAR') {
+      var fields = RATING_CONSTANT_FIELDS[difficulty];
+      if (fields && constants && constants.entries) {
+        var ent = constants.entries[songId];
+        if (ent) {
+          var key = status === 'AP' ? fields.AP : fields.FC;
+          var v = ent[key];
+          if (typeof v === 'number' && isFinite(v) && v > 0) {
+            level = v;
+            constantUsed = true;
+            constantKey = key;
+          }
+        }
+      }
+    }
+    var raw = weight * level;
+    return {
+      songId: songId,
+      musicId: ratingMusicId(songId),
+      title: String(song.title == null ? '' : song.title),
+      altTitle: String(song.altTitle == null ? '' : song.altTitle),
+      unit: unitFromName(song.unit),
+      difficulty: difficulty,
+      status: status,
+      weight: weight,
+      baseLevel: baseLevel,
+      level: level,
+      constantUsed: constantUsed,
+      constantKey: constantKey,
+      rawScore: raw,
+      score: Math.round(raw)
+    };
+  }
+
+  /** 점수 내림차순 · 공식 musicId 오름차순 (거병 세카이와 같은 정렬) */
+  function ratingSort(a, b) {
+    if (b.rawScore !== a.rawScore) return b.rawScore - a.rawScore;
+    if (a.musicId !== b.musicId) return a.musicId - b.musicId;
+    return DIFFICULTY_NAMES.indexOf(a.difficulty) - DIFFICULTY_NAMES.indexOf(b.difficulty);
+  }
+
+  /** 상수 파일 적용 현황: 몇 곡에 상수가 있고, 몇 채보에 상수를 쓸 수 있는지 */
+  function ratingConstantsInfo(songs, constants) {
+    var c = constants !== undefined ? constants : ratingConstants;
+    var info = {
+      loaded: !!(c && c.entries), source: c ? (c.source || '') : '', sourceLabel: c ? (c.sourceLabel || '') : '',
+      sourceUrl: c ? (c.sourceUrl || '') : '', updatedAt: c ? (c.updatedAt || '') : '',
+      totalSongs: 0, matchedSongs: 0, totalCharts: 0, constantCharts: 0, constantFields: 0
+    };
+    var list = songs || [];
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s) continue;
+      info.totalSongs++;
+      var ent = info.loaded ? c.entries[s.id] : null;
+      var songHas = false;
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        if (!s.records || !s.records[diff]) continue;
+        info.totalCharts++;
+        if (!ent) continue;
+        var fcKey = RATING_CONSTANT_FIELDS[diff] ? RATING_CONSTANT_FIELDS[diff].FC : null;
+        var apKey = RATING_CONSTANT_FIELDS[diff] ? RATING_CONSTANT_FIELDS[diff].AP : null;
+        var fc = fcKey && typeof ent[fcKey] === 'number' && ent[fcKey] > 0 ? ent[fcKey] : null;
+        var ap = apKey && typeof ent[apKey] === 'number' && ent[apKey] > 0 ? ent[apKey] : null;
+        if (fc != null || ap != null) { info.constantCharts++; songHas = true; }
+        if (fc != null) info.constantFields++;
+        if (ap != null) info.constantFields++;
+      }
+      if (songHas) info.matchedSongs++;
+    }
+    return info;
+  }
+
+  /** 채보 항목 목록(items)으로 거병·문어 점수를 계산한다. */
+  function computeRatingFromItems(items, opts) {
+    opts = opts || {};
+    var constants = opts.constants !== undefined ? opts.constants : ratingConstants;
+    var main = [];
+    var append = [];
+    var list = items || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || !it.difficulty || !DIFFICULTY_BY_NAME[it.difficulty]) continue;
+      if (RATING_EXCLUDED_MUSIC_IDS.indexOf(ratingMusicId(it.songId)) >= 0) continue;
+      var entry = ratingChartEntry(it, it.difficulty, it.status, it.baseLevel, constants);
+      if (!entry) continue;
+      if (it.difficulty === 'APPEND') append.push(entry); else main.push(entry);
+    }
+    main.sort(ratingSort);
+    append.sort(ratingSort);
+    var best39 = main.slice(0, RATING_TOP_MAIN);
+    var best15 = append.slice(0, RATING_TOP_APPEND);
+    var geobyeong = 0;
+    for (var a = 0; a < best39.length; a++) geobyeong += best39[a].score;
+    var muneoBase = 0;
+    for (var b = 0; b < best15.length; b++) muneoBase += best15[b].score;
+    var muneo = Math.floor(muneoBase * RATING_APPEND_MULTIPLIER);
+    return {
+      geobyeong: {
+        score: geobyeong, count: best39.length, cap: RATING_TOP_MAIN,
+        clearedCount: main.length, list: best39
+      },
+      muneo: {
+        score: muneo, count: best15.length, cap: RATING_TOP_APPEND,
+        clearedCount: append.length, list: best15, baseSum: muneoBase, multiplier: RATING_APPEND_MULTIPLIER
+      }
+    };
+  }
+
+  /**
+   * 기기 기록(data.songs)으로 거병 점수·문어 점수 계산.
+   * opts.constants: 난이도 상수(기본: setRatingConstants 로 넣어 둔 값)
+   * opts.levels: { kr_N: { MASTER: 29, ... } } 공식 레벨 표 (없으면 기록의 레벨 사용)
+   */
+  function computeRating(songs, opts) {
+    opts = opts || {};
+    var levels = opts.levels || null;
+    var items = [];
+    var list = songs || [];
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i];
+      if (!s || !s.records) continue;
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        var rec = s.records[diff];
+        if (!rec || !ratingWeight(rec.status)) continue;
+        var base = (levels && levels[s.id] && levels[s.id][diff] > 0) ? levels[s.id][diff] : rec.level;
+        if (!(base > 0)) continue;
+        items.push({ songId: s.id, title: s.title, altTitle: s.altTitle, unit: s.unit, difficulty: diff, status: rec.status, baseLevel: base });
+      }
+    }
+    var res = computeRatingFromItems(items, opts);
+    res.constantsInfo = ratingConstantsInfo(list, opts.constants !== undefined ? opts.constants : ratingConstants);
+    return res;
+  }
+
+  /** 공유 프로필의 records(곡×난이도 기록)만으로 거병·문어 점수를 계산한다 (옛 프로필용). */
+  function computeRatingFromRecords(records, opts) {
+    var items = [];
+    var list = records || [];
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || !r.difficulty || !DIFFICULTY_BY_NAME[r.difficulty]) continue;
+      if (!ratingWeight(r.status)) continue;
+      items.push({ songId: String(r.songId || ''), title: r.title || '', altTitle: r.altTitle || '', unit: unitFromName(r.unit), difficulty: r.difficulty, status: r.status, baseLevel: r.level > 0 ? r.level : 0 });
+    }
+    return computeRatingFromItems(items, opts);
+  }
+
+  /** 공유 프로필 stats 에 넣을 정수 점수 */
+  function ratingSummary(songs, opts) {
+    var r = computeRating(songs, opts);
+    return { geobyeongScore: r.geobyeong.score, muneoScore: r.muneo.score };
+  }
+
+  /** 곡 유튜브 검색어: '프로젝트 세카이 ' + (원제 altTitle || 곡명 title) (+ 한국어 곡명이 다르면 함께) */
+  function youtubeSearchQuery(song) {
+    var title = String(song && song.title != null ? song.title : '').trim();
+    var alt = String(song && song.altTitle != null ? song.altTitle : '').trim();
+    var base = alt || title;
+    var q = '프로젝트 세카이';
+    if (base) q += ' ' + base;
+    if (title && alt && title !== alt) q += ' ' + title;
+    return q;
+  }
+
+  function youtubeSearchUrl(song) {
+    return YOUTUBE_SEARCH_BASE + encodeURIComponent(youtubeSearchQuery(song));
+  }
+
+  // ---------------------------------------------------------------- 곡 메타 (v1.4.0 · 하코/공모전/원곡 · 일섭 난이도 +)
+
+  /** data/song_meta.json 을 안전하게 정리한다. */
+  function parseSongMeta(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var tags = {};
+    var srcTags = (raw.origin && raw.origin.tags && typeof raw.origin.tags === 'object' && !Array.isArray(raw.origin.tags)) ? raw.origin.tags : {};
+    var tagKeys = Object.keys(srcTags);
+    for (var i = 0; i < tagKeys.length; i++) {
+      var id = String(tagKeys[i]).slice(0, 40);
+      var t = srcTags[tagKeys[i]];
+      if (id && ORIGIN_BY_NAME[t]) tags[id] = t;
+    }
+    var jpPlus = {};
+    var srcCharts = (raw.jpPlus && raw.jpPlus.charts && typeof raw.jpPlus.charts === 'object' && !Array.isArray(raw.jpPlus.charts)) ? raw.jpPlus.charts : {};
+    var chartKeys = Object.keys(srcCharts);
+    for (var j = 0; j < chartKeys.length; j++) {
+      var sid = String(chartKeys[j]).slice(0, 40);
+      var byDiff = srcCharts[chartKeys[j]];
+      if (!sid || !byDiff || typeof byDiff !== 'object') continue;
+      var out = {};
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        var v = byDiff[diff];
+        if (typeof v === 'number' && isFinite(v) && v > 0) out[diff] = v;
+      }
+      if (Object.keys(out).length > 0) jpPlus[sid] = out;
+    }
+    return {
+      tags: tags,
+      jpPlus: jpPlus,
+      originSource: (raw.origin && typeof raw.origin.source === 'string') ? raw.origin.source.slice(0, 300) : '',
+      plusSource: (raw.jpPlus && typeof raw.jpPlus.source === 'string') ? raw.jpPlus.source.slice(0, 300) : '',
+      originCounts: (raw.origin && raw.origin.counts) || null,
+      plusCounts: (raw.jpPlus && raw.jpPlus.counts) || null,
+      generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt.slice(0, 40) : ''
+    };
+  }
+
+  function setSongMeta(raw) {
+    songMeta = parseSongMeta(raw);
+    return songMeta;
+  }
+
+  function getSongMeta() {
+    return songMeta;
+  }
+
+  /** 곡 분류: 'hako' | 'contest' | 'original' | '' (확인되지 않으면 빈 문자열) */
+  function songOriginTag(songId, meta) {
+    var m = meta !== undefined ? meta : songMeta;
+    if (!m || !m.tags) return '';
+    var t = m.tags[String(songId == null ? '' : songId)];
+    return ORIGIN_BY_NAME[t] ? t : '';
+  }
+
+  function songOriginLabel(songId, meta) {
+    var t = songOriginTag(songId, meta);
+    return t ? ORIGIN_BY_NAME[t].label : '';
+  }
+
+  function originTagInfo(name) {
+    return ORIGIN_BY_NAME[name] || null;
+  }
+
+  /** 이 채보가 일섭 공식 '+' 세분화 대상인지 (일섭 playLevel == 한섭 level 일 때만) */
+  function songHasPlus(songId, difficulty, level, meta) {
+    var m = meta !== undefined ? meta : songMeta;
+    if (!m || !m.jpPlus) return false;
+    var byDiff = m.jpPlus[String(songId == null ? '' : songId)];
+    if (!byDiff) return false;
+    var v = byDiff[difficulty];
+    if (typeof v !== 'number' || !isFinite(v)) return false;
+    return level == null || Math.abs(v - level) < 1e-9;
+  }
+
+  /** 난이도 표기: 29 → '29+' (일섭 공식 +) 또는 '29' */
+  function levelLabel(level, songId, difficulty, meta) {
+    var n = Math.floor(Number(level) || 0);
+    if (n <= 0) return '';
+    return songHasPlus(songId, difficulty, n, meta) ? (n + '+') : String(n);
+  }
+
+  // ---------------------------------------------------------------- 자켓 이미지
+
+  /** data/jackets.json 을 안전하게 정리한다 (kr_N → https 자켓 URL). */
+  function parseJackets(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var src = (raw.jackets && typeof raw.jackets === 'object' && !Array.isArray(raw.jackets)) ? raw.jackets : null;
+    if (!src) return null;
+    var out = {};
+    var keys = Object.keys(src);
+    for (var i = 0; i < keys.length; i++) {
+      var id = String(keys[i]).slice(0, 40);
+      var u = src[keys[i]];
+      if (id && typeof u === 'string' && /^https:\/\/storage\.sekai\.best\/[A-Za-z0-9._~\-/]+$/.test(u) && u.length <= 300) out[id] = u;
+    }
+    return out;
+  }
+
+  function setJackets(raw) {
+    jacketMap = parseJackets(raw) || {};
+    return jacketMap;
+  }
+
+  function getJacketUrl(songId) {
+    return jacketMap[String(songId == null ? '' : songId)] || '';
   }
 
   // ---------------------------------------------------------------- 곡 검색 · 필터
@@ -1277,15 +1668,19 @@
     return out;
   }
 
-  /** 공유 프로필의 요약 통계(통계 탭의 overallStats 와 같은 값). */
+  /** 공유 프로필의 요약 통계(통계 탭의 overallStats 와 같은 값 + 거병·문어 점수). */
   function sharedStats(data) {
-    var overall = overallStats((data && data.songs) || []);
+    var songs = (data && data.songs) || [];
+    var overall = overallStats(songs);
+    var rating = computeRating(songs);
     return {
       totalSongs: overall.songCount,
       recordedCharts: overall.chartCount,
       clearCount: overall.clearCount,
       fcCount: overall.fcCount,
-      apCount: overall.apCount
+      apCount: overall.apCount,
+      geobyeongScore: rating.geobyeong.score,
+      muneoScore: rating.muneo.score
     };
   }
 
@@ -1325,6 +1720,32 @@
       if (typeof value.seconds === 'number') return value.seconds * 1000;
     }
     return 0;
+  }
+
+  /**
+   * 공유 문서의 stats 를 정리한다. geobyeongScore · muneoScore 가 없으면(옛 프로필)
+   * records 로 계산해서 채우고 ratingFromRecords = true 로 표시한다.
+   */
+  function sharedStatsSafe(stats, records) {
+    var geo = optNullableInt(stats, 'geobyeongScore');
+    var mun = optNullableInt(stats, 'muneoScore');
+    var fromRecords = false;
+    if (geo == null || mun == null) {
+      var r = computeRatingFromRecords(records || []);
+      if (geo == null) geo = r.geobyeong.score;
+      if (mun == null) mun = r.muneo.score;
+      fromRecords = true;
+    }
+    return {
+      totalSongs: Math.max(0, optInt(stats, 'totalSongs', 0)),
+      recordedCharts: Math.max(0, optInt(stats, 'recordedCharts', 0)),
+      clearCount: Math.max(0, optInt(stats, 'clearCount', 0)),
+      fcCount: Math.max(0, optInt(stats, 'fcCount', 0)),
+      apCount: Math.max(0, optInt(stats, 'apCount', 0)),
+      geobyeongScore: clamp(Math.max(0, geo), 0, 9999999),
+      muneoScore: clamp(Math.max(0, mun), 0, 9999999),
+      ratingFromRecords: fromRecords
+    };
   }
 
   /** 친구 문서(Firestore 에서 읽은 값)를 화면에 안전하게 그릴 수 있는 형태로 다듬는다. */
@@ -1384,13 +1805,7 @@
       bio: optString(o, 'bio').slice(0, 200),
       photoData: sanitizePhotoData(o.photoData),
       isPublic: optBoolean(o, 'isPublic', false),
-      stats: {
-        totalSongs: Math.max(0, optInt(stats, 'totalSongs', 0)),
-        recordedCharts: Math.max(0, optInt(stats, 'recordedCharts', 0)),
-        clearCount: Math.max(0, optInt(stats, 'clearCount', 0)),
-        fcCount: Math.max(0, optInt(stats, 'fcCount', 0)),
-        apCount: Math.max(0, optInt(stats, 'apCount', 0))
-      },
+      stats: sharedStatsSafe(stats, records),
       recentPlays: recent,
       records: records,
       updatedAt: parseSharedTime(o.updatedAt)
@@ -1915,6 +2330,37 @@
     generateShareCode: generateShareCode,
     normalizeShareCode: normalizeShareCode,
     isValidShareCode: isValidShareCode,
+    parseRatingConstants: parseRatingConstants,
+    setRatingConstants: setRatingConstants,
+    getRatingConstants: getRatingConstants,
+    ratingMusicId: ratingMusicId,
+    ratingWeight: ratingWeight,
+    ratingConstantsInfo: ratingConstantsInfo,
+    computeRating: computeRating,
+    computeRatingFromRecords: computeRatingFromRecords,
+    ratingSummary: ratingSummary,
+    youtubeSearchQuery: youtubeSearchQuery,
+    youtubeSearchUrl: youtubeSearchUrl,
+    parseSongMeta: parseSongMeta,
+    setSongMeta: setSongMeta,
+    getSongMeta: getSongMeta,
+    songOriginTag: songOriginTag,
+    songOriginLabel: songOriginLabel,
+    originTagInfo: originTagInfo,
+    songHasPlus: songHasPlus,
+    levelLabel: levelLabel,
+    parseJackets: parseJackets,
+    setJackets: setJackets,
+    getJacketUrl: getJacketUrl,
+    SONG_META_PATH: SONG_META_PATH,
+    ORIGIN_TAGS: ORIGIN_TAGS,
+    CONSTANTS_PATH: CONSTANTS_PATH,
+    JACKETS_PATH: JACKETS_PATH,
+    RATING_WEIGHTS: RATING_WEIGHTS,
+    RATING_APPEND_MULTIPLIER: RATING_APPEND_MULTIPLIER,
+    RATING_TOP_MAIN: RATING_TOP_MAIN,
+    RATING_TOP_APPEND: RATING_TOP_APPEND,
+    RATING_EXCLUDED_MUSIC_IDS: RATING_EXCLUDED_MUSIC_IDS,
     recHasPlayerData: recHasPlayerData,
     sharedRecordEntries: sharedRecordEntries,
     sharedRecentPlays: sharedRecentPlays,

@@ -1,14 +1,14 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.3.2)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.4.0)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
-Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.3.2 탭 재배치(커뮤니티 허브 · 계정 탭)** 와 **v1.3.0 프로필 사진 · 커뮤니티 게시판** 이 들어 있습니다.
+Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함)
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
 - **빌드 도구가 필요 없습니다.** 순수 HTML · CSS · ES6 JavaScript 라서 저장소에 올리면 끝입니다.
 - **이벤트 순위 · 크리스탈/가챠 기능은 없습니다.** 하단 탭은 **곡 기록 · 통계 · 커뮤 · 설정 · 계정** 5개이며, **`계정`(회원가입 / 로그인) 탭이 맨 오른쪽 끝** 에 있습니다.
 - 기록은 기본적으로 **이 브라우저(기기)의 localStorage** 에만 저장됩니다. 계정 탭에서 아이디로 로그인한 뒤 **"내 기록 올리기 (동기화)"** 를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 **"내 공유 데이터 삭제"** 로 지울 수 있습니다.
-- 게임의 이미지 · 앨범 아트 · 음원은 포함하지 않았습니다. 아이콘도 직접 그린 오리지널 그래픽입니다.
+- 게임의 이미지 파일 · 음원은 앱에 넣지 않았습니다. 아이콘은 직접 그린 오리지널 그래픽이고, **곡 자켓**은 `data/jackets.json` 의 공식 CDN URL(`storage.sekai.best`)을 불러와 표시하며(오프라인 · 실패 시 유닛 색 그라디언트로 대체) 원하면 곡 상세에서 **YouTube 검색**으로 넘어갈 수 있습니다.
 
 ---
 
@@ -18,13 +18,16 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #0D1B2A · 상대 경로)
-├── sw.js                      Service Worker (정적 자산 + songs_kr.json 오프라인 캐시, v1.3.2)
+├── sw.js                      Service Worker (정적 자산 + songs_kr.json · constants · jackets · song_meta 오프라인 캐시, v1.4.0)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
 ├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · 오프라인 폴백)
 ├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 설정 · 계정)
-├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일)
+├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
+├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
+├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
+├── data/song_meta.json        곡 분류(하코 169 · 공모전 68 · 원곡 395 = 632 / 654곡) + 일섭 공식 난이도 +(isPlus 258채보)
 ├── icons/
 │   ├── apple-touch-icon.png   180×180 (iOS 홈 화면 아이콘)
 │   ├── icon-192.png           192×192
@@ -81,6 +84,39 @@ sekai-record-pwa/
   - `posts/{postId}/likes/{uid}` — `uid · createdAt` (좋아요 토글 시 `likeCount` 를 `FieldValue.increment(±1)` 로 원자적 갱신)
   - 읽기는 `limit(50)` 으로 받아 카테고리 필터·최신순 정렬은 클라이언트에서 합니다.
 - 규칙이 아직 게시되지 않았거나 막히면(`permission-denied`) **보안 규칙 · firestore.rules 게시 안내**를 한국어로 보여 줍니다.
+
+### 7. 거병 포스 · 자켓 · 곡 분류 · 일섭 +(29+) (v1.4.0)
+
+#### 거병 점수 · 문어 점수 — 거병 세카이(`drmiku.top`) 공식 그대로
+- **채보 점수** = 레벨 × 가중치 — **AP 8 · FC 7.65 · CL(CLEAR) 5** (미클리어 0 = 계산 안 함)
+- **난이도 상수(Level+)** 는 **EXPERT · MASTER · APPEND 의 FC · AP 에만** 적용하고, 상수가 없는 채보 · CLEAR · EASY~HARD 는 **공식 정수 레벨**을 씁니다.
+- **거병 점수** = Easy~Master **상위 39채보** — 채보별 `Math.round(레벨 × 가중치)` 후 합산
+- **문어 점수** = APPEND **상위 15채보** — 채보별 `Math.round(...)` 합산 후 `× 2.6` → `Math.floor`
+- 정렬은 반올림 전 점수 내림차순, 같으면 공식 musicId 오름차순. **한 곡의 여러 난이도가 모두 들어갈 수 있습니다**(곡당 1개 제한 없음).
+- 상수 출처: **셐포스(sekai-force) 난이도 상수** — 거병 세카이(`https://drmiku.top/data/level-plus.json`, `updatedAt 2026-10-21`) 원본을 `data/constants.json` 으로 번들 (631 / 654곡 · 상수 있는 채보 1,392 / 3,389채보 · `apd_fc` 는 원본처럼 모두 null).
+  상수 파일을 불러오지 못하면 카드에 **`기본 레벨(추정)`** 배지가 뜨고 모든 채보를 공식 정수 레벨로 계산합니다. 상수가 없는 채보는 목록에 **`(기본)`** 으로 표시합니다.
+- 공유 프로필(`profiles/{uid}`)의 `stats` 맵에 정수 **`geobyeongScore` · `muneoScore`** 를 추가로 올립니다 — Firestore 규칙 변경은 **필요 없습니다**(`stats is map` 그대로). 예전에 올린 프로필(점수 없음)은 친구 카드 · 상세 모달에서 **기록(`records`)으로 계산**해 보여 줍니다.
+- 내 공유 카드 · 공개 프로필 카드 · 친구 상세 모달에도 **거병 점수 · 문어 점수** 배지가 표시됩니다.
+
+#### 곡 자켓 이미지 · YouTube 링크
+- `data/jackets.json` 654곡의 `assetbundleName`(예: `jacket_s_001`) 기반 공식 CDN URL — 목록은 `sekai-jp-assets`, 한섭 전용 곡(20곡)은 `sekai-kr-assets` 를 씁니다.
+- **곡 목록 카드 · 곡 상세 모달 · 거병/문어 상위 목록**에 `loading="lazy"` 썸네일. 이미지가 없거나 실패하면 `onerror` → 유닛 색 그라디언트 + ♪ 로 자연스럽게 대체.
+- 곡 상세 모달의 **`YouTube에서 찾기`** 버튼 → `https://www.youtube.com/results?search_query=` + `프로젝트 세카이` + 원제(`altTitle`) 우선 + 곡명(다르면 함께) — 새 탭(`target="_blank" rel="noopener noreferrer"`). 검색 링크라 끊어진 링크가 없습니다.
+
+#### 곡 분류 배지 — 하코 / 공모전 / 원곡
+- **하코**(이벤트 오리지널) 169곡: JP 공식 `sekai-master-db-diff` `musics.json` 의 `isNewlyWrittenMusic` (rilakbest.com 하코곡 분류와 169/169 일치)
+- **공모전**(프로세카 NEXT · ULTIMATE · 60sec · 보카세카 채용곡) 68곡: rilakbest.com 분류
+- **원곡**(기존 보컬로이드 원곡 · 커버) 395곡: 기존곡 · 커버곡
+- **632 / 654곡** 에 배지가 붙고, 미확인 곡 · 메들리 · 한섭 오리지널은 배지를 생략합니다. **Android v1.4 `song_meta.json` 과 100% 같은 분류**입니다. 곡 목록 카드 · 곡 상세 모달에 표시.
+
+#### 일섭 공식 난이도 +(29+)
+- JP 공식 `sekai-master-db-diff` `musicDifficulties.json` 의 **`isPlus`** (258채보) 를 번들했습니다.
+- 한섭 `songs_kr.json` 정수 레벨과 **일섭 `playLevel` 이 같을 때만** `29+` 처럼 표시합니다(232채보). 레벨이 다른 26채보는 잘못된 표기를 피하려고 `+` 를 생략합니다.
+- 곡 목록의 채보 칩 · 곡 상세 모달 · 거병/문어 상위 목록에 `29+` 로 표시합니다.
+
+#### 큰 AP / FC / CL 상태 배지
+- **AP** = 청록→핑크 무지개 그라디언트 · **FC** = 선명한 마젠타/핑크 · **CL** = 선명한 앰버/골드 (모두 어두운 글씨로 대비 확보, 다크/라이트 공통).
+- 곡 목록 카드의 채보 칩 · 곡 상세 모달의 난이도 행 · 거병/문어 상위 목록 · 친구 기록에서 크고 굵게 표시하고, 기록 편집 모달의 **상태 선택 버튼(미클리어 · 클리어 · FC · AP)** 도 선택 시 같은 색으로 강조합니다.
 
 ---
 
@@ -239,6 +275,7 @@ service cloud.firestore {
 - 654곡은 **48곡씩 나눠 그리고**(스크롤 시 자동으로 이어서 로드 + "더 보기" 버튼), 검색은 디바운스되어 모바일에서도 부드럽습니다.
 
 ### 2. 통계
+- **거병 포스 (v1.4.0) 히어로 카드** (맨 위): **거병 점수** · **문어 점수** 와 채워진 수(`N / 39`, `N / 15`), 펼쳐 보는 **거병 상위 39채보 / 문어 상위 15채보 목록**(자켓 · 곡명 · 난이도 · 공식 레벨(29+ 포함) · 서열표 상수 · AP/FC/CL 배지 · 획득 점수), 공식 · 기준 안내.
 - 요약 카드: 총 등록 곡 · 기록된 채보 · **클리어 / FC(AP 포함) / AP** 카운트와 비율
 - **난이도별**(EASY~APPEND) · **레벨별**(`Lv 1–20`, `21–25`, `26–28`, `29–30`, `31+`) · **유닛별** 누적 막대(AP·FC·클리어·미클리어)
 - **최근 기록 타임라인**: playLogs 최신 12건 (난이도 · 곡명 · 상태 · 스코어 · 계산 정확도 · 상대 시간 · 메모)
@@ -299,7 +336,8 @@ python3 -m http.server 8000
 
 1. `data/songs_kr.json` 을 새 한섭 전곡 DB로 교체합니다. (형식: `[{ "id", "title", "altTitle", "artist", "unit", "difficulties": { "EASY": 8, ... } }, ...]`)
 2. `js/logic.js` 의 `CATALOG_VERSION` 을 올립니다. (예: `1` → `2`) → 사용자 앱이 열릴 때 비파괴 병합을 다시 수행합니다.
-3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.3.2` → `v1.3.3`) → 새 파일을 캐시로 내려받습니다.
+3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.4.0` → `v1.4.1`) → 새 파일을 캐시로 내려받습니다.
+   `data/constants.json` · `data/jackets.json` · `data/song_meta.json` 도 바꿨다면 함께 버전을 올려야 새 파일이 캐시에 반영됩니다.
 4. 커밋 · 푸시하면 끝. (앱을 두 번 열면 새 버전으로 바뀝니다)
 
 ---
@@ -308,6 +346,9 @@ python3 -m http.server 8000
 
 - `data/songs_kr.json`: [Sekai-World/sekai-master-db-kr-diff](https://github.com/Sekai-World/sekai-master-db-kr-diff) (한국 서버 마스터 DB 미러) 기준
   654곡 · 3,389채보, 기준일 2026-12-24 (KST). 텍스트 메타데이터(제목 · 원제 · 아티스트 · 유닛 · 난이도 레벨)만 수록하며
-  앨범 아트 · 재킷 · 음원은 포함하지 않습니다.
+  앨범 아트 · 음원 파일은 포함하지 않습니다.
+- `data/constants.json`: 거병 세카이(`https://drmiku.top/data/level-plus.json`)가 공개하는 **셐포스(sekai-force) 난이도 상수(Level+)** 원본을 우리 `kr_N` 키로 옮긴 것 (출처 `sekai-force`, `updatedAt 2026-10-21`, 631 / 654곡).
+- `data/jackets.json`: [Sekai-World/sekai-master-db-kr-diff](https://github.com/Sekai-World/sekai-master-db-kr-diff) `musics.json` 의 `assetbundleName` 에서 만든 공식 자켓 이미지 URL (`https://storage.sekai.best/<bucket>/music/jacket/<assetbundleName>/<assetbundleName>.webp`).
+- `data/song_meta.json`: 곡 분류 — 하코: JP 공식 `sekai-master-db-diff` `musics.json` `isNewlyWrittenMusic` / 공모전: rilakbest.com 분류 / 원곡: 기존곡 · 커버곡 (Android v1.4 와 동일) · 일섭 공식 `+`: JP `musicDifficulties.json` `isPlus`.
 - 이 앱은 비공식 팬메이드 기록장이며 **프로젝트 세카이** 및 그 권리자는 각 소유자에게 있습니다.
 - Android 앱 `세카이 레코드` 와 같은 JSON 데이터 구조(`schema: 1`) · 같은 Firestore 스키마(`profiles/{uid}`, `posts/{postId}`, `posts/{postId}/comments`, `posts/{postId}/likes`)를 사용합니다.

@@ -41,11 +41,92 @@
     heartFilled: '<path d="M12 20.5s-7-4.3-8.9-8.6C1.4 8.2 3.5 4.8 7 4.8c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.6 3.4 3.9 7.1C19 16.2 12 20.5 12 20.5z" fill="currentColor" stroke="none"/>',
     comment: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2.5v-10A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5z"/>',
     edit: '<path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
-    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>'
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
+    play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>'
   };
 
   function icon(name, size, cls) {
     return '<svg class="ic' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  // ---------------------------------------------------------------- v1.4.0 도우미 (자켓 · 상태 배지 · 곡 분류 · 난이도 +)
+
+  function fetchJsonAsset(path) {
+    return fetch(path).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    });
+  }
+
+  /** 곡 자켓: 이미지가 없거나(오프라인·실패) 오류가 나면 유닛 색 그라디언트가 그대로 보인다. */
+  function jacketHtml(songId, unitName, size) {
+    var unit = L.unitOf(unitName);
+    var url = L.getJacketUrl(songId);
+    var cls = 'jacket' + (size ? ' jacket-' + size : '');
+    var style = 'background:linear-gradient(135deg,' + rgba(unit.color, 0.7) + ',' + rgba(unit.color, 0.22) + ')';                
+    var img = url ? '<img class="jacket-img" src="' + esc(url) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '';
+    return '<span class="' + cls + '" aria-hidden="true" style="' + style + '"><span class="jacket-note">♪</span>' + img + '</span>';
+  }
+
+  /** 상태 배지 글자: AP / FC / CL / 미클리어 */
+  function statusShortLabel(status) {
+    if (status === 'AP') return 'AP';
+    if (status === 'FC') return 'FC';
+    if (status === 'CLEAR') return 'CL';
+    return L.statusLabel(status) || '';
+  }
+
+  /** 큰 상태 배지 (AP / FC / CL / 미클리어). size: 'sm' | 'md' | 'lg' */
+  function statusPillHtml(status, size, extraClass) {
+    var st = L.statusFromName(status);
+    var cls = 'badge status-pill st-' + st + (size === 'lg' ? ' status-pill-lg' : '') + (size === 'sm' ? ' status-pill-sm' : '') + (extraClass ? ' ' + extraClass : '');
+    return '<span class="' + cls + '">' + esc(statusShortLabel(st)) + '</span>';
+  }
+
+  /** 곡 분류 배지 (하코 / 공모전 / 원곡). 확인되지 않은 곡은 배지를 생략한다. */
+  function originBadgeHtml(songId) {
+    var tag = L.songOriginTag(songId);
+    if (!tag) return '';
+    var info = L.originTagInfo(tag);
+    var title = info ? info.fullLabel : '';
+    return '<span class="origin-badge origin-' + tag + '" title="' + esc(title) + '">' + esc(info ? info.label : tag) + '</span>';
+  }
+
+  /** 난이도 표기 (일섭 공식 + 반영: 29 → 29+) */
+  function levelText(songId, difficulty, level) {
+    return L.levelLabel(level, songId, difficulty);
+  }
+
+  function formatLevelPlus(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return '';
+    return (Math.floor(v) === v) ? String(v) : v.toFixed(1);
+  }
+
+  var cachedCatalogLevels = null;
+  var cachedCatalogLevelsSrc = null;
+
+  /** 곡별 공식 정수 레벨 표 (catalog 기준). 거병/문어 계산은 기록 레벨보다 이 공식 레벨을 우선한다. */
+  function catalogLevelMap() {
+    if (!catalog) return null;
+    if (cachedCatalogLevels && cachedCatalogLevelsSrc === catalog) return cachedCatalogLevels;
+    var map = {};
+    for (var i = 0; i < catalog.length; i++) {
+      var c = catalog[i];
+      var m = {};
+      for (var d = 0; d < L.DIFFICULTY_NAMES.length; d++) {
+        var diff = L.DIFFICULTY_NAMES[d];
+        var rec = c.records ? c.records[diff] : null;
+        if (rec && rec.level > 0) m[diff] = rec.level;
+      }
+      map[c.id] = m;
+    }
+    cachedCatalogLevels = map;
+    cachedCatalogLevelsSrc = catalog;
+    return map;
+  }
+
+  function currentRating() {
+    return L.computeRating(data.songs, { levels: catalogLevelMap() });
   }
 
   // ---------------------------------------------------------------- 상태
@@ -499,13 +580,12 @@
 
   function recordStatusClass(status) { return 'st-' + status; }
 
-  function recChipHtml(diff, rec) {
+  function recChipHtml(diff, rec, songId) {
     var d = L.DIFFICULTY_BY_NAME[diff];
-    var statusPart = rec.status !== 'NONE'
-      ? '<span class="rec-status ' + recordStatusClass(rec.status) + '">· ' + esc(L.statusLabel(rec.status)) + '</span>'
-      : '';
+    var statusPart = rec.status !== 'NONE' ? statusPillHtml(rec.status, 'sm', 'rec-status') : '';
+    var lv = rec.level > 0 ? levelText(songId, diff, rec.level) : '-';
     return '<span class="rec-chip"><span class="rec-diff diff-' + diff + '">' + esc(d.label) + '</span>' +
-      '<span class="rec-level">' + (rec.level > 0 ? rec.level : '-') + '</span>' + statusPart + '</span>';
+      '<span class="rec-level">' + esc(lv) + '</span>' + statusPart + '</span>';
   }
 
   function songCardHtml(song) {
@@ -515,12 +595,13 @@
     if (recorded.length === 0) {
       body = '<div class="song-empty">아직 기록이 없어요 · 탭해서 채보 기록 추가</div>';
     } else {
-      body = '<div class="chip-row wrap rec-chips">' + recorded.map(function (d) { return recChipHtml(d, song.records[d]); }).join('') + '</div>';
+      body = '<div class="chip-row wrap rec-chips">' + recorded.map(function (d) { return recChipHtml(d, song.records[d], song.id); }).join('') + '</div>';
     }
     return '<article class="song-card" data-song-id="' + esc(song.id) + '" data-action="open-detail" tabindex="0" role="button" aria-label="' + esc(song.title) + ' 상세 보기">' +
       '<div class="song-top">' +
+        jacketHtml(song.id, song.unit, 'sm') +
         '<div class="song-info">' +
-          '<div class="song-title-row"><span class="song-title">' + esc(song.title) + '</span>' + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+          '<div class="song-title-row"><span class="song-title">' + esc(song.title) + '</span>' + originBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
           (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
           '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
         '</div>' +
@@ -740,7 +821,7 @@
 
   // ---------------------------------------------------------------- 곡 상세 · 곡 편집 · 기록 편집 모달
 
-  function difficultyRowHtml(d, rec) {
+  function difficultyRowHtml(d, rec, songId) {
     var hasRecord = rec && L.recIsNotEmpty(rec);
     var info;
     if (!hasRecord) {
@@ -751,8 +832,8 @@
       var acc = L.accuracyPercent(rec);
       if (acc != null) parts.push('계산 정확도 ' + L.formatAccuracy(acc));
       if (rec.updatedAt > 0) parts.push(L.formatDate(rec.updatedAt));
-      info = '<div class="diff-row-top"><span class="diff-level">' + (rec.level > 0 ? 'Lv ' + rec.level : '레벨 미입력') + '</span>' +
-        '<span class="badge small ' + recordStatusClass(rec.status) + '">' + esc(L.statusLabel(rec.status)) + '</span></div>' +
+      info = '<div class="diff-row-top"><span class="diff-level">' + (rec.level > 0 ? 'Lv ' + esc(levelText(songId, d.name, rec.level)) : '레벨 미입력') + '</span>' +
+        statusPillHtml(rec.status, 'lg') + '</div>' +
         (parts.length ? '<div class="diff-row-parts">' + esc(parts.join(' · ')) + '</div>' : '');
     }
     return '<button type="button" class="diff-row" data-action="detail-diff" data-diff="' + d.name + '">' +
@@ -764,13 +845,16 @@
 
   function songDetailInner(song) {
     var unit = L.unitOf(song.unit);
-    var rows = L.DIFFICULTIES.map(function (d) { return difficultyRowHtml(d, song.records ? song.records[d.name] : null); }).join('');
+    var rows = L.DIFFICULTIES.map(function (d) { return difficultyRowHtml(d, song.records ? song.records[d.name] : null, song.id); }).join('');
+    var yt = L.youtubeSearchUrl(song);
     return '<div class="modal-head">' +
         '<div class="detail-title-row">' +
+          jacketHtml(song.id, song.unit, 'md') +
           '<div class="detail-title-text">' +
-            '<div class="song-title-row"><h2 class="detail-title">' + esc(song.title) + '</h2>' + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+            '<div class="song-title-row"><h2 class="detail-title">' + esc(song.title) + '</h2>' + originBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
             (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
             '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
+            '<a class="youtube-btn" id="songYoutubeLink" href="' + esc(yt) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(song.title) + ' YouTube에서 찾기">' + icon('play', 15) + 'YouTube에서 찾기</a>' +
           '</div>' +
           '<button type="button" class="icon-btn star-btn' + (song.favorite ? ' is-fav' : '') + '" data-action="detail-toggle-fav" aria-label="' + (song.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가') + '" aria-pressed="' + song.favorite + '">' + (song.favorite ? icon('star', 21) : icon('starOutline', 21)) + '</button>' +
         '</div>' +
@@ -779,6 +863,7 @@
         '<div class="section-label">채보 기록</div>' +
         '<p class="hint">난이도를 눌러 상태·스코어·판정을 기록하세요. 레벨은 한섭 DB 기준으로 채워져 있어요.</p>' +
         '<div class="diff-list">' + rows + '</div>' +
+        '<p class="hint detail-note">레벨 옆 + 표시(예: 29+)는 일섭 공식 난이도 세분화(isPlus) 기준이에요.</p>' +
       '</div>' +
       '<div class="modal-actions">' +
         '<button type="button" class="btn-outline" data-action="detail-edit">정보 수정</button>' +
@@ -920,7 +1005,7 @@
     var numStr = function (v) { return v == null ? '' : String(v); };
     var stChips = L.STATUSES.map(function (s) {
       var sel = status === s.name;
-      return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-status-chip" data-status="' + s.name + '" aria-pressed="' + sel + '">' + esc(s.label) + '</button>';
+      return '<button type="button" class="choice-chip status-choice status-choice-' + s.name + (sel ? ' selected' : '') + '" data-action="pick-status-chip" data-status="' + s.name + '" aria-pressed="' + sel + '">' + esc(s.label) + '</button>';
     }).join('');
     var judge = function (label, id, value, max) {
       return '<div class="judge-field"><label class="judge-label" for="' + id + '">' + label + '</label>' +
@@ -1199,6 +1284,97 @@
     '</div>';
   }
 
+  // ------------------------------------------------ 거병 포스 (v1.4.0 · 거병 점수 / 문어 점수)
+
+  function ratingRowHtml(e) {
+    var d = L.DIFFICULTY_BY_NAME[e.difficulty];
+    var lv = levelText(e.songId, e.difficulty, e.baseLevel);
+    var lvPart;
+    if (e.status === 'CLEAR') {
+      lvPart = 'Lv ' + esc(lv);
+    } else if (e.constantUsed) {
+      lvPart = 'Lv ' + esc(lv) + ' → ' + (e.status === 'AP' ? 'AP' : 'FC') + ' ' + esc(formatLevelPlus(e.level));
+    } else {
+      lvPart = 'Lv ' + esc(lv) + ' <span class="rating-basic">(기본)</span>';
+    }
+    var rawTitle = e.status + ' ' + (e.constantUsed ? formatLevelPlus(e.level) : String(e.baseLevel)) + ' × ' + e.weight + ' = ' + e.rawScore.toFixed(2) + ' → 반올림 ' + e.score;
+    return '<div class="rating-row" data-song-id="' + esc(e.songId) + '">' +
+        jacketHtml(e.songId, e.unit, 'xs') +
+        '<div class="rating-row-body">' +
+          '<div class="rating-row-title">' + esc(e.title) + '</div>' +
+          '<div class="rating-row-meta">' +
+            '<span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
+            '<span class="rating-row-lv">' + lvPart + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="rating-row-right" title="' + esc(rawTitle) + '">' +
+          statusPillHtml(e.status, 'md') +
+          '<span class="rating-row-score">+' + L.formatNumber(e.score) + '</span>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function ratingDetailsHtml(kind, data, emptyText) {
+    var rows = data.list.length ? data.list.map(ratingRowHtml).join('') : '<p class="hint rating-empty">' + esc(emptyText) + '</p>';
+    var isMuneo = kind === 'muneo';
+    var title = isMuneo ? '문어 상위 15곡' : '거병 상위 39곡';
+    var note = '곡별 점수는 반올림 후 합산해요 · 채보(곡×난이도)마다 순위를 매겨요' + (isMuneo ? ' · 문어 점수 = 합산 × 2.6 버림(floor)' : '');
+    return '<details class="rating-details" id="' + (isMuneo ? 'muneoDetails' : 'geobyeongDetails') + '">' +
+        '<summary class="rating-summary"><span class="rating-summary-title">' + title + ' 보기</span>' +
+          '<span class="rating-summary-fill">' + data.count + ' / ' + data.cap + '</span>' +
+          '<span class="rating-summary-all">클리어 ' + L.formatNumber(data.clearedCount) + '채보</span>' +
+        '</summary>' +
+        '<div class="rating-list-note">' + esc(note) + '</div>' +
+        '<div class="rating-list">' + rows + '</div>' +
+      '</details>';
+  }
+
+  function ratingCardHtml() {
+    var r = currentRating();
+    var ci = r.constantsInfo;
+    var meta = L.getSongMeta();
+    var basisBadge = ci.loaded
+      ? '<span class="rating-basis-badge is-const">서열표 상수 적용</span>'
+      : '<span class="rating-basis-badge is-basic">기본 레벨(추정)</span>';
+    var basisLine;
+    if (ci.loaded) {
+      basisLine = '난이도 상수(Level+): ' + esc(ci.sourceLabel || '셐포스') + (ci.updatedAt ? ' · ' + esc(ci.updatedAt) + ' 기준' : '') +
+        ' · ' + ci.matchedSongs + ' / ' + ci.totalSongs + '곡 반영' +
+        ' · 상수 있는 채보 ' + L.formatNumber(ci.constantCharts) + ' / ' + L.formatNumber(ci.totalCharts) + '채보' +
+        ' (상수 없는 채보는 공식 레벨로 계산) · CLEAR 와 EASY~HARD 는 항상 공식 레벨';
+    } else {
+      basisLine = '서열표 상수(Level+)를 불러오지 못해 모든 채보를 곡의 공식 정수 레벨로 계산했어요.';
+    }
+    var plusLine = '';
+    if (meta && meta.plusSource) {
+      var pc = meta.plusCounts || {};
+      plusLine = '<br>난이도 +(예: 29+): 일섭 공식 isPlus 기준 · 한섭 레벨과 같은 ' + (pc.matchedKrLevel != null ? pc.matchedKrLevel : 0) + '채보에 표시';
+    }
+    var geo = r.geobyeong;
+    var mun = r.muneo;
+    return '<section class="section-card rating-card" id="ratingCard">' +
+        '<div class="rating-head">' +
+          '<div class="rating-title-row"><h2 class="rating-title">거병 포스</h2>' + basisBadge + '</div>' +
+          '<p class="rating-formula">AP × 8 · FC × 7.65 · CL × 5<br>거병 점수 = Easy~Master 상위 39채보 합산 / 문어 점수 = Append 상위 15채보 합산 × 2.6</p>' +
+        '</div>' +
+        '<div class="rating-totals">' +
+          '<div class="rating-total geo">' +
+            '<div class="rating-total-label">거병 점수</div>' +
+            '<div class="rating-total-value" id="geobyeongScore">' + L.formatNumber(geo.score) + '</div>' +
+            '<div class="rating-total-sub">상위 39채보 <b id="geobyeongCount">' + geo.count + '</b> / 39</div>' +
+          '</div>' +
+          '<div class="rating-total muneo">' +
+            '<div class="rating-total-label">문어 점수</div>' +
+            '<div class="rating-total-value" id="muneoScore">' + L.formatNumber(mun.score) + '</div>' +
+            '<div class="rating-total-sub">상위 15채보 <b id="muneoCount">' + mun.count + '</b> / 15</div>' +
+          '</div>' +
+        '</div>' +
+        ratingDetailsHtml('geobyeong', geo, '아직 클리어한 Easy~Master 채보가 없어요. 곡 기록에서 상태를 올리면 여기에 쌓여요.') +
+        ratingDetailsHtml('muneo', mun, '아직 클리어한 Append 채보가 없어요. Append 클리어·FC·AP 기록이 여기에 쌓여요.') +
+        '<p class="rating-basis">' + basisLine + plusLine + '</p>' +
+      '</section>';
+  }
+
   function renderStatsScreen() {
     var songs = data.songs;
     var overall = L.overallStats(songs);
@@ -1253,6 +1429,7 @@
     $('screen').innerHTML = '<div class="screen-col">' +
       '<header class="topbar"><div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">등록한 채보 기록을 한눈에 정리했어요</p></div></header>' +
       '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
+        ratingCardHtml() +
         '<section class="section-card">' +
           '<div class="overall-top">' +
             '<div><div class="cap">총 등록 곡</div><div class="big-num">' + L.formatNumber(overall.songCount) + '<span class="unit-word">곡</span></div></div>' +
@@ -1912,7 +2089,21 @@
     return html;
   }
 
+  /** 내 공유 카드용 거병·문어 점수 배지 (이 기기 기록 기준) */
+  function myRatingBadgesHtml() {
+    var r = currentRating();
+    return '<div class="rating-badges" id="myRatingBadges">' +
+        '<span class="rating-badge geo"><span class="rating-badge-label">거병 점수</span><strong>' + L.formatNumber(r.geobyeong.score) + '</strong></span>' +
+        '<span class="rating-badge muneo"><span class="rating-badge-label">문어 점수</span><strong>' + L.formatNumber(r.muneo.score) + '</strong></span>' +
+      '</div>';
+  }
+
+  /** 내 공유 카드: 맨 위에 내 거병·문어 점수 배지를 보여 준다. */
   function myShareCardInner() {
+    return myRatingBadgesHtml() + myShareCardBodyInner();
+  }
+
+  function myShareCardBodyInner() {
     if (!cloudAvailable()) {
       return '<div class="card-title">내 계정 / 공유</div>' +
         '<div class="photo-editor" data-source="account">' + photoEditorInner('account') + '</div>' +
@@ -1970,15 +2161,27 @@
     return html;
   }
 
+  /** 친구 프로필의 거병·문어 점수: 최신 프로필은 stats 값을, 예전 프로필은 기록으로 계산한 값을 쓴다. */
+  function profileRating(p) {
+    var st = (p && p.stats) || {};
+    if (st.ratingFromRecords) {
+      var r = L.computeRatingFromRecords((p && p.records) || []);
+      return { geo: r.geobyeong.score, muneo: r.muneo.score };
+    }
+    return { geo: st.geobyeongScore || 0, muneo: st.muneoScore || 0 };
+  }
+
   function publicProfileCardHtml(p) {
     var u = L.unitOf(p.favoriteUnit);
     var updated = p.updatedAt ? L.relativeTime(p.updatedAt) + ' 업데이트' : '업데이트 시각 없음';
+    var pr = profileRating(p);
     return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname) + ' 프로필 보기">' +
         friendAvatarHtml(p.photoData, p.favoriteUnit, 40) +
         '<span class="profile-card-body">' +
           '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span><span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
           '<span class="profile-card-sub"><span class="unit-dot" style="background:' + u.color + '"></span>' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</span>' +
           '<span class="profile-card-stats">AP ' + p.stats.apCount + ' · FC ' + p.stats.fcCount + ' · 클리어 ' + p.stats.clearCount + ' <span class="profile-card-sep">·</span> 기록 ' + p.records.length + '채보</span>' +
+          '<span class="profile-card-rating">거병 ' + L.formatNumber(pr.geo) + ' · 문어 ' + L.formatNumber(pr.muneo) + '</span>' +
           '<span class="profile-card-time">' + esc(updated) + '</span>' +
         '</span>' +
         icon('chevronRight', 18, 'chev') +
@@ -3100,7 +3303,7 @@
     return '<div class="friend-recent">' +
       '<div class="tl-top"><span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
         '<span class="tl-title">' + esc(r.songTitle) + '</span>' +
-        '<span class="badge small ' + recordStatusClass(r.status) + '">' + esc(L.statusLabel(r.status)) + '</span></div>' +
+        statusPillHtml(r.status, 'sm') + '</div>' +
       (r.altTitle ? '<div class="tl-parts">' + esc(r.altTitle) + '</div>' : '') +
       (parts.length ? '<div class="tl-parts">' + esc(parts.join(' · ')) + '</div>' : '') +
     '</div>';
@@ -3112,13 +3315,14 @@
     var meta = [];
     if (r.score != null) meta.push('스코어 ' + L.formatNumber(r.score));
     if (r.accuracy != null) meta.push('정확도 ' + L.formatAccuracy(r.accuracy));
+    var lvTxt = r.level > 0 ? L.levelLabel(r.level, r.songId, r.difficulty) : '';
     return '<div class="friend-record">' +
       '<div class="friend-record-title-row"><span class="friend-record-title">' + esc(r.title) + '</span>' +
         (r.altTitle ? '<span class="friend-record-alt">' + esc(r.altTitle) + '</span>' : '') + '</div>' +
       '<div class="friend-record-meta">' +
         '<span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
-        '<span class="friend-record-level">' + (r.level > 0 ? 'Lv ' + r.level : 'Lv -') + '</span>' +
-        '<span class="badge small ' + recordStatusClass(r.status) + '">' + esc(L.statusLabel(r.status)) + '</span>' +
+        '<span class="friend-record-level">' + (r.level > 0 ? 'Lv ' + esc(lvTxt) : 'Lv -') + '</span>' +
+        statusPillHtml(r.status, 'sm') +
         '<span class="unit-dot" style="background:' + u.color + '"></span>' +
         (meta.length ? '<span class="friend-record-parts">' + esc(meta.join(' · ')) + '</span>' : '') +
       '</div>' +
@@ -3169,6 +3373,11 @@
           '<div class="stat-tile"><b>' + s.clearCount + '</b><span>클리어</span></div>' +
           '<div class="stat-tile"><b>' + s.recordedCharts + '</b><span>기록된 채보</span></div>' +
         '</div>' +
+        '<div class="rating-badges friend-rating-badges">' +
+          '<span class="rating-badge geo"><span class="rating-badge-label">거병 점수</span><strong>' + L.formatNumber(profileRating(p).geo) + '</strong></span>' +
+          '<span class="rating-badge muneo"><span class="rating-badge-label">문어 점수</span><strong>' + L.formatNumber(profileRating(p).muneo) + '</strong></span>' +
+        '</div>' +
+        (s.ratingFromRecords ? '<div class="caption friend-rating-note">예전에 올린 프로필이라 기록으로 계산한 점수예요.</div>' : '') +
         '<div class="caption friend-modal-caption">친구 코드 ' + esc(p.shareCode || '-') + (p.updatedAt ? ' · ' + esc(L.relativeTime(p.updatedAt)) + ' 동기화' : '') + '</div>' +
         '<div class="section-label" style="margin-top:8px">최근 플레이</div>' +
         recents +
@@ -3411,11 +3620,15 @@
       if (t && t.classList && t.classList.contains('photo-file-input')) handlePhotoInput(t);
     });
 
-    // 아바타 사진을 불러오지 못하면 유닛 색 + 별 엠블럼으로 아래 룦아 준다 (error 는 캡처 단계에서만 잡힌다)
+    // 아바타 사진을 불러오지 못하면 유닛 색 + 별 엠블럼으로, 자켓을 못 불러오면 유닛 색 그라디언트로 아래 룦아 준다 (error 는 캡처 단계에서만 잡힌다)
     document.addEventListener('error', function (e) {
       var t = e.target;
       if (t && t.classList && t.classList.contains('avatar-img') && t.parentNode && t.parentNode.classList) {
         t.parentNode.classList.add('avatar-broken');
+      }
+      if (t && t.classList && t.classList.contains('jacket-img')) {
+        t.classList.add('is-error');
+        if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }
     }, true);
 
@@ -3485,6 +3698,7 @@
     catalogError = false;
     renderSongList();
     updateCountRow();
+    loadStaticAssets();
     fetchCatalog().then(function (c) {
       catalog = c;
       var res = L.syncCatalog(data, c);
@@ -3500,6 +3714,30 @@
       renderSongList();
       updateCountRow();
     });
+  }
+
+  /** v1.4.0 정적 자산(상수 · 곡 메타 · 자켓)을 불러온다. 실패해도 앱은 공식 레벨·그라디언트로 계속 동작한다. */
+  function loadStaticAssets() {
+    var pConst = fetchJsonAsset(L.CONSTANTS_PATH).then(function (json) { L.setRatingConstants(json); return true; }, function () { return false; });
+    var pMeta = fetchJsonAsset(L.SONG_META_PATH).then(function (json) { L.setSongMeta(json); return true; }, function () { return false; });
+    var pJack = fetchJsonAsset(L.JACKETS_PATH).then(function (json) { L.setJackets(json); return true; }, function () { return false; });
+    return Promise.all([pConst, pMeta, pJack]).then(function (res) {
+      refreshAfterAssetsLoaded(res);
+      return res;
+    });
+  }
+
+  /** 상수·메타·자켓을 불러온 뒤, 이미 그려 둔 화면을 최신 값으로 다시 그린다. */
+  function refreshAfterAssetsLoaded(res) {
+    // 창이 닫혔거나(테스트) 화면이 사라졌으면 아무 것도 하지 않는다
+    if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
+    if (!document.getElementById('screen')) return;
+    if (booting) return; // 카탈로그 동기화가 끝나면 어차피 renderTab 이 다시 그린다
+    if (ui.tab === 'songs') { if (res && res[2]) renderSongList(); }
+    else if (ui.tab === 'stats') renderStatsScreen();
+    else if (ui.tab === 'account') refreshMyShareCard();
+    else if (ui.tab === 'community' && ui.community.segment === 'profiles') refreshPublicList();
+    if (detailEntry && detailEntry.refresh) detailEntry.refresh();
   }
 
   function boot() {
@@ -3525,8 +3763,10 @@
       searchFriendByCode();
     }
 
+    var assetsPromise = loadStaticAssets();
     if (needsSync) {
-      fetchCatalog().then(function (c) {
+      assetsPromise.then(function () { return fetchCatalog(); }).then(function (c) {
+        if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
         catalog = c;
         var res = L.syncCatalog(data, c);
         data = res.data;
@@ -3536,6 +3776,7 @@
         applyTheme();
         renderTab();
       }, function () {
+        if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
         booting = false;
         catalogError = true;
         renderSongList();
@@ -3543,7 +3784,10 @@
       });
     } else {
       // 나중에 "다시 동기화"를 누르면 바로 쓸 수 있도록 조용히 미리 받아 둔다 (실패해도 무시)
-      fetchCatalog().then(function (c) { catalog = c; }, function () {});
+      assetsPromise.then(function () {
+        if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
+        fetchCatalog().then(function (c) { catalog = c; }, function () {});
+      });
     }
   }
 

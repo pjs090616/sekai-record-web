@@ -1545,3 +1545,161 @@ html[data-theme="light"] .friend-message.is-error { background: rgba(217, 48, 79
     transition-duration: 0.001ms !important;
   }
 }
+
+/* ================================================================ v1.4.0 거병 포스 · 자켓 · 상태 배지 · 곡 분류 · 난이도 + */
+
+/* ---- 자켓 이미지 (실패·오프라인 시 유닛 색 그라디언트가 그대로 보인다) ---- */
+.jacket {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+  color: rgba(255, 255, 255, 0.88);
+}
+.jacket-sm { width: 48px; height: 48px; border-radius: 12px; }
+.jacket-md { width: 64px; height: 64px; border-radius: 14px; }
+.jacket-xs { width: 38px; height: 38px; border-radius: 10px; }
+.jacket-note { font-size: 16px; font-weight: 800; line-height: 1; opacity: 0.92; }
+.jacket-xs .jacket-note { font-size: 13px; }
+.jacket-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.jacket-img.is-error { display: none; }
+
+/* ---- 상태 배지 (AP / FC / CL) 크게 · 선명하게 ---- */
+:root {
+  --st-ap-ink: #0A1524;
+  --st-fc-ink: #2B0018;
+  --st-cl-ink: #2B1A00;
+  --st-ap-grad: linear-gradient(135deg, #26D9F5 0%, #8FE9FF 32%, #F3A6FF 66%, #FF6FB8 100%);
+  --st-fc-grad: linear-gradient(135deg, #FF2E93 0%, #FF7AC6 100%);
+  --st-cl-grad: linear-gradient(135deg, #FFA800 0%, #FFD54F 100%);
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  border: 1px solid transparent;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  color: var(--ink);
+  background: var(--track);
+}
+.status-pill.st-AP { background: var(--st-ap-grad); color: var(--st-ap-ink); border-color: rgba(255, 255, 255, 0.35); }
+.status-pill.st-FC { background: var(--st-fc-grad); color: var(--st-fc-ink); border-color: rgba(255, 255, 255, 0.28); }
+.status-pill.st-CLEAR { background: var(--st-cl-grad); color: var(--st-cl-ink); border-color: rgba(255, 255, 255, 0.3); }
+.status-pill.st-NONE { background: var(--track); color: var(--sub); box-shadow: none; }
+.status-pill.status-pill-sm { padding: 3px 9px; font-size: 11px; }
+.status-pill.status-pill-lg { padding: 6px 14px; font-size: 14.5px; }
+/* 상태 배지를 쓰는 나머지 곳(최근 기록 타임라인 · 게시글 첨부 채보 등)도 같은 색 · 더 크게 */
+.badge.st-AP { background: var(--st-ap-grad); color: var(--st-ap-ink); padding: 4px 10px; font-size: 12px; font-weight: 900; }
+.badge.st-FC { background: var(--st-fc-grad); color: var(--st-fc-ink); padding: 4px 10px; font-size: 12px; font-weight: 900; }
+.badge.st-CLEAR { background: var(--st-cl-grad); color: var(--st-cl-ink); padding: 4px 10px; font-size: 12px; font-weight: 900; }
+
+/* 목록 카드 채보 칩: 상태 배지를 더 크게 */
+.rec-chip { align-items: center; padding: 5px 6px 5px 9px; gap: 6px; border: 1px solid var(--line); }
+.rec-diff { font-size: 10.5px; }
+.rec-level { font-size: 12.5px; font-weight: 800; }
+.rec-status { font-size: 11px; }
+.rec-chip .status-pill.status-pill-sm { padding: 4px 10px; font-size: 12.5px; }
+
+/* 곡 상세 모달: 큰 상태 배지 · 상태 선택 버튼 */
+.diff-row-top { gap: 8px; }
+.diff-level { font-size: 15px; font-weight: 800; }
+.detail-note { margin-top: 10px; }
+.youtube-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #E62117;
+  color: #FFFFFF;
+  font-size: 12.5px;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 2px 10px rgba(230, 33, 23, 0.35);
+}
+.youtube-btn:active { transform: scale(0.97); }
+.status-choice { padding: 10px 15px; font-size: 13.5px; font-weight: 800; }
+.status-choice-NONE.selected { background: var(--track); border-color: var(--line); color: var(--ink); }
+.status-choice-AP.selected { background: var(--st-ap-grad); color: var(--st-ap-ink); border-color: transparent; }
+.status-choice-FC.selected { background: var(--st-fc-grad); color: var(--st-fc-ink); border-color: transparent; }
+.status-choice-CLEAR.selected { background: var(--st-cl-grad); color: var(--st-cl-ink); border-color: transparent; }
+
+/* ---- 곡 분류 배지 (하코 / 공모전 / 원곡) ---- */
+.origin-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 7px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.origin-hako { background: rgba(51, 170, 238, 0.18); color: #7FD4FF; border-color: rgba(51, 170, 238, 0.45); }
+.origin-contest { background: rgba(255, 153, 0, 0.18); color: #FFC46B; border-color: rgba(255, 153, 0, 0.45); }
+.origin-original { background: rgba(163, 168, 174, 0.16); color: var(--sub); border-color: rgba(163, 168, 174, 0.4); }
+html[data-theme="light"] .origin-hako { color: #0B6FA8; background: rgba(51, 170, 238, 0.14); }
+html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255, 153, 0, 0.16); }
+
+/* ---- 통계: 거병 포스 카드 ---- */
+.rating-card { gap: 10px; }
+.rating-head { display: flex; flex-direction: column; gap: 4px; }
+.rating-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rating-title { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
+.rating-basis-badge { font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: var(--hi-soft); color: var(--hi); border: 1px solid var(--line); white-space: nowrap; }
+.rating-basis-badge.is-basic { background: var(--track); color: var(--sub); }
+.rating-formula { font-size: 11.5px; color: var(--sub); line-height: 1.5; }
+.rating-totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.rating-total { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; min-width: 0; background: var(--track); }
+.rating-total.geo { background: linear-gradient(135deg, rgba(51, 170, 238, 0.22), rgba(192, 139, 255, 0.18)); border-color: rgba(51, 170, 238, 0.35); }
+.rating-total.muneo { background: linear-gradient(135deg, rgba(255, 123, 192, 0.22), rgba(255, 210, 77, 0.16)); border-color: rgba(255, 123, 192, 0.4); }
+.rating-total-label { font-size: 11px; font-weight: 700; color: var(--sub); }
+.rating-total-value { font-size: 26px; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; color: var(--ink); overflow-wrap: anywhere; }
+.rating-total-sub { font-size: 10.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rating-total-sub b { color: var(--ink); font-weight: 800; }
+.rating-details { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
+.rating-details > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 10px 12px; font-size: 13px; font-weight: 700; }
+.rating-details > summary::-webkit-details-marker { display: none; }
+.rating-summary::before { content: '▸'; font-size: 12px; color: var(--sub); }
+.rating-details[open] .rating-summary::before { content: '▾'; }
+.rating-summary-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rating-summary-fill { font-size: 11.5px; font-weight: 800; color: var(--hi); background: var(--hi-soft); padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.rating-summary-all { font-size: 10.5px; color: var(--sub); font-weight: 600; white-space: nowrap; }
+.rating-list-note { padding: 0 12px 6px; font-size: 10px; color: var(--sub); line-height: 1.45; }
+.rating-list { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px; }
+.rating-empty { padding: 8px 4px 10px; }
+.rating-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); min-width: 0; }
+.rating-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.rating-row-title { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rating-row-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.rating-row-lv { font-size: 11px; font-weight: 700; color: var(--sub); white-space: nowrap; }
+.rating-basic { color: var(--st-none); font-weight: 700; }
+.rating-row-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; flex-shrink: 0; }
+.rating-row-score { font-size: 13px; font-weight: 800; color: var(--hi); }
+.rating-basis { font-size: 10.5px; color: var(--sub); line-height: 1.5; }
+
+/* ---- 계정 공유 카드 · 친구 프로필 거병·문어 점수 배지 ---- */
+.rating-badges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.rating-badge { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 8px 11px; border-radius: 12px; border: 1px solid var(--line); min-width: 0; }
+.rating-badge.geo { background: linear-gradient(135deg, rgba(51, 170, 238, 0.2), rgba(192, 139, 255, 0.16)); }
+.rating-badge.muneo { background: linear-gradient(135deg, rgba(255, 123, 192, 0.2), rgba(255, 210, 77, 0.14)); }
+.rating-badge-label { font-size: 10.5px; font-weight: 700; color: var(--sub); white-space: nowrap; }
+.rating-badge strong { font-size: 17px; font-weight: 800; letter-spacing: -0.01em; color: var(--ink); }
+.friend-rating-badges { margin-top: 8px; margin-bottom: 0; }
+.friend-rating-note { margin-top: 4px; }
+.profile-card-rating { font-size: 11.5px; font-weight: 700; color: var(--hi); }
