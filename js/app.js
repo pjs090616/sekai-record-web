@@ -1,0 +1,1856 @@
+/*!
+ * 세카이 레코드 — 웹앱(PWA) 화면 · 동작
+ * 순수 HTML/CSS/ES6 JavaScript. 빌드 도구 없이 GitHub Pages 루트에서 바로 동작한다.
+ * 데이터 형식과 로직은 js/logic.js(Android v1.1 앱 이식)를 사용한다.
+ */
+(function () {
+  'use strict';
+
+  var L = window.SekaiLogic;
+  var CHUNK = 48; // 곡 목록을 한 번에 그리는 카드 수 (모바일 Safari 성능을 위해 나눠 그린다)
+
+  // ---------------------------------------------------------------- 작은 도우미
+
+  function $(id) { return document.getElementById(id); }
+
+  var ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  function esc(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) { return ESC_MAP[ch]; });
+  }
+
+  var ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="M16.65 16.65L21 21"/>',
+    star: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" fill="currentColor" stroke="none"/>',
+    starOutline: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>',
+    chevronRight: '<path d="M9 5l7 7-7 7"/>',
+    chevronDown: '<path d="M6 9l6 6 6-6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    sparkle: '<path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z" fill="currentColor" stroke="none"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    download: '<path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 20h14"/>',
+    upload: '<path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5M5 20h14"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.35-5.65M20 4v4h-4"/>',
+    mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
+    phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
+    install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>'
+  };
+
+  function icon(name, size, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+
+  // ---------------------------------------------------------------- 상태
+
+  var data = L.defaultData();
+  var catalog = null;        // 메모리에 올려 둔 한섭 전곡 DB (parseCatalog 결과)
+  var booting = true;        // 첫 실행 시 카탈로그를 내려받는 중인지
+  var catalogError = false;  // 카탈로그를 내려받지 못했는지
+
+  var ui = {
+    tab: 'songs',
+    renderedTab: null,
+    settingsMessage: '',
+    installPrompt: null,
+    scrollTops: { songs: 0, stats: 0, settings: 0 },
+    songs: {
+      query: '',
+      unit: null,
+      difficulty: null,
+      status: null,
+      favoriteOnly: false,
+      minLevel: null,
+      maxLevel: null,
+      sort: 'RECENT',
+      limit: CHUNK
+    },
+    filtered: []
+  };
+
+  // ---------------------------------------------------------------- 색 계산 (Android Theme.kt 이식)
+
+  function hexToRgb(hex) {
+    var h = String(hex).replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    return [parseInt(h.substr(0, 2), 16), parseInt(h.substr(2, 2), 16), parseInt(h.substr(4, 2), 16)];
+  }
+  function rgbToHex(r, g, b) {
+    function part(v) {
+      var s = Math.max(0, Math.min(255, Math.round(v))).toString(16);
+      return s.length < 2 ? '0' + s : s;
+    }
+    return ('#' + part(r) + part(g) + part(b)).toUpperCase();
+  }
+  function lerpColor(a, b, t) {
+    var A = hexToRgb(a), B = hexToRgb(b);
+    return rgbToHex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t);
+  }
+  function rgba(hex, alpha) {
+    var c = hexToRgb(hex);
+    return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + alpha + ')';
+  }
+  function luminance(hex) {
+    var c = hexToRgb(hex).map(function (v) {
+      var s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+
+  /** 다크/라이트 팔레트 (Android buildPalette 와 같은 계산). */
+  function buildPalette(dark, theme) {
+    if (dark) {
+      var bg = theme.deep;
+      return {
+        dark: true,
+        bg: bg,
+        surface: lerpColor(bg, '#FFFFFF', 0.055),
+        card: lerpColor(bg, '#FFFFFF', 0.08),
+        ink: '#EAF3FF',
+        sub: lerpColor(bg, '#FFFFFF', 0.62),
+        line: lerpColor(bg, '#FFFFFF', 0.17),
+        hi: theme.accentSoft,
+        hiSoft: rgba(theme.accent, 0.24),
+        onHi: '#07121E',
+        track: lerpColor(bg, '#FFFFFF', 0.13)
+      };
+    }
+    var accent = theme.accent;
+    return {
+      dark: false,
+      bg: lerpColor('#FFFFFF', accent, 0.06),
+      surface: '#FFFFFF',
+      card: '#FFFFFF',
+      ink: '#10203A',
+      sub: '#566B85',
+      line: lerpColor(theme.deep, '#FFFFFF', 0.84),
+      hi: accent,
+      hiSoft: rgba(accent, 0.16),
+      onHi: luminance(accent) > 0.38 ? '#10203A' : '#FFFFFF',
+      track: lerpColor(theme.deep, '#FFFFFF', 0.9)
+    };
+  }
+
+  var DIFF_COLORS = {
+    dark: { EASY: '#4ADE80', NORMAL: '#5AB0FF', HARD: '#FFC04D', EXPERT: '#FF6B85', MASTER: '#C08BFF', APPEND: '#FF7BC0' },
+    light: { EASY: '#1E9E55', NORMAL: '#1F7AD1', HARD: '#C77A00', EXPERT: '#D9304F', MASTER: '#7E3FC7', APPEND: '#D6398D' }
+  };
+  var STATUS_COLORS = {
+    dark: { AP: '#FFD24D', FC: '#FF7BD5', CLEAR: '#5AD68A' },
+    light: { AP: '#B8860B', FC: '#C2359B', CLEAR: '#1F9E5A' }
+  };
+
+  function resolveDark() {
+    var mode = data.settings.appearance;
+    if (mode === 'DARK') return true;
+    if (mode === 'LIGHT') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+
+  /** 유닛 테마 · 화면 모드에 맞춰 :root CSS 변수를 바꾼다. */
+  function applyTheme() {
+    var theme = L.themeFor(data.settings.themeUnit);
+    var dark = resolveDark();
+    var p = buildPalette(dark, theme);
+    var root = document.documentElement;
+    var diff = DIFF_COLORS[dark ? 'dark' : 'light'];
+    var st = STATUS_COLORS[dark ? 'dark' : 'light'];
+
+    var vars = {
+      '--bg': p.bg,
+      '--surface': p.surface,
+      '--card': p.card,
+      '--ink': p.ink,
+      '--sub': p.sub,
+      '--line': p.line,
+      '--hi': p.hi,
+      '--hi-soft': p.hiSoft,
+      '--hi-end': rgba(p.hi, 0.8),
+      '--on-hi': p.onHi,
+      '--track': p.track,
+      '--sub-45': rgba(p.sub, 0.45),
+      '--accent': theme.accent,
+      '--accent-soft': theme.accentSoft,
+      '--deep': theme.deep,
+      '--g1': theme.gradient[0],
+      '--g2': theme.gradient[1],
+      '--g3': theme.gradient[2],
+      '--danger': dark ? '#FF6B6B' : '#D9304F',
+      '--st-ap': st.AP,
+      '--st-fc': st.FC,
+      '--st-clear': st.CLEAR,
+      '--st-none': p.sub,
+      '--st-ap-bg': rgba(st.AP, 0.18),
+      '--st-fc-bg': rgba(st.FC, 0.18),
+      '--st-clear-bg': rgba(st.CLEAR, 0.18),
+      '--st-none-bg': rgba(p.sub, 0.18)
+    };
+    L.DIFFICULTY_NAMES.forEach(function (name) {
+      var key = name.toLowerCase();
+      vars['--diff-' + key] = diff[name];
+      vars['--diff-' + key + '-bg'] = rgba(diff[name], 0.18);
+    });
+    Object.keys(vars).forEach(function (k) { root.style.setProperty(k, vars[k]); });
+    root.dataset.theme = dark ? 'dark' : 'light';
+
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? theme.deep : p.bg);
+    var bar = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (bar) bar.setAttribute('content', dark ? 'black-translucent' : 'default');
+  }
+
+  // ---------------------------------------------------------------- 저장소 (localStorage)
+
+  function loadFromStorage() {
+    try {
+      var raw = window.localStorage.getItem(L.STORAGE_KEY);
+      if (!raw) return null;
+      return L.parseStored(raw);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveToStorage() {
+    try {
+      window.localStorage.setItem(L.STORAGE_KEY, L.serializeForStorage(data));
+    } catch (e) {
+      showToast('브라우저 저장 공간을 쓸 수 없어 이번 세션에만 유지돼요.\n설정에서 JSON 백업을 꼭 내보내 주세요.');
+    }
+  }
+
+  /** 모든 데이터 변경은 여기로: 저장 후 data 를 바꾼다. */
+  function commit(newData) {
+    data = newData;
+    saveToStorage();
+  }
+
+  // ---------------------------------------------------------------- 토스트
+
+  function showToast(text) {
+    var root = $('toast-root');
+    if (!root) return;
+    var node = document.createElement('div');
+    node.className = 'toast';
+    node.textContent = text;
+    root.appendChild(node);
+    setTimeout(function () {
+      if (node.parentNode) node.parentNode.removeChild(node);
+    }, 2800);
+  }
+
+  // ---------------------------------------------------------------- 모달 · 시트 관리 (뒤로 가기 대응)
+
+  var modals = [];
+  var modalSentinel = false;
+  var modalSyncSuspended = false;
+  var detailEntry = null;
+
+  function syncModalHistory() {
+    if (modalSyncSuspended) return;
+    try {
+      if (modals.length > 0 && !modalSentinel) {
+        window.history.pushState({ sekaiModal: true }, '');
+        modalSentinel = true;
+      } else if (modals.length === 0 && modalSentinel) {
+        modalSentinel = false;
+        window.history.back();
+      }
+    } catch (e) { /* history 를 못 쓰는 환경에서도 앱은 그대로 동작 */ }
+  }
+
+  window.addEventListener('popstate', function () {
+    if (!modalSentinel) return;
+    modalSentinel = false;
+    if (modals.length > 0) closeModal(modals[modals.length - 1], true);
+    syncModalHistory();
+  });
+
+  function addModal(entry) {
+    var root = $('modal-root');
+    root.appendChild(entry.el);
+    modals.push(entry);
+    document.body.classList.add('has-modal');
+    syncModalHistory();
+    var card = entry.el.querySelector('.modal-card, .sheet-card');
+    if (card) setTimeout(function () { try { card.focus({ preventScroll: true }); } catch (e) { try { card.focus(); } catch (e2) {} } }, 30);
+  }
+
+  function closeModal(entry, fromPop) {
+    var i = modals.indexOf(entry);
+    if (i < 0) return;
+    modals.splice(i, 1);
+    if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+    if (modals.length === 0) document.body.classList.remove('has-modal');
+    if (entry.onClose) { try { entry.onClose(); } catch (e) { /* 무시 */ } }
+    if (!fromPop) syncModalHistory();
+  }
+
+  function closeTopModal() {
+    if (modals.length > 0) closeModal(modals[modals.length - 1]);
+  }
+
+  function createModalLayer() {
+    var layer = document.createElement('div');
+    layer.className = 'modal-layer';
+    layer.innerHTML = '<div class="modal-backdrop" data-modal-backdrop></div>' +
+      '<div class="modal-card" role="dialog" aria-modal="true" tabindex="-1"></div>';
+    return layer;
+  }
+
+  // ---------------------------------------------------------------- 확인 대화상자 · 옵션 시트
+
+  function confirmDialog(opts) {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('confirm-card');
+    card.innerHTML = '<div class="confirm-body"><h2 class="confirm-title">' + esc(opts.title) + '</h2><p class="confirm-message">' + esc(opts.message) + '</p></div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-outline" data-action="confirm-dismiss">' + esc(opts.dismissLabel || '취소') + '</button>' +
+        '<button type="button" class="' + (opts.danger ? 'btn-danger' : 'btn-primary') + '" data-action="confirm-ok">' + esc(opts.confirmLabel || '확인') + '</button>' +
+      '</div>';
+    var entry = { el: layer, type: 'modal', onClose: opts.onClose || null };
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-action]');
+      if (!a) return;
+      if (a.dataset.action === 'confirm-dismiss') {
+        closeModal(entry);
+      } else if (a.dataset.action === 'confirm-ok') {
+        closeModal(entry);
+        if (opts.onConfirm) opts.onConfirm();
+      }
+    });
+    addModal(entry);
+    return entry;
+  }
+
+  function openOptionSheet(opts) {
+    var layer = document.createElement('div');
+    layer.className = 'sheet-layer';
+    layer.innerHTML = '<div class="modal-backdrop" data-sheet-backdrop></div>' +
+      '<div class="sheet-card" role="dialog" aria-modal="true" tabindex="-1" aria-label="' + esc(opts.title) + '">' +
+        '<div class="sheet-title">' + esc(opts.title) + '</div>' +
+        '<div class="sheet-options" role="listbox">' +
+          opts.options.map(function (o) {
+            var sel = o.value === opts.selected;
+            return '<button type="button" class="sheet-option' + (sel ? ' is-selected' : '') + '" role="option" aria-selected="' + sel + '" data-value="' + esc(o.value) + '">' +
+              (o.color ? '<span class="unit-dot" style="background:' + o.color + '"></span>' : '') +
+              '<span class="sheet-option-label">' + esc(o.label) + '</span>' + (sel ? icon('check', 18) : '') +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<button type="button" class="btn-outline sheet-cancel" data-sheet-cancel>닫기</button>' +
+      '</div>';
+    var entry = { el: layer, type: 'sheet' };
+    layer.addEventListener('click', function (e) {
+      var t = e.target;
+      if ((t.closest && t.closest('[data-sheet-cancel]')) || (t.hasAttribute && t.hasAttribute('data-sheet-backdrop'))) {
+        closeModal(entry);
+        return;
+      }
+      var btn = t.closest ? t.closest('.sheet-option') : null;
+      if (!btn) return;
+      var val = btn.dataset.value;
+      closeModal(entry);
+      if (opts.onPick) opts.onPick(val === '' ? null : val);
+    });
+    addModal(entry);
+    var selEl = layer.querySelector('.sheet-option.is-selected');
+    if (selEl) setTimeout(function () { try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) {} }, 30);
+    return entry;
+  }
+
+  function unitOptionLabel(u) {
+    return u.shortLabel === u.label ? u.label : u.shortLabel + ' · ' + u.label;
+  }
+
+  function openUnitSheet() {
+    openOptionSheet({
+      title: '유닛 필터',
+      options: [{ value: '', label: '전체 유닛' }].concat(L.UNITS.map(function (u) { return { value: u.name, label: unitOptionLabel(u), color: u.color }; })),
+      selected: ui.songs.unit || '',
+      onPick: function (v) { ui.songs.unit = v || null; applyFilterChange(); }
+    });
+  }
+
+  function openDifficultySheet() {
+    openOptionSheet({
+      title: '난이도 필터',
+      options: [{ value: '', label: '전체 난이도' }].concat(L.DIFFICULTIES.map(function (d) { return { value: d.name, label: d.label }; })),
+      selected: ui.songs.difficulty || '',
+      onPick: function (v) { ui.songs.difficulty = v || null; applyFilterChange(); }
+    });
+  }
+
+  function openStatusSheet() {
+    openOptionSheet({
+      title: '상태 필터',
+      options: [{ value: '', label: '전체 상태' }].concat(L.STATUSES.map(function (s) { return { value: s.name, label: s.label }; })),
+      selected: ui.songs.status || '',
+      onPick: function (v) { ui.songs.status = v || null; applyFilterChange(); }
+    });
+  }
+
+  function openSortSheet() {
+    openOptionSheet({
+      title: '정렬',
+      options: L.SORTS.map(function (s) { return { value: s.name, label: s.label }; }),
+      selected: ui.songs.sort,
+      onPick: function (v) { ui.songs.sort = v || 'RECENT'; applyFilterChange(); }
+    });
+  }
+
+  // ---------------------------------------------------------------- 곡 기록 화면
+
+  function findSong(id) {
+    for (var i = 0; i < data.songs.length; i++) if (data.songs[i].id === id) return data.songs[i];
+    return null;
+  }
+
+  function recomputeFiltered() {
+    ui.filtered = L.filterSongs(data.songs, ui.songs);
+  }
+
+  function filterChipsHtml() {
+    var s = ui.songs;
+    var unitLabel = s.unit ? L.unitOf(s.unit).shortLabel : '유닛 전체';
+    var diffLabel = s.difficulty || '난이도 전체';
+    var statusLabel = s.status ? '상태: ' + L.statusLabel(s.status) : '상태 전체';
+    var levelActive = s.minLevel != null || s.maxLevel != null;
+    return '<button type="button" class="chip' + (s.unit ? ' selected' : '') + '" data-action="pick-unit" aria-haspopup="dialog">' + esc(unitLabel) + icon('chevronDown', 13) + '</button>' +
+      '<button type="button" class="chip' + (s.difficulty ? ' selected' : '') + '" data-action="pick-difficulty" aria-haspopup="dialog">' + esc(diffLabel) + icon('chevronDown', 13) + '</button>' +
+      '<button type="button" class="chip' + (s.status ? ' selected' : '') + '" data-action="pick-status" aria-haspopup="dialog">' + esc(statusLabel) + icon('chevronDown', 13) + '</button>' +
+      '<button type="button" class="chip' + (s.favoriteOnly ? ' selected' : '') + '" data-action="toggle-favonly" aria-pressed="' + s.favoriteOnly + '">★ 즐겨찾기만</button>' +
+      '<button type="button" class="chip' + (levelActive ? ' selected' : '') + '" data-action="pick-level" aria-haspopup="dialog">' + esc(L.levelRangeLabel(s.minLevel, s.maxLevel)) + '</button>' +
+      '<button type="button" class="chip' + (s.sort !== 'RECENT' ? ' selected' : '') + '" data-action="pick-sort" aria-haspopup="dialog">정렬: ' + esc(L.sortLabel(s.sort)) + icon('chevronDown', 13) + '</button>';
+  }
+
+  function updateChips() {
+    var chipsEl = $('filterChips');
+    if (!chipsEl) return;
+    var sl = chipsEl.scrollLeft;
+    chipsEl.innerHTML = filterChipsHtml();
+    chipsEl.scrollLeft = sl;
+  }
+
+  function updateCountRow() {
+    var el = $('countLabel'); var btn = $('resetFilters');
+    if (!el) return;
+    if (booting) { el.textContent = ''; if (btn) btn.hidden = true; return; }
+    el.textContent = ui.filtered.length === data.songs.length
+      ? '전체 ' + data.songs.length + '곡'
+      : '검색 결과 ' + ui.filtered.length + ' / 전체 ' + data.songs.length + '곡';
+    if (btn) btn.hidden = L.isDefaultFilter(ui.songs);
+  }
+
+  function loadingHtml() {
+    return '<div class="state-panel"><div class="spinner" aria-hidden="true"></div>' +
+      '<div class="state-title">한섭 전곡 DB 654곡을 불러오는 중이에요…</div>' +
+      '<div class="state-desc">처음 한 번만 내려받으면, 다음부터는 인터넷 없이도 바로 열려요.</div></div>';
+  }
+
+  function catalogErrorHtml() {
+    return '<div class="state-panel"><div class="state-title">한섭 전곡 DB를 불러오지 못했어요</div>' +
+      '<div class="state-desc">인터넷 연결을 확인한 뒤 다시 시도해 주세요.\n이미 이 기기에 저장된 기록은 그대로 남아 있어요.</div>' +
+      '<button type="button" class="btn-primary" data-action="retry-catalog">다시 시도</button></div>';
+  }
+
+  function emptyHintHtml() {
+    var text = data.songs.length === 0
+      ? "아직 등록된 곡이 없어요.\n'곡 추가' 버튼으로 첫 곡을 등록해 보세요."
+      : '조건에 맞는 곡이 없어요.\n검색어나 필터를 바꿔 보세요.';
+    return '<div class="empty-hint" style="margin:8px 0">' + esc(text) + '</div>';
+  }
+
+  function recordStatusClass(status) { return 'st-' + status; }
+
+  function recChipHtml(diff, rec) {
+    var d = L.DIFFICULTY_BY_NAME[diff];
+    var statusPart = rec.status !== 'NONE'
+      ? '<span class="rec-status ' + recordStatusClass(rec.status) + '">· ' + esc(L.statusLabel(rec.status)) + '</span>'
+      : '';
+    return '<span class="rec-chip"><span class="rec-diff diff-' + diff + '">' + esc(d.label) + '</span>' +
+      '<span class="rec-level">' + (rec.level > 0 ? rec.level : '-') + '</span>' + statusPart + '</span>';
+  }
+
+  function songCardHtml(song) {
+    var unit = L.unitOf(song.unit);
+    var recorded = L.songRecordedDifficulties(song);
+    var body;
+    if (recorded.length === 0) {
+      body = '<div class="song-empty">아직 기록이 없어요 · 탭해서 채보 기록 추가</div>';
+    } else {
+      body = '<div class="chip-row wrap rec-chips">' + recorded.map(function (d) { return recChipHtml(d, song.records[d]); }).join('') + '</div>';
+    }
+    return '<article class="song-card" data-song-id="' + esc(song.id) + '" data-action="open-detail" tabindex="0" role="button" aria-label="' + esc(song.title) + ' 상세 보기">' +
+      '<div class="song-top">' +
+        '<div class="song-info">' +
+          '<div class="song-title-row"><span class="song-title">' + esc(song.title) + '</span>' + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+          (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
+          '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
+        '</div>' +
+        '<button type="button" class="icon-btn star-btn' + (song.favorite ? ' is-fav' : '') + '" data-action="toggle-fav" aria-label="' + (song.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가') + '" aria-pressed="' + song.favorite + '">' + (song.favorite ? icon('star', 21) : icon('starOutline', 21)) + '</button>' +
+      '</div>' +
+      body +
+    '</article>';
+  }
+
+  function findCardEl(songId) {
+    var listEl = $('songList');
+    if (!listEl) return null;
+    var cards = listEl.children;
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].dataset && cards[i].dataset.songId === songId) return cards[i];
+    }
+    return null;
+  }
+
+  var footerObserver = null;
+
+  function disconnectObserver() {
+    if (footerObserver) {
+      footerObserver.disconnect();
+      footerObserver = null;
+    }
+  }
+
+  function observeFooter() {
+    if (!('IntersectionObserver' in window)) return;
+    disconnectObserver();
+    var root = $('songScroll');
+    var target = $('listFooter');
+    if (!root || !target) return;
+    footerObserver = new IntersectionObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) if (entries[i].isIntersecting) { loadMore(); break; }
+    }, { root: root, rootMargin: '600px 0px' });
+    footerObserver.observe(target);
+  }
+
+  function renderFooter() {
+    var footerEl = $('listFooter');
+    if (!footerEl) return;
+    var remaining = ui.filtered.length - ui.songs.limit;
+    if (remaining <= 0) {
+      footerEl.innerHTML = '<div class="list-end">전체 ' + L.formatNumber(ui.filtered.length) + '곡을 다 불러왔어요</div>';
+      disconnectObserver();
+      return;
+    }
+    footerEl.innerHTML = '<button type="button" class="btn-outline load-more" data-action="load-more">더 보기 (' + L.formatNumber(remaining) + '곡 남음)</button>';
+    observeFooter();
+  }
+
+  function renderSongList() {
+    var listEl = $('songList');
+    var footerEl = $('listFooter');
+    if (!listEl) return;
+    disconnectObserver();
+    if (booting) { listEl.innerHTML = loadingHtml(); if (footerEl) footerEl.innerHTML = ''; return; }
+    if (catalogError && data.songs.length === 0) { listEl.innerHTML = catalogErrorHtml(); if (footerEl) footerEl.innerHTML = ''; return; }
+    var total = ui.filtered.length;
+    if (total === 0) {
+      listEl.innerHTML = emptyHintHtml();
+      if (footerEl) footerEl.innerHTML = '';
+      return;
+    }
+    var end = Math.min(total, ui.songs.limit);
+    var html = '';
+    for (var i = 0; i < end; i++) html += songCardHtml(ui.filtered[i]);
+    listEl.innerHTML = html;
+    renderFooter();
+  }
+
+  function loadMore() {
+    if (booting || ui.songs.limit >= ui.filtered.length) return;
+    var listEl = $('songList');
+    if (!listEl) return;
+    var start = listEl.querySelectorAll('.song-card').length;
+    if (start === 0) return;
+    ui.songs.limit = Math.min(ui.filtered.length, ui.songs.limit + CHUNK);
+    var end = Math.min(ui.filtered.length, ui.songs.limit);
+    if (end <= start) return;
+    var html = '';
+    for (var i = start; i < end; i++) html += songCardHtml(ui.filtered[i]);
+    listEl.insertAdjacentHTML('beforeend', html);
+    renderFooter();
+  }
+
+  /** 필터·검색어가 바뀌었을 때: 목록을 처음부터 다시 그린다. */
+  function applyFilterChange() {
+    ui.songs.limit = CHUNK;
+    updateChips();
+    recomputeFiltered();
+    renderSongList();
+    updateCountRow();
+    ui.scrollTops.songs = 0;
+    var sc = $('songScroll');
+    if (sc) sc.scrollTop = 0;
+  }
+
+  function resetFilters() {
+    ui.songs.query = '';
+    ui.songs.unit = null;
+    ui.songs.difficulty = null;
+    ui.songs.status = null;
+    ui.songs.favoriteOnly = false;
+    ui.songs.minLevel = null;
+    ui.songs.maxLevel = null;
+    ui.songs.sort = 'RECENT';
+    var input = $('searchInput');
+    if (input) input.value = '';
+    var clear = $('searchClear');
+    if (clear) clear.hidden = true;
+    applyFilterChange();
+  }
+
+  var searchTimer = null;
+
+  function bindSearch() {
+    var input = $('searchInput');
+    var clear = $('searchClear');
+    if (!input) return;
+    var commitQuery = function () {
+      ui.songs.query = input.value.slice(0, 40);
+      if (clear) clear.hidden = !input.value;
+      applyFilterChange();
+    };
+    input.addEventListener('input', function () {
+      ui.songs.query = input.value.slice(0, 40);
+      if (clear) clear.hidden = !input.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(commitQuery, 140);
+    });
+    input.addEventListener('search', function () {
+      clearTimeout(searchTimer);
+      commitQuery();
+    });
+    if (clear) clear.addEventListener('click', function () {
+      input.value = '';
+      clear.hidden = true;
+      clearTimeout(searchTimer);
+      commitQuery();
+      input.focus();
+    });
+  }
+
+  function renderSongsScreen() {
+    var main = $('screen');
+    main.innerHTML =
+      '<div class="screen-col">' +
+        '<header class="topbar">' +
+          '<div class="title-row">' +
+            '<div class="title-text"><h1 class="page-title">곡 기록</h1><p class="page-sub">프로젝트 세카이 채보 기록장</p></div>' +
+            '<button type="button" class="btn-primary btn-sm" data-action="open-add-song">' + icon('plus', 16) + '곡 추가</button>' +
+          '</div>' +
+          '<div class="search-box">' + icon('search', 18) +
+            '<input id="searchInput" type="search" placeholder="곡명 · 원제 · 아티스트 검색" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="곡명 · 원제 · 아티스트 검색" value="' + esc(ui.songs.query) + '">' +
+            '<button type="button" id="searchClear" class="search-clear" aria-label="검색어 지우기"' + (ui.songs.query ? '' : ' hidden') + '>' + icon('close', 13) + '</button>' +
+          '</div>' +
+          '<div class="chip-row" id="filterChips">' + filterChipsHtml() + '</div>' +
+          '<div class="count-row"><span id="countLabel" class="count-label"></span><button type="button" id="resetFilters" class="text-btn" data-action="reset-filters" hidden>필터 초기화</button></div>' +
+        '</header>' +
+        '<div class="scroll-area" id="songScroll">' +
+          '<div id="songList" class="song-list"></div>' +
+          '<div id="listFooter" class="list-footer"></div>' +
+        '</div>' +
+      '</div>';
+    bindSearch();
+    recomputeFiltered();
+    renderSongList();
+    updateCountRow();
+  }
+
+  function toggleFavoriteSong(songId) {
+    commit(L.toggleFavorite(data, songId));
+    var song = findSong(songId);
+    if (!song) return;
+    if (ui.tab === 'songs') {
+      var sc = $('songScroll');
+      var top = sc ? sc.scrollTop : 0;
+      recomputeFiltered();
+      if (ui.songs.favoriteOnly && !song.favorite) {
+        renderSongList();
+        updateCountRow();
+        if (sc) sc.scrollTop = top;
+      } else {
+        var cardEl = findCardEl(songId);
+        if (cardEl && ui.filtered.length > 0) cardEl.outerHTML = songCardHtml(song);
+        updateCountRow();
+      }
+    }
+    if (detailEntry) detailEntry.refresh();
+  }
+
+  /** 난이도 기록 저장·수정·삭제처럼 곡 내용이 바뀐 뒤: 카드 한 장만 바꾸거나, 순서가 바뀌면 목록을 다시 그린다. */
+  function refreshAfterSongChange(songId) {
+    if (ui.tab !== 'songs') return;
+    var sc = $('songScroll');
+    var top = sc ? sc.scrollTop : 0;
+    var before = ui.filtered.map(function (s) { return s.id; });
+    recomputeFiltered();
+    var after = ui.filtered.map(function (s) { return s.id; });
+    var same = before.length === after.length;
+    if (same) {
+      for (var i = 0; i < before.length; i++) if (before[i] !== after[i]) { same = false; break; }
+    }
+    if (!same) {
+      renderSongList();
+      updateCountRow();
+      if (sc) sc.scrollTop = top;
+      return;
+    }
+    var idx = after.indexOf(songId);
+    var cardEl = findCardEl(songId);
+    if (cardEl && idx >= 0) cardEl.outerHTML = songCardHtml(ui.filtered[idx]);
+    updateCountRow();
+  }
+
+  function refreshAfterSongDelete() {
+    if (ui.tab !== 'songs') return;
+    var sc = $('songScroll');
+    var top = sc ? sc.scrollTop : 0;
+    recomputeFiltered();
+    renderSongList();
+    updateCountRow();
+    if (sc) sc.scrollTop = top;
+  }
+
+  // ---------------------------------------------------------------- 곡 상세 · 곡 편집 · 기록 편집 모달
+
+  function difficultyRowHtml(d, rec) {
+    var hasRecord = rec && L.recIsNotEmpty(rec);
+    var info;
+    if (!hasRecord) {
+      info = '<div class="hint">미기록 · 눌러서 기록 추가</div>';
+    } else {
+      var parts = [];
+      if (rec.score != null) parts.push('스코어 ' + L.formatNumber(rec.score));
+      var acc = L.accuracyPercent(rec);
+      if (acc != null) parts.push('계산 정확도 ' + L.formatAccuracy(acc));
+      if (rec.updatedAt > 0) parts.push(L.formatDate(rec.updatedAt));
+      info = '<div class="diff-row-top"><span class="diff-level">' + (rec.level > 0 ? 'Lv ' + rec.level : '레벨 미입력') + '</span>' +
+        '<span class="badge small ' + recordStatusClass(rec.status) + '">' + esc(L.statusLabel(rec.status)) + '</span></div>' +
+        (parts.length ? '<div class="diff-row-parts">' + esc(parts.join(' · ')) + '</div>' : '');
+    }
+    return '<button type="button" class="diff-row" data-action="detail-diff" data-diff="' + d.name + '">' +
+      '<span class="diff-badge diff-' + d.name + '">' + d.label + '</span>' +
+      '<span class="diff-info">' + info + '</span>' +
+      icon('chevronRight', 18, 'chev') +
+    '</button>';
+  }
+
+  function songDetailInner(song) {
+    var unit = L.unitOf(song.unit);
+    var rows = L.DIFFICULTIES.map(function (d) { return difficultyRowHtml(d, song.records ? song.records[d.name] : null); }).join('');
+    return '<div class="modal-head">' +
+        '<div class="detail-title-row">' +
+          '<div class="detail-title-text">' +
+            '<div class="song-title-row"><h2 class="detail-title">' + esc(song.title) + '</h2>' + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+            (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
+            '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
+          '</div>' +
+          '<button type="button" class="icon-btn star-btn' + (song.favorite ? ' is-fav' : '') + '" data-action="detail-toggle-fav" aria-label="' + (song.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가') + '" aria-pressed="' + song.favorite + '">' + (song.favorite ? icon('star', 21) : icon('starOutline', 21)) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-scroll">' +
+        '<div class="section-label">채보 기록</div>' +
+        '<p class="hint">난이도를 눌러 상태·스코어·판정을 기록하세요. 레벨은 한섭 DB 기준으로 채워져 있어요.</p>' +
+        '<div class="diff-list">' + rows + '</div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-outline" data-action="detail-delete">삭제</button>' +
+        '<button type="button" class="btn-outline" data-action="detail-edit">정보 수정</button>' +
+        '<button type="button" class="btn-primary" data-action="detail-close">닫기</button>' +
+      '</div>';
+  }
+
+  function openSongDetail(songId) {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('detail-card');
+    var entry = {
+      el: layer,
+      type: 'modal',
+      onClose: function () { if (detailEntry === entry) detailEntry = null; }
+    };
+    entry.refresh = function () {
+      var song = findSong(songId);
+      if (!song) { closeModal(entry); return; }
+      var prev = card.querySelector('.modal-scroll');
+      var keep = prev ? prev.scrollTop : 0;
+      card.innerHTML = songDetailInner(song);
+      var sc = card.querySelector('.modal-scroll');
+      if (sc) sc.scrollTop = keep;
+    };
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-action]');
+      if (!a) return;
+      var song = findSong(songId);
+      if (!song) return;
+      switch (a.dataset.action) {
+        case 'detail-close':
+          closeModal(entry);
+          break;
+        case 'detail-toggle-fav':
+          toggleFavoriteSong(songId);
+          break;
+        case 'detail-edit':
+          openSongEditModal(song);
+          break;
+        case 'detail-diff':
+          openRecordEditModal(songId, a.dataset.diff);
+          break;
+        case 'detail-delete':
+          confirmDialog({
+            title: '곡을 삭제할까요?',
+            message: '"' + song.title + '"의 모든 채보 기록이 함께 삭제돼요. 이미 쌓인 최근 기록 타임라인은 남아 있어요.',
+            confirmLabel: '삭제',
+            dismissLabel: '취소',
+            danger: true,
+            onConfirm: function () {
+              commit(L.deleteSong(data, songId));
+              closeModal(entry);
+              refreshAfterSongDelete();
+            }
+          });
+          break;
+      }
+    });
+    detailEntry = entry;
+    entry.refresh();
+    addModal(entry);
+    return entry;
+  }
+
+  function songEditInner(initial, unit, favorite) {
+    var unitChips = L.UNITS.map(function (u) {
+      var sel = unit === u.name;
+      return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-song-unit" data-unit="' + u.name + '" aria-pressed="' + sel + '">' + esc(u.label) + '</button>';
+    }).join('');
+    return '<div class="modal-scroll form-body">' +
+      '<h2 class="form-title">' + (initial ? '곡 정보 수정' : '곡 추가') + '</h2>' +
+      '<label class="field-label" for="songTitleInput">곡명 (필수 · 자유롭게 한국어로 바꿔도 돼요)</label>' +
+      '<input class="input" id="songTitleInput" type="text" maxlength="80" autocomplete="off" placeholder="예: 스텔라" value="' + esc(initial ? initial.title : '') + '">' +
+      '<label class="field-label" for="songAltInput">다른 이름 / 원제 (선택)</label>' +
+      '<input class="input" id="songAltInput" type="text" maxlength="80" autocomplete="off" placeholder="예: ステラ (원제·별칭)" value="' + esc(initial ? initial.altTitle : '') + '">' +
+      '<label class="field-label" for="songArtistInput">아티스트 / 작곡가 (선택)</label>' +
+      '<input class="input" id="songArtistInput" type="text" maxlength="60" autocomplete="off" placeholder="예: 진" value="' + esc(initial ? initial.artist : '') + '">' +
+      '<div class="field-label">유닛</div>' +
+      '<div class="chip-row wrap">' + unitChips + '</div>' +
+      '<div class="chip-row wrap" style="margin-top:10px"><button type="button" class="choice-chip' + (favorite ? ' selected' : '') + '" id="songFavChip" data-action="toggle-song-fav" aria-pressed="' + favorite + '">' + (favorite ? '★ 즐겨찾기' : '☆ 즐겨찾기') + '</button></div>' +
+      '<div class="form-message" id="formMessage" role="alert" hidden></div>' +
+    '</div>' +
+    '<div class="modal-actions">' +
+      '<button type="button" class="btn-outline" data-action="form-cancel">취소</button>' +
+      '<button type="button" class="btn-primary" data-action="song-save">저장</button>' +
+    '</div>';
+  }
+
+  function openSongEditModal(initial) {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card');
+    var entry = { el: layer, type: 'modal' };
+    var unit = initial ? initial.unit : 'LEO_NEED';
+    var favorite = initial ? !!initial.favorite : false;
+
+    function msg(text) {
+      var el = card.querySelector('#formMessage');
+      if (!el) return;
+      el.textContent = text || '';
+      el.hidden = !text;
+    }
+
+    card.innerHTML = songEditInner(initial, unit, favorite);
+    card.addEventListener('input', function () { msg(''); });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-action]');
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'form-cancel') { closeModal(entry); return; }
+      if (action === 'pick-song-unit') {
+        unit = a.dataset.unit;
+        card.querySelectorAll('[data-action="pick-song-unit"]').forEach(function (b) {
+          var sel = b.dataset.unit === unit;
+          b.classList.toggle('selected', sel);
+          b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+        });
+        return;
+      }
+      if (action === 'toggle-song-fav') {
+        favorite = !favorite;
+        var chip = card.querySelector('#songFavChip');
+        if (chip) {
+          chip.classList.toggle('selected', favorite);
+          chip.setAttribute('aria-pressed', favorite ? 'true' : 'false');
+          chip.textContent = favorite ? '★ 즐겨찾기' : '☆ 즐겨찾기';
+        }
+        return;
+      }
+      if (action === 'song-save') {
+        var title = card.querySelector('#songTitleInput').value || '';
+        var altTitle = card.querySelector('#songAltInput').value || '';
+        var artist = card.querySelector('#songArtistInput').value || '';
+        if (title.trim() === '') { msg('곡명을 입력해 주세요.'); return; }
+        var fields = { title: title, altTitle: altTitle, artist: artist, unit: unit, favorite: favorite };
+        var result = initial ? L.updateSong(data, initial.id, fields) : L.addSong(data, fields);
+        if (!result.ok) { msg('곡명을 입력해 주세요.'); return; }
+        commit(result.data);
+        closeModal(entry);
+        if (initial) {
+          if (detailEntry) detailEntry.refresh();
+          refreshAfterSongChange(initial.id);
+        } else {
+          refreshAfterSongChange(result.song.id);
+          var sc = $('songScroll');
+          if (sc) { sc.scrollTop = 0; ui.scrollTops.songs = 0; }
+        }
+      }
+    });
+    addModal(entry);
+  }
+
+  function recordEditInner(song, difficulty, existing, status) {
+    var d = L.DIFFICULTY_BY_NAME[difficulty];
+    var lv = existing && existing.level > 0 ? String(existing.level) : '';
+    var numStr = function (v) { return v == null ? '' : String(v); };
+    var stChips = L.STATUSES.map(function (s) {
+      var sel = status === s.name;
+      return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-status-chip" data-status="' + s.name + '" aria-pressed="' + sel + '">' + esc(s.label) + '</button>';
+    }).join('');
+    var judge = function (label, id, value, max) {
+      return '<div class="judge-field"><label class="judge-label" for="' + id + '">' + label + '</label>' +
+        '<input class="input input-sm num-input" id="' + id + '" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="' + max + '" data-max="' + max + '" autocomplete="off" value="' + (value == null ? '' : value) + '"></div>';
+    };
+    return '<div class="modal-scroll form-body">' +
+        '<h2 class="form-title">' + esc(song.title) + ' · ' + d.label + '</h2>' +
+        '<label class="field-label" for="recLevel">레벨 (1–' + L.MAX_LEVEL + ')</label>' +
+        '<input class="input num-input" id="recLevel" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" data-max="2" autocomplete="off" placeholder="예: 26" value="' + esc(lv) + '">' +
+        '<div class="field-label">클리어 상태</div>' +
+        '<div class="chip-row wrap">' + stChips + '</div>' +
+        '<label class="field-label" for="recScore">스코어 (선택)</label>' +
+        '<input class="input num-input" id="recScore" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="8" data-max="8" autocomplete="off" placeholder="예: 1234567" value="' + esc(numStr(existing ? existing.score : null)) + '">' +
+        '<div class="field-label">판정 횟수 (선택 · 하나 이상 입력하면 자동 계산)</div>' +
+        '<div class="judge-grid">' +
+          judge('PERFECT', 'recPerfect', existing ? existing.perfect : null, 6) +
+          judge('GREAT', 'recGreat', existing ? existing.great : null, 6) +
+          judge('GOOD', 'recGood', existing ? existing.good : null, 6) +
+          judge('BAD', 'recBad', existing ? existing.bad : null, 6) +
+          judge('MISS', 'recMiss', existing ? existing.miss : null, 6) +
+          '<div class="judge-field" aria-hidden="true"></div>' +
+        '</div>' +
+        '<div class="accuracy-box"><span>계산 정확도</span><strong id="accPreview">—</strong></div>' +
+        '<div class="caption">계산 정확도 = (PERFECT×3 + GREAT×2 + GOOD×1) ÷ (전체 판정×3) × 100</div>' +
+        '<label class="field-label" for="recMemo">플레이 메모 (선택)</label>' +
+        '<textarea class="textarea" id="recMemo" rows="2" maxlength="200" placeholder="예: 후반 폭타 연습 필요">' + esc(existing && existing.memo ? existing.memo : '') + '</textarea>' +
+        (existing && existing.updatedAt > 0 ? '<div class="caption">마지막 기록: ' + esc(L.formatDateTime(existing.updatedAt)) + '</div>' : '') +
+        '<div class="caption">저장하면 최근 기록 타임라인에도 한 줄 남아요.</div>' +
+        '<div class="form-message" id="formMessage" role="alert" hidden></div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        (existing ? '<button type="button" class="btn-outline" data-action="rec-delete">기록 삭제</button>' : '') +
+        '<button type="button" class="btn-outline" data-action="form-cancel">취소</button>' +
+        '<button type="button" class="btn-primary" data-action="rec-save">저장</button>' +
+      '</div>';
+  }
+
+  function openRecordEditModal(songId, difficulty) {
+    var song = findSong(songId);
+    if (!song || !L.DIFFICULTY_BY_NAME[difficulty]) return;
+    var initial = L.songGetRecord(song, difficulty);
+    var existing = (initial && L.recIsNotEmpty(initial)) ? initial : null;
+    var status = (existing && existing.status !== 'NONE') ? existing.status : 'CLEAR';
+
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function msg(text) {
+      var el = card.querySelector('#formMessage');
+      if (!el) return;
+      el.textContent = text || '';
+      el.hidden = !text;
+    }
+    function readRaw(id) {
+      var el = card.querySelector('#' + id);
+      return el ? el.value.trim() : '';
+    }
+    function readInt(id) {
+      var v = readRaw(id);
+      if (v === '') return null;
+      return /^\d+$/.test(v) ? parseInt(v, 10) : NaN;
+    }
+    function updatePreview() {
+      var el = card.querySelector('#accPreview');
+      if (!el) return;
+      var rec = { perfect: readInt('recPerfect'), great: readInt('recGreat'), good: readInt('recGood'), bad: readInt('recBad'), miss: readInt('recMiss') };
+      el.textContent = L.formatAccuracy(L.accuracyPercent(rec));
+    }
+
+    card.innerHTML = recordEditInner(song, difficulty, existing, status);
+    updatePreview();
+
+    card.addEventListener('input', function (e) {
+      var t = e.target;
+      if (t.classList && t.classList.contains('num-input')) {
+        var max = parseInt(t.getAttribute('data-max') || '6', 10);
+        var digits = t.value.replace(/\D/g, '').slice(0, max);
+        if (digits !== t.value) t.value = digits;
+        var judgeIds = { recPerfect: 1, recGreat: 1, recGood: 1, recBad: 1, recMiss: 1 };
+        if (judgeIds[t.id]) updatePreview();
+      }
+      msg('');
+    });
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-action]');
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'form-cancel') { closeModal(entry); return; }
+      if (action === 'pick-status-chip') {
+        status = a.dataset.status;
+        card.querySelectorAll('[data-action="pick-status-chip"]').forEach(function (b) {
+          var sel = b.dataset.status === status;
+          b.classList.toggle('selected', sel);
+          b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+        });
+        return;
+      }
+      if (action === 'rec-delete') {
+        commit(L.deleteRecord(data, songId, difficulty));
+        closeModal(entry);
+        if (detailEntry) detailEntry.refresh();
+        refreshAfterSongChange(songId);
+        return;
+      }
+      if (action === 'rec-save') {
+        var levelText = readRaw('recLevel');
+        var level = /^\d+$/.test(levelText) ? parseInt(levelText, 10) : null;
+        var scoreText = readRaw('recScore');
+        var score = readInt('recScore');
+        var perfect = readInt('recPerfect');
+        var great = readInt('recGreat');
+        var good = readInt('recGood');
+        var bad = readInt('recBad');
+        var miss = readInt('recMiss');
+        var memoEl = card.querySelector('#recMemo');
+        var memo = memoEl ? memoEl.value : '';
+        if (level == null || level < 1 || level > L.MAX_LEVEL) { msg('레벨은 1에서 ' + L.MAX_LEVEL + ' 사이의 숫자로 입력해 주세요.'); return; }
+        if (scoreText !== '' && (score == null || isNaN(score) || score < 0)) { msg('스코어는 0 이상의 숫자만 입력할 수 있어요.'); return; }
+        if (perfect != null && isNaN(perfect)) { msg('PERFECT 판정은 숫자만 입력할 수 있어요.'); return; }
+        if (great != null && isNaN(great)) { msg('GREAT 판정은 숫자만 입력할 수 있어요.'); return; }
+        if (good != null && isNaN(good)) { msg('GOOD 판정은 숫자만 입력할 수 있어요.'); return; }
+        if (bad != null && isNaN(bad)) { msg('BAD 판정은 숫자만 입력할 수 있어요.'); return; }
+        if (miss != null && isNaN(miss)) { msg('MISS 판정은 숫자만 입력할 수 있어요.'); return; }
+        var record = {
+          level: level, status: status, score: score,
+          perfect: perfect, great: great, good: good, bad: bad, miss: miss,
+          memo: memo, updatedAt: Date.now()
+        };
+        commit(L.saveRecord(data, songId, difficulty, record));
+        closeModal(entry);
+        if (detailEntry) detailEntry.refresh();
+        refreshAfterSongChange(songId);
+      }
+    });
+    addModal(entry);
+  }
+
+  function openLevelFilterModal() {
+    var s = ui.songs;
+    var presets = [
+      { label: '전체', min: null, max: null },
+      { label: '1–20', min: 1, max: 20 },
+      { label: '21–25', min: 21, max: 25 },
+      { label: '26–28', min: 26, max: 28 },
+      { label: '29–30', min: 29, max: 30 },
+      { label: '31+', min: 31, max: L.MAX_LEVEL }
+    ];
+    var selectedIdx = -1;
+    for (var i = 0; i < presets.length; i++) {
+      if (presets[i].min === s.minLevel && presets[i].max === s.maxLevel) { selectedIdx = i; break; }
+    }
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function msg(text) {
+      var el = card.querySelector('#formMessage');
+      if (!el) return;
+      el.textContent = text || '';
+      el.hidden = !text;
+    }
+
+    card.innerHTML = '<div class="modal-scroll form-body">' +
+        '<h2 class="form-title">레벨 범위 필터</h2>' +
+        '<div class="field-label">빠른 선택</div>' +
+        '<div class="chip-row wrap">' +
+          presets.map(function (p, idx) {
+            return '<button type="button" class="choice-chip' + (idx === selectedIdx ? ' selected' : '') + '" data-action="lv-preset" data-idx="' + idx + '">' + p.label + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="two-col">' +
+          '<div><label class="field-label" for="lvMin">최소 레벨</label><input class="input num-input" id="lvMin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" data-max="2" autocomplete="off" placeholder="1" value="' + (s.minLevel == null ? '' : s.minLevel) + '"></div>' +
+          '<div><label class="field-label" for="lvMax">최대 레벨</label><input class="input num-input" id="lvMax" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="2" data-max="2" autocomplete="off" placeholder="' + L.MAX_LEVEL + '" value="' + (s.maxLevel == null ? '' : s.maxLevel) + '"></div>' +
+        '</div>' +
+        '<div class="caption">비워 두면 그쪽 범위는 제한하지 않아요. (1–' + L.MAX_LEVEL + ')</div>' +
+        '<div class="form-message" id="formMessage" role="alert" hidden></div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-outline" data-action="form-cancel">취소</button>' +
+        '<button type="button" class="btn-primary" data-action="lv-apply">적용</button>' +
+      '</div>';
+
+    card.addEventListener('input', function (e) {
+      if (e.target.classList && e.target.classList.contains('num-input')) {
+        var digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+        if (digits !== e.target.value) e.target.value = digits;
+      }
+      msg('');
+    });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-action]');
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'form-cancel') { closeModal(entry); return; }
+      if (action === 'lv-preset') {
+        var idx = Number(a.dataset.idx);
+        var p = presets[idx];
+        selectedIdx = idx;
+        card.querySelector('#lvMin').value = p.min == null ? '' : String(p.min);
+        card.querySelector('#lvMax').value = p.max == null ? '' : String(p.max);
+        card.querySelectorAll('[data-action="lv-preset"]').forEach(function (b) {
+          b.classList.toggle('selected', Number(b.dataset.idx) === selectedIdx);
+        });
+        msg('');
+        return;
+      }
+      if (action === 'lv-apply') {
+        var minText = card.querySelector('#lvMin').value.trim();
+        var maxText = card.querySelector('#lvMax').value.trim();
+        var minRaw = /^\d+$/.test(minText) ? parseInt(minText, 10) : null;
+        var maxRaw = /^\d+$/.test(maxText) ? parseInt(maxText, 10) : null;
+        if (minText !== '' && minRaw == null) { msg('최소 레벨은 숫자로 입력해 주세요.'); return; }
+        if (maxText !== '' && maxRaw == null) { msg('최대 레벨은 숫자로 입력해 주세요.'); return; }
+        if (minRaw != null && maxRaw != null && minRaw > maxRaw) { msg('최소 레벨이 최대 레벨보다 클 수 없어요.'); return; }
+        ui.songs.minLevel = minRaw == null ? null : L.clamp(minRaw, 1, L.MAX_LEVEL);
+        ui.songs.maxLevel = maxRaw == null ? null : L.clamp(maxRaw, 1, L.MAX_LEVEL);
+        closeModal(entry);
+        applyFilterChange();
+      }
+    });
+    addModal(entry);
+  }
+
+  // ---------------------------------------------------------------- 통계 화면
+
+  function stackedBarHtml(b) {
+    var html = '<div class="stacked-bar">';
+    if (b.total > 0) {
+      if (b.ap > 0) html += '<span style="flex:' + b.ap + ' 1 0px;background:var(--st-ap)"></span>';
+      if (b.fc > 0) html += '<span style="flex:' + b.fc + ' 1 0px;background:var(--st-fc)"></span>';
+      if (b.clear > 0) html += '<span style="flex:' + b.clear + ' 1 0px;background:var(--st-clear)"></span>';
+      if (b.none > 0) html += '<span style="flex:' + b.none + ' 1 0px;background:var(--sub-45)"></span>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function breakdownRowHtml(label, labelStyle, b, wide) {
+    var cls = wide ? ' wide' : '';
+    var detail = b.total > 0
+      ? 'AP ' + b.ap + ' · FC ' + b.fc + ' · 클리어 ' + b.clear + ' · 미클리어 ' + b.none
+      : '기록 없음';
+    var count = b.total > 0 ? (b.cleared + '/' + b.total) : '—';
+    return '<div class="bd-row">' +
+      '<div class="bd-main"><span class="bd-label' + cls + '"' + (labelStyle ? ' style="' + labelStyle + '"' : '') + '>' + esc(label) + '</span>' +
+        stackedBarHtml(b) +
+        '<span class="bd-count">' + count + '</span></div>' +
+      '<div class="bd-detail' + cls + '">' + detail + '</div>' +
+    '</div>';
+  }
+
+  function legendHtml() {
+    return '<div class="legend">' +
+      '<span class="legend-item"><span class="legend-dot" style="background:var(--st-ap)"></span>AP</span>' +
+      '<span class="legend-item"><span class="legend-dot" style="background:var(--st-fc)"></span>FC</span>' +
+      '<span class="legend-item"><span class="legend-dot" style="background:var(--st-clear)"></span>클리어</span>' +
+      '<span class="legend-item"><span class="legend-dot" style="background:var(--sub-45)"></span>미클리어</span>' +
+    '</div>';
+  }
+
+  function summaryLineHtml(label, sub, count, total, ratio, colorVar) {
+    var pct = Math.round(ratio * 100);
+    var text = total > 0 ? (count + ' / ' + total + ' (' + pct + '%)') : '—';
+    return '<div class="summary-line">' +
+      '<div class="summary-head"><span class="summary-dot" style="background:' + colorVar + '"></span>' +
+        '<span class="summary-name">' + esc(label) + '</span>' +
+        (sub ? '<span class="summary-sub">' + esc(sub) + '</span>' : '') +
+        '<span class="summary-count">' + text + '</span></div>' +
+      '<div class="progress"><span style="width:' + (ratio * 100).toFixed(2) + '%;background:' + colorVar + '"></span></div>' +
+    '</div>';
+  }
+
+  function renderStatsScreen() {
+    var songs = data.songs;
+    var overall = L.overallStats(songs);
+    var diffStats = L.difficultyStats(songs);
+    var levelStats = L.levelBucketStats(songs);
+    var unitStats = L.unitStats(songs);
+    var logs = data.playLogs.slice(0, L.MAX_PLAY_LOG_TIMELINE);
+
+    var diffRows = diffStats.map(function (st) {
+      var d = L.DIFFICULTY_BY_NAME[st.difficulty];
+      return breakdownRowHtml(d.label, 'color:var(--diff-' + st.difficulty.toLowerCase() + ')', st.breakdown, false);
+    }).join('');
+
+    var levelRows = levelStats.map(function (st) {
+      return breakdownRowHtml(st.bucket.label, '', st.breakdown, true);
+    }).join('');
+
+    var visibleUnits = unitStats.filter(function (u) { return u.songCount > 0 || u.breakdown.total > 0; });
+    var unitRows = visibleUnits.length === 0
+      ? '<p class="hint">아직 등록된 곡이 없어요.</p>'
+      : visibleUnits.map(function (st, idx) {
+          var u = L.unitOf(st.unit);
+          var b = st.breakdown;
+          var detail = b.total > 0
+            ? 'AP ' + b.ap + ' · FC ' + b.fc + ' · 클리어 ' + b.clear + ' · 미클리어 ' + b.none + ' (총 ' + b.total + '채보)'
+            : '기록된 채보 없음';
+          return (idx > 0 ? '<div class="divider"></div>' : '') +
+            '<div class="unit-row">' +
+              '<div class="unit-row-head"><span class="unit-dot" style="background:' + u.color + '"></span><span class="unit-name">' + esc(u.label) + '</span><span class="unit-count">' + st.songCount + '곡</span></div>' +
+              stackedBarHtml(b) +
+              '<div class="unit-detail">' + detail + '</div>' +
+            '</div>';
+        }).join('');
+
+    var timeline = logs.length === 0
+      ? '<p class="hint">아직 재생 기록이 없어요.\n곡 기록에서 클리어·FC·AP 상태나 스코어를 저장하면 여기에 최신순으로 쌓여요.</p>'
+      : logs.map(function (log, idx) {
+          var parts = [];
+          if (log.score != null) parts.push('스코어 ' + L.formatNumber(log.score));
+          if (log.accuracy != null) parts.push('계산 정확도 ' + L.formatAccuracy(log.accuracy));
+          parts.push(L.relativeTime(log.timestamp));
+          return (idx > 0 ? '<div class="divider"></div>' : '') +
+            '<div class="tl-item">' +
+              '<div class="tl-top"><span class="diff-badge diff-' + log.difficulty + '">' + log.difficulty + '</span>' +
+                '<span class="tl-title">' + esc(log.songTitle) + '</span>' +
+                '<span class="badge small ' + recordStatusClass(log.status) + '">' + esc(L.statusLabel(log.status)) + '</span></div>' +
+              '<div class="tl-parts">' + esc(parts.join(' · ')) + '</div>' +
+              (log.memo ? '<div class="tl-memo">' + esc(log.memo) + '</div>' : '') +
+            '</div>';
+        }).join('');
+
+    $('screen').innerHTML = '<div class="screen-col">' +
+      '<header class="topbar"><div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">등록한 채보 기록을 한눈에 정리했어요</p></div></header>' +
+      '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
+        '<section class="section-card">' +
+          '<div class="overall-top">' +
+            '<div><div class="cap">총 등록 곡</div><div class="big-num">' + L.formatNumber(overall.songCount) + '<span class="unit-word">곡</span></div></div>' +
+            '<div class="overall-right"><div class="cap">기록된 채보</div><div class="mid-num">' + overall.chartCount + '개</div></div>' +
+          '</div>' +
+          '<div class="divider"></div>' +
+          summaryLineHtml('클리어', 'FC·AP 포함', overall.clearCount, overall.chartCount, L.ratioOf(overall, overall.clearCount), 'var(--st-clear)') +
+          summaryLineHtml('풀콤보 (FC)', 'AP 포함', overall.fcCount, overall.chartCount, L.ratioOf(overall, overall.fcCount), 'var(--st-fc)') +
+          summaryLineHtml('올퍼펙트 (AP)', '', overall.apCount, overall.chartCount, L.ratioOf(overall, overall.apCount), 'var(--st-ap)') +
+        '</section>' +
+        '<section class="section-card"><div class="card-title">난이도별 클리어 현황</div>' +
+          '<p class="hint">레벨이나 상태를 적어 둔 채보 기록을 기준으로 집계해요.</p>' + diffRows + legendHtml() + '</section>' +
+        '<section class="section-card"><div class="card-title">레벨별 클리어 현황</div>' + levelRows + legendHtml() + '</section>' +
+        '<section class="section-card"><div class="card-title">유닛별 현황</div>' + unitRows + '</section>' +
+        '<section class="section-card"><div class="card-title">최근 기록 타임라인</div>' + timeline + '</section>' +
+      '</div></div>' +
+    '</div>';
+  }
+
+  // ---------------------------------------------------------------- 설정 화면
+
+  function starrySvg() {
+    // 안드로이드 Compose 의 StarryBackdrop 과 비슷한 별밭을 고정 시드로 만든다.
+    var seed = 20241224;
+    function rnd() {
+      seed = (seed + 0x6D2B79F5) | 0;
+      var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    }
+    var W = 320, H = 110;
+    var out = '';
+    for (var i = 0; i < 46; i++) {
+      var x = rnd() * W, y = rnd() * H;
+      var r = 0.6 + rnd() * 1.4;
+      var alpha = 0.2 + rnd() * 0.55;
+      if (rnd() < 0.15) {
+        var R = r * 3.6, k = R * 0.14;
+        out += '<path d="M' + x.toFixed(1) + ' ' + (y - R).toFixed(1) + ' Q' + (x + k).toFixed(1) + ' ' + (y - k).toFixed(1) + ' ' + (x + R).toFixed(1) + ' ' + y.toFixed(1) +
+          ' Q' + (x + k).toFixed(1) + ' ' + (y + k).toFixed(1) + ' ' + x.toFixed(1) + ' ' + (y + R).toFixed(1) +
+          ' Q' + (x - k).toFixed(1) + ' ' + (y + k).toFixed(1) + ' ' + (x - R).toFixed(1) + ' ' + y.toFixed(1) +
+          ' Q' + (x - k).toFixed(1) + ' ' + (y - k).toFixed(1) + ' ' + x.toFixed(1) + ' ' + (y - R).toFixed(1) + ' Z" fill="#FFFFFF" fill-opacity="' + Math.min(1, alpha + 0.15).toFixed(2) + '"/>';
+      } else {
+        out += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r.toFixed(1) + '" fill="#FFFFFF" fill-opacity="' + alpha.toFixed(2) + '"/>';
+      }
+    }
+    return '<svg class="hero-stars" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid slice" aria-hidden="true">' +
+      '<defs><radialGradient id="heroGlow" cx="84%" cy="10%" r="75%"><stop offset="0%" style="stop-color:var(--accent)" stop-opacity="0.45"/><stop offset="100%" style="stop-color:var(--accent)" stop-opacity="0"/></radialGradient></defs>' +
+      '<rect width="' + W + '" height="' + H + '" fill="url(#heroGlow)"/>' + out + '</svg>';
+  }
+
+  function profileHeroHtml() {
+    var p = data.profile;
+    return '<div class="hero">' + starrySvg() +
+      '<div class="hero-content">' +
+        '<div class="hero-avatar">' + icon('sparkle', 26) + '</div>' +
+        '<div class="hero-text">' +
+          '<div class="hero-name">' + esc(p.nickname || '이치카 팬') + '</div>' +
+          '<div class="hero-line">Lv. ' + p.playerRank + ' · ' + esc(L.unitOf(p.favoriteUnit).label) + '</div>' +
+          '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter || '호시노 이치카') + '</div>' +
+          (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function updateHero() {
+    var h = $('heroCard');
+    if (h) h.innerHTML = profileHeroHtml();
+  }
+
+  function profileFormInner() {
+    var p = data.profile;
+    var unitChips = L.UNITS.map(function (u) {
+      var sel = p.favoriteUnit === u.name;
+      return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-fav-unit" data-unit="' + u.name + '" aria-pressed="' + sel + '">' + esc(u.label) + '</button>';
+    }).join('');
+    return '<div class="card-title">프로필 편집</div>' +
+      '<label class="field-label" for="pfNickname">닉네임</label>' +
+      '<input class="input" id="pfNickname" type="text" maxlength="20" autocomplete="off" placeholder="이치카 팬" value="' + esc(p.nickname) + '">' +
+      '<label class="field-label" for="pfRank">플레이어 랭크</label>' +
+      '<input class="input num-input" id="pfRank" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" data-max="4" autocomplete="off" placeholder="1" value="' + esc(p.playerRank) + '">' +
+      '<div class="field-label">즐겨찾는 유닛</div>' +
+      '<div class="chip-row wrap">' + unitChips + '</div>' +
+      '<label class="field-label" for="pfCharacter">최애 캐릭터</label>' +
+      '<input class="input" id="pfCharacter" type="text" maxlength="30" autocomplete="off" placeholder="호시노 이치카" value="' + esc(p.favoriteCharacter) + '">' +
+      '<label class="field-label" for="pfBio">한 줄 메모</label>' +
+      '<textarea class="textarea" id="pfBio" rows="2" maxlength="200" placeholder="예: Leo/need 노래방 가고 싶다">' + esc(p.bio) + '</textarea>' +
+      '<button type="button" class="btn-primary btn-block" data-action="save-profile" style="margin-top:12px">프로필 저장</button>';
+  }
+
+  function themeSectionInner() {
+    var s = data.settings;
+    var swatches = L.THEME_UNIT_NAMES.map(function (name) {
+      var u = L.unitOf(name);
+      var t = L.themeFor(name);
+      var sel = s.themeUnit === name;
+      return '<button type="button" class="theme-swatch' + (sel ? ' is-selected' : '') + '" data-action="pick-theme" data-unit="' + name + '" aria-pressed="' + sel + '" aria-label="' + esc(u.shortLabel) + ' 테마" style="background:linear-gradient(135deg, ' + t.gradient[0] + ', ' + t.gradient[1] + ' 55%, ' + t.gradient[2] + ')">' +
+        (sel ? '<span class="theme-check">' + icon('check', 11) + '</span>' : '') +
+        '<span class="theme-swatch-name">' + esc(u.shortLabel) + '</span>' +
+        (sel ? '<span class="theme-swatch-sub">선택됨</span>' : '') +
+      '</button>';
+    }).join('');
+    var modes = L.APPEARANCES.map(function (m) {
+      var sel = s.appearance === m.name;
+      return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-appearance" data-mode="' + m.name + '" aria-pressed="' + sel + '">' + esc(m.label) + '</button>';
+    }).join('');
+    return '<div class="card-title">테마 설정</div>' +
+      '<div class="field-label">유닛 강조 테마</div>' +
+      '<div class="theme-grid">' + swatches + '</div>' +
+      '<div class="field-label">화면 모드</div>' +
+      '<div class="mode-row">' + modes + '</div>' +
+      '<div class="caption" style="margin-top:2px">기본값은 별하늘 블루의 다크 모드예요.</div>';
+  }
+
+  function refreshThemeSection() {
+    var s = $('themeSection');
+    if (s) s.innerHTML = themeSectionInner();
+  }
+
+  function dataSectionInner() {
+    return '<div class="card-title">데이터 백업 / 복원</div>' +
+      '<p class="hint">곡·채보 기록, 프로필과 테마 설정을 JSON 파일 하나로 백업해요.</p>' +
+      '<div class="btn-stack">' +
+        '<button type="button" class="btn-primary btn-block" data-action="export-json">' + icon('download', 17) + 'JSON 파일로 내보내기</button>' +
+        '<button type="button" class="btn-outline btn-block" data-action="copy-json">' + icon('copy', 17) + '백업 JSON을 클립보드에 복사</button>' +
+        '<button type="button" class="btn-outline btn-block" data-action="import-json">' + icon('upload', 17) + 'JSON 파일에서 복원하기</button>' +
+        '<button type="button" class="btn-outline btn-block" data-action="resync-db">' + icon('refresh', 17) + '한섭 전곡 DB 다시 동기화</button>' +
+      '</div>' +
+      '<input type="file" id="importFile" accept=".json,application/json,text/plain" hidden>' +
+      '<p class="hint">빠진 곡과 비어 있는 난이도 레벨만 채워 넣어요. 내가 적은 클리어·스코어·즐겨찾기 기록은 그대로 유지됩니다.</p>' +
+      '<p class="hint">복원하면 지금 기기의 기록을 백업 내용으로 덮어씁니다.</p>';
+  }
+
+  function inquiryMailto() {
+    var p = data.profile;
+    var sender = String(p.nickname || '').trim() || '사용자';
+    var subject = '[세카이 레코드 문의] ' + sender;
+    var body = '\n\n\n---\n' +
+      '앱 버전: ' + L.APP_VERSION + ' (웹앱 PWA)\n' +
+      '브라우저: ' + (navigator.userAgent || '알 수 없음') + '\n' +
+      '즐겨찾는 유닛: ' + (L.unitOf(p.favoriteUnit).label || '선택 안 함') + '\n';
+    return 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+  }
+
+  function inquirySectionInner() {
+    return '<div class="card-title">문의하기</div>' +
+      '<p class="hint">불편한 점이나 건의할 내용을 메일로 보내 주세요. 제목과 앱·브라우저 버전 정보가 함께 채워져요.</p>' +
+      '<a class="btn-primary btn-block" href="' + inquiryMailto().replace(/&/g, '&amp;') + '">' + icon('mail', 17) + '메일로 문의하기</a>' +
+      '<p class="hint">받는 곳: ' + esc(L.INQUIRY_EMAIL) + '</p>';
+  }
+
+  function aboutSectionInner() {
+    return '<div class="about-head">' + icon('sparkle', 18) + '<span class="about-title">세카이 레코드 v' + L.APP_VERSION + '</span></div>' +
+      '<p class="about-lead">모든 기록은 이 브라우저(기기)에만 저장돼요.</p>' +
+      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.</p>';
+  }
+
+  function isStandalone() {
+    try {
+      if (window.navigator.standalone === true) return true;
+      if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) return true;
+      if (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) return true;
+    } catch (e) { /* 무시 */ }
+    return false;
+  }
+
+  function installTipInner() {
+    var canPrompt = !!ui.installPrompt;
+    return '<div class="about-head">' + icon('phone', 18) + '<span class="about-title">홈 화면에 추가하기 (아이폰 · 안드로이드)</span></div>' +
+      '<ul class="tip-list">' +
+        '<li><b>아이폰 · 아이패드(Safari)</b>: 공유 버튼(↑)을 누르고 <b>홈 화면에 추가</b>를 선택하세요. 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 열리고, 한 번 열어 두면 오프라인에서도 기록할 수 있어요.</li>' +
+        '<li><b>안드로이드(Chrome)</b>: 오른쪽 위 ⋮ 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 선택하세요.</li>' +
+        '<li><b>PC(Chrome · Edge)</b>: 주소창 오른쪽의 설치 아이콘을 누르면 앱처럼 설치할 수 있어요.</li>' +
+      '</ul>' +
+      (canPrompt ? '<button type="button" class="btn-primary btn-block" data-action="install-app">' + icon('install', 17) + '앱으로 설치</button>' : '') +
+      (isStandalone() ? '<p class="hint">지금 홈 화면 앱 모드로 실행 중이에요.</p>' : '');
+  }
+
+  function refreshInstallSection() {
+    var s = $('installTipSection');
+    if (s) s.innerHTML = installTipInner();
+  }
+
+  function setSettingsMessage(text) {
+    ui.settingsMessage = text || '';
+    var el = $('settingsBanner');
+    if (!el) return;
+    if (!ui.settingsMessage) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = '<div class="message-banner" role="status"><span>' + esc(ui.settingsMessage) + '</span>' +
+      '<button type="button" data-action="settings-banner-close" aria-label="안내 닫기">' + icon('close', 15) + '</button></div>';
+  }
+
+  function bindSettingsInputs() {
+    var rank = $('pfRank');
+    if (rank) {
+      rank.addEventListener('input', function () {
+        var digits = rank.value.replace(/\D/g, '').slice(0, 4);
+        if (digits !== rank.value) rank.value = digits;
+      });
+    }
+    var file = $('importFile');
+    if (file) {
+      file.addEventListener('change', function () {
+        var f = file.files && file.files[0];
+        if (f) onImportFileChosen(f);
+      });
+    }
+  }
+
+  function renderSettingsScreen() {
+    $('screen').innerHTML =
+      '<div class="screen-col">' +
+        '<header class="topbar settings-top"><div class="title-text"><h1 class="page-title">설정</h1><p class="page-sub">프로필 · 테마 · 데이터를 관리해요</p></div></header>' +
+        '<div id="settingsBanner" class="settings-banner" hidden></div>' +
+        '<div class="scroll-area" id="pageScroll">' +
+          '<div class="page-pad">' +
+            '<div id="heroCard">' + profileHeroHtml() + '</div>' +
+            '<section class="section-card" id="profileSection">' + profileFormInner() + '</section>' +
+            '<section class="section-card" id="themeSection">' + themeSectionInner() + '</section>' +
+            '<section class="section-card" id="dataSection">' + dataSectionInner() + '</section>' +
+            '<section class="section-card" id="inquirySection">' + inquirySectionInner() + '</section>' +
+            '<section class="section-card" id="aboutSection">' + aboutSectionInner() + '</section>' +
+            '<section class="section-card" id="installTipSection">' + installTipInner() + '</section>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    bindSettingsInputs();
+    setSettingsMessage(ui.settingsMessage);
+  }
+
+  function saveProfileFromForm() {
+    var nick = $('pfNickname'), rank = $('pfRank'), ch = $('pfCharacter'), bio = $('pfBio');
+    var selectedUnitBtn = document.querySelector('#profileSection [data-action="pick-fav-unit"].selected');
+    var rankDigits = rank ? rank.value.replace(/\D/g, '') : '';
+    var profile = {
+      nickname: nick ? nick.value : data.profile.nickname,
+      playerRank: rankDigits === '' ? data.profile.playerRank : parseInt(rankDigits, 10),
+      favoriteUnit: selectedUnitBtn ? selectedUnitBtn.dataset.unit : data.profile.favoriteUnit,
+      favoriteCharacter: ch ? ch.value : data.profile.favoriteCharacter,
+      bio: bio ? bio.value : data.profile.bio
+    };
+    commit(L.saveProfile(data, profile));
+    if (nick) nick.value = data.profile.nickname;
+    if (rank) rank.value = String(data.profile.playerRank);
+    if (ch) ch.value = data.profile.favoriteCharacter;
+    if (bio) bio.value = data.profile.bio;
+    updateHero();
+    // 문의하기 메일 링크의 제목·본문도 새 프로필(닉네임·즐겨찾는 유닛)로 다시 만든다
+    var mailLink = document.querySelector('#inquirySection a');
+    if (mailLink) mailLink.setAttribute('href', inquiryMailto());
+    setSettingsMessage('프로필을 저장했어요.');
+  }
+
+  // ---------------------------------------------------------------- 백업 · 복원
+
+  function exportBackupFile() {
+    var json = L.exportJson(data, Date.now());
+    var filename = 'sekai-record-backup-' + L.todayIso() + '.json';
+    try {
+      var blob = new Blob([json], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      if (a.parentNode) a.parentNode.removeChild(a);
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 4000);
+      setSettingsMessage('백업 파일을 내보냈어요. 다운로드 폴더를 확인해 주세요.');
+    } catch (e) {
+      setSettingsMessage('백업 파일을 만들지 못했어요. "백업 JSON을 클립보드에 복사"를 사용해 보세요.');
+    }
+  }
+
+  function legacyCopy(text) {
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      var ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function copyBackupJson() {
+    var json = L.exportJson(data, Date.now());
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(json).then(function () {
+        setSettingsMessage('백업 JSON을 클립보드에 복사했어요.');
+      }, function () {
+        if (legacyCopy(json)) setSettingsMessage('백업 JSON을 클립보드에 복사했어요.');
+        else setSettingsMessage('클립보드에 복사하지 못했어요. "JSON 파일로 내보내기"를 사용해 주세요.');
+      });
+    } else if (legacyCopy(json)) {
+      setSettingsMessage('백업 JSON을 클립보드에 복사했어요.');
+    } else {
+      setSettingsMessage('클립보드에 복사하지 못했어요. "JSON 파일로 내보내기"를 사용해 주세요.');
+    }
+  }
+
+  function onImportFileChosen(file) {
+    var input = $('importFile');
+    if (input) input.value = ''; // 같은 파일을 다시 고를 수 있게 비운다
+    if (file.size > 5000000) {
+      setSettingsMessage('파일이 너무 커요. 5MB 이하의 백업 파일만 불러올 수 있어요.');
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () { setSettingsMessage('파일을 읽지 못했어요.'); };
+    reader.onload = function () {
+      var text = String(reader.result || '');
+      var parsed = L.parseBackup(text);
+      if (!parsed) {
+        setSettingsMessage('백업 파일을 읽을 수 없어요. 세카이 레코드에서 내보낸 JSON인지 확인해 주세요.');
+        return;
+      }
+      confirmDialog({
+        title: '백업에서 복원할까요?',
+        message: '곡 ' + parsed.songs.length + '개 · 재생 기록 ' + parsed.playLogs.length + '개\n\n지금 기기의 모든 기록을 이 백업으로 덮어씁니다. 되돌릴 수 없어요.\n(빠진 한섭 전곡 목록은 복원 뒤 다시 채워집니다.)',
+        confirmLabel: '복원',
+        dismissLabel: '취소',
+        danger: true,
+        onConfirm: function () { doRestore(parsed); }
+      });
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  function doRestore(parsed) {
+    var finish = function () {
+      var restored = L.replaceAll(parsed, catalog || []);
+      commit(restored);
+      applyTheme();
+      ui.settingsMessage = '백업을 복원했어요.';
+      ui.scrollTops.settings = 0;
+      renderTab();
+    };
+    if (!catalog) {
+      fetchCatalog().then(function (c) { catalog = c; finish(); }, function () { finish(); });
+    } else {
+      finish();
+    }
+  }
+
+  function resyncCatalogAction() {
+    var run = function () {
+      var result = L.resyncCatalog(data, catalog || []);
+      commit(result.data);
+      if (result.changed) {
+        setSettingsMessage('한섭 전곡 DB를 동기화했어요. 새 곡 ' + result.addedCount + '곡 추가 · ' + result.updatedCount + '곡 정보 보완 (전체 ' + result.totalCount + '곡)');
+      } else {
+        setSettingsMessage('이미 한섭 전곡 DB와 같아요. (전체 ' + result.totalCount + '곡)');
+      }
+    };
+    if (!catalog) {
+      setSettingsMessage('한섭 전곡 DB를 불러오는 중이에요…');
+      fetchCatalog().then(function (c) { catalog = c; run(); }, function () {
+        setSettingsMessage('한섭 전곡 DB를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+      });
+    } else {
+      run();
+    }
+  }
+
+  function promptInstall() {
+    var p = ui.installPrompt;
+    if (!p) return;
+    ui.installPrompt = null;
+    try { p.prompt(); } catch (e) { /* 무시 */ }
+    refreshInstallSection();
+  }
+
+  // ---------------------------------------------------------------- 탭 · 이벤트
+
+  function updateTabbar() {
+    var tabs = document.querySelectorAll('#tabbar [data-tab]');
+    for (var i = 0; i < tabs.length; i++) {
+      var on = tabs[i].dataset.tab === ui.tab;
+      tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+  }
+
+  function renderTab() {
+    disconnectObserver();
+    ui.renderedTab = ui.tab;
+    if (ui.tab === 'songs') renderSongsScreen();
+    else if (ui.tab === 'stats') renderStatsScreen();
+    else renderSettingsScreen();
+    updateTabbar();
+    var el = document.querySelector('#screen .scroll-area');
+    if (el) el.scrollTop = ui.scrollTops[ui.tab] || 0;
+  }
+
+  function switchTab(tab) {
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'settings') return;
+    if (tab === ui.tab) return;
+    var prev = document.querySelector('#screen .scroll-area');
+    if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
+    ui.tab = tab;
+    renderTab();
+  }
+
+  function onScreenClick(e) {
+    var target = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!target) return;
+    var action = target.dataset.action;
+    switch (action) {
+      // ---- 곡 기록
+      case 'open-add-song': openSongEditModal(null); break;
+      case 'pick-unit': openUnitSheet(); break;
+      case 'pick-difficulty': openDifficultySheet(); break;
+      case 'pick-status': openStatusSheet(); break;
+      case 'pick-sort': openSortSheet(); break;
+      case 'toggle-favonly': ui.songs.favoriteOnly = !ui.songs.favoriteOnly; applyFilterChange(); break;
+      case 'pick-level': openLevelFilterModal(); break;
+      case 'reset-filters': resetFilters(); break;
+      case 'load-more': loadMore(); break;
+      case 'retry-catalog': retryCatalog(); break;
+      case 'toggle-fav': {
+        var card = target.closest('[data-song-id]');
+        if (card) toggleFavoriteSong(card.dataset.songId);
+        break;
+      }
+      case 'open-detail': {
+        var cardEl = target.closest('[data-song-id]');
+        if (cardEl) openSongDetail(cardEl.dataset.songId);
+        break;
+      }
+      // ---- 설정
+      case 'settings-banner-close': setSettingsMessage(''); break;
+      case 'save-profile': saveProfileFromForm(); break;
+      case 'pick-fav-unit': {
+        var sec = $('profileSection');
+        if (sec) {
+          sec.querySelectorAll('[data-action="pick-fav-unit"]').forEach(function (b) {
+            var sel = b === target;
+            b.classList.toggle('selected', sel);
+            b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+          });
+        }
+        break;
+      }
+      case 'pick-theme': commit(L.setThemeUnit(data, target.dataset.unit)); applyTheme(); refreshThemeSection(); break;
+      case 'pick-appearance': commit(L.setAppearance(data, target.dataset.mode)); applyTheme(); refreshThemeSection(); break;
+      case 'export-json': exportBackupFile(); break;
+      case 'copy-json': copyBackupJson(); break;
+      case 'import-json': { var inp = $('importFile'); if (inp) inp.click(); break; }
+      case 'resync-db': resyncCatalogAction(); break;
+      case 'install-app': promptInstall(); break;
+    }
+  }
+
+  function bindGlobalEvents() {
+    $('tabbar').addEventListener('click', function (e) {
+      var btn = e.target.closest ? e.target.closest('[data-tab]') : null;
+      if (btn) switchTab(btn.dataset.tab);
+    });
+    $('screen').addEventListener('click', onScreenClick);
+
+    // 모달 바깥(어두운 배경)을 누르면 그 모달을 닫는다
+    $('modal-root').addEventListener('click', function (e) {
+      var t = e.target;
+      if (t && t.hasAttribute && t.hasAttribute('data-modal-backdrop')) {
+        var layer = t.parentNode;
+        for (var i = modals.length - 1; i >= 0; i--) {
+          if (modals[i].el === layer) { closeModal(modals[i]); break; }
+        }
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && modals.length > 0) {
+        closeModal(modals[modals.length - 1]);
+        return;
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('song-card')) {
+        e.preventDefault();
+        openSongDetail(e.target.dataset.songId);
+      }
+    });
+
+    if (window.matchMedia) {
+      try {
+        var mq = window.matchMedia('(prefers-color-scheme: dark)');
+        var onChange = function () {
+          if (data.settings.appearance === 'SYSTEM') applyTheme();
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      } catch (e) { /* 무시 */ }
+    }
+
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      ui.installPrompt = e;
+      refreshInstallSection();
+    });
+    window.addEventListener('appinstalled', function () {
+      ui.installPrompt = null;
+      refreshInstallSection();
+    });
+  }
+
+  // ---------------------------------------------------------------- 한섭 전곡 DB 불러오기 · 시작
+
+  function fetchCatalog() {
+    return fetch(L.CATALOG_PATH).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (json) {
+      var parsed = L.parseCatalog(json);
+      if (parsed.length === 0 && Array.isArray(json) && json.length > 0) throw new Error('카탈로그 형식이 올바르지 않아요.');
+      return parsed;
+    });
+  }
+
+  function retryCatalog() {
+    booting = true;
+    catalogError = false;
+    renderSongList();
+    updateCountRow();
+    fetchCatalog().then(function (c) {
+      catalog = c;
+      var res = L.syncCatalog(data, c);
+      data = res.data;
+      saveToStorage();
+      booting = false;
+      catalogError = false;
+      applyTheme();
+      renderTab();
+    }, function () {
+      booting = false;
+      catalogError = true;
+      renderSongList();
+      updateCountRow();
+    });
+  }
+
+  function boot() {
+    var stored = loadFromStorage();
+    data = stored || L.defaultData();
+    applyTheme();
+
+    var needsSync = data.catalogVersion < L.CATALOG_VERSION;
+    booting = needsSync;
+    catalogError = false;
+    renderTab();
+
+    if (needsSync) {
+      fetchCatalog().then(function (c) {
+        catalog = c;
+        var res = L.syncCatalog(data, c);
+        data = res.data;
+        saveToStorage();
+        booting = false;
+        catalogError = false;
+        applyTheme();
+        renderTab();
+      }, function () {
+        booting = false;
+        catalogError = true;
+        renderSongList();
+        updateCountRow();
+      });
+    } else {
+      // 나중에 "다시 동기화"를 누르면 바로 쓸 수 있도록 조용히 미리 받아 둔다 (실패해도 무시)
+      fetchCatalog().then(function (c) { catalog = c; }, function () {});
+    }
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    var host = window.location.hostname;
+    var secure = window.location.protocol === 'https:' || host === 'localhost' || host === '127.0.0.1';
+    if (!secure) return; // Service Worker 는 https(또는 localhost)에서만 동작한다
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function (err) {
+        if (window.console && console.warn) console.warn('Service Worker 등록 실패:', err);
+      });
+    });
+  }
+
+  function init() {
+    registerServiceWorker();
+    bindGlobalEvents();
+    boot();
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

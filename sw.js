@@ -1,0 +1,119 @@
+/*!
+ * 세카이 레코드 — Service Worker (오프라인 지원)
+ *
+ * 모든 경로를 self.location 기준 상대 경로로 풀기 때문에
+ * https://<계정>.github.io/sekai-record-web/ 같은 하위 경로에서도 그대로 동작한다.
+ * 정적 파일은 캐시 우선, 한섭 전곡 DB(songs_kr.json)는 최신 우선(실패 시 캐시)으로 응답한다.
+ */
+const VERSION = 'v1.1.0';
+const CACHE_PREFIX = 'sekai-record-';
+const CACHE_NAME = CACHE_PREFIX + VERSION;
+
+const resolve = (path) => new URL(path, self.location.href).href;
+const SCOPE_URL = new URL(self.registration.scope);
+const INDEX_URL = resolve('./index.html');
+const ROOT_URL = resolve('./');
+const CATALOG_URL = resolve('./data/songs_kr.json');
+
+const ASSETS = [
+  './',
+  './index.html',
+  './css/app.css',
+  './js/logic.js',
+  './js/app.js',
+  './manifest.json',
+  './data/songs_kr.json',
+  './icons/apple-touch-icon.png',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
+].map(resolve);
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys
+          .filter((key) => key.indexOf(CACHE_PREFIX) === 0 && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      ))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf(SCOPE_URL.pathname) !== 0) return; // 이 앱의 범위(scope) 밖
+
+  // 1) 페이지 이동(HTML): 캐시 우선 → 없으면 네트워크 → 그래도 실패하면 캐시된 index.html
+  if (req.mode === 'navigate') {
+    event.respondWith((async () => {
+      const cached = await caches.match(INDEX_URL);
+      const network = fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => null);
+      if (cached) return cached;
+      const fresh = await network;
+      if (fresh) return fresh;
+      const root = await caches.match(ROOT_URL);
+      return root || Response.error();
+    })());
+    return;
+  }
+
+  // 2) 한섭 전곡 DB: 온라인이면 최신을 받아 캐시에 갱신, 오프라인이면 캐시 사용
+  if (url.href === CATALOG_URL || url.origin + url.pathname === new URL(CATALOG_URL).origin + new URL(CATALOG_URL).pathname) {
+    event.respondWith((async () => {
+      try {
+        const res = await fetch(req);
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(CATALOG_URL, copy)).catch(() => {});
+          return res;
+        }
+        throw new Error('catalog http ' + (res ? res.status : 'error'));
+      } catch (e) {
+        const cached = await caches.match(CATALOG_URL);
+        if (cached) return cached;
+        return Response.error();
+      }
+    })());
+    return;
+  }
+
+  // 3) 그 밖의 정적 자산(CSS · JS · 아이콘 · manifest): 캐시 우선
+  event.respondWith((async () => {
+    const cached = await caches.match(req, { ignoreSearch: true });
+    if (cached) return cached;
+    try {
+      const res = await fetch(req);
+      if (res && res.ok && res.type === 'basic') {
+        const copy = res.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+      }
+      return res;
+    } catch (e) {
+      return Response.error();
+    }
+  })());
+});
+
+// 페이지에서 새 버전을 바로 쓰고 싶을 때 보내는 메시지 (선택 기능)
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
