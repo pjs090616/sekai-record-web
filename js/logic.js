@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.2';
+  var APP_VERSION = '1.2.1';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -1370,6 +1370,114 @@
     };
   }
 
+  // ---------------------------------------------------------------- 계정 (아이디 + 비밀번호)
+
+  var EMAIL_DOMAIN = 'sekai-record.app';
+  var USERNAME_PATTERN = /^[a-z0-9_.-]{3,20}$/;
+  var MIN_PASSWORD_LENGTH = 6;
+  var MAX_PASSWORD_LENGTH = 72;
+
+  /** 아이디는 앞뒤 공백을 지우고 소문자로 맞춘다. */
+  function normalizeUsername(value) {
+    return String(value == null ? '' : value).trim().toLowerCase();
+  }
+
+  /** 아이디 형식: 소문자·숫자·_ . - 로 3~20자 (정규화한 값을 넣는다) */
+  function isValidUsername(value) {
+    return USERNAME_PATTERN.test(String(value == null ? '' : value));
+  }
+
+  /**
+   * 아이디를 Firebase Email/Password 로그인용 합성 이메일로 바꾼다.
+   * (화면에는 아이디만 보여 주고 이 도메인은 알리지 않는다. Android 앱과 같은 규칙)
+   */
+  function usernameToEmail(username) {
+    var u = normalizeUsername(username);
+    return isValidUsername(u) ? u + '@' + EMAIL_DOMAIN : '';
+  }
+
+  function isValidPassword(password) {
+    return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH && password.length <= MAX_PASSWORD_LENGTH;
+  }
+
+  /**
+   * 서버(profiles/{uid})에서 읽은 프로필·기록을 이 기기 기록에 병합한다.
+   * - 프로필(닉네임·랭크·최애·소개)은 서버 값으로 맞춘다.
+   * - 기록은 서버에 있는 곡·난이도만 덮어쓰고(판정 횟수는 이 기기 값이 있으면 유지), 없던 기록은 새로 넣는다.
+   */
+  function importSharedProfile(data, profile) {
+    if (!data || !Array.isArray(data.songs) || !profile) {
+      return { data: data, applied: 0, added: 0, updated: 0, skipped: 0, profileApplied: false };
+    }
+    var byId = {};
+    for (var i = 0; i < data.songs.length; i++) if (data.songs[i]) byId[data.songs[i].id] = data.songs[i];
+    var serverRecords = Array.isArray(profile.records) ? profile.records : [];
+    var updates = {};
+    var added = 0, updated = 0, skipped = 0;
+    var now = Date.now();
+    for (var j = 0; j < serverRecords.length; j++) {
+      var r = serverRecords[j];
+      if (!r || !r.difficulty || !DIFFICULTY_BY_NAME[r.difficulty]) { skipped++; continue; }
+      var song = (r.songId && byId[r.songId]) ? byId[r.songId] : null;
+      if (!song) {
+        for (var k = 0; k < data.songs.length; k++) {
+          var s = data.songs[k];
+          if (!s) continue;
+          if ((r.title && s.title === r.title) || (r.altTitle && s.altTitle === r.altTitle)) { song = s; break; }
+        }
+      }
+      if (!song) { skipped++; continue; }
+      var existing = song.records && song.records[r.difficulty] ? song.records[r.difficulty] : null;
+      var base = existing ? parseRecord(existing) : defaultRecord(0);
+      var incoming = {
+        level: r.level > 0 ? r.level : base.level,
+        status: statusFromName(r.status),
+        score: r.score == null ? null : Math.max(0, Math.trunc(r.score)),
+        memo: String(r.memo == null ? '' : r.memo).trim().slice(0, 200)
+      };
+      var hasData = incoming.status !== 'NONE' || incoming.score != null || incoming.memo !== '';
+      if (!hasData) { skipped++; continue; }
+      var merged = Object.assign({}, base, incoming);
+      var same = !!existing &&
+        base.level === merged.level && base.status === merged.status &&
+        (base.score == null ? merged.score == null : base.score === merged.score) &&
+        String(base.memo || '') === merged.memo;
+      if (same) { skipped++; continue; }
+      merged.updatedAt = now;
+      if (!recHasPlayerData(existing)) added++; else updated++;
+      if (!updates[song.id]) updates[song.id] = {};
+      updates[song.id][r.difficulty] = merged;
+    }
+    var songIds = Object.keys(updates);
+    var songs;
+    if (songIds.length === 0) {
+      songs = data.songs;
+    } else {
+      songs = data.songs.map(function (s) {
+        if (!s || !updates[s.id]) return s;
+        var records = Object.assign({}, s.records);
+        Object.keys(updates[s.id]).forEach(function (d) { records[d] = updates[s.id][d]; });
+        return Object.assign({}, s, { records: records });
+      });
+    }
+    var cur = parseProfile(data.profile || {});
+    var nextProfile = {
+      nickname: String(profile.nickname || '').trim().slice(0, 20) || cur.nickname,
+      playerRank: typeof profile.rank === 'number' && isFinite(profile.rank) ? clamp(Math.trunc(profile.rank), 0, 9999) : cur.playerRank,
+      favoriteUnit: unitFromName(profile.favoriteUnit),
+      favoriteCharacter: String(profile.favoriteCharacter == null ? '' : profile.favoriteCharacter).trim().slice(0, 30) || cur.favoriteCharacter,
+      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200)
+    };
+    return {
+      data: Object.assign({}, data, { profile: nextProfile, songs: songs }),
+      applied: added + updated,
+      added: added,
+      updated: updated,
+      skipped: skipped,
+      profileApplied: true
+    };
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -1384,6 +1492,9 @@
     MAX_LOGS: MAX_LOGS,
     INQUIRY_EMAIL: INQUIRY_EMAIL,
     CATALOG_PATH: CATALOG_PATH,
+    EMAIL_DOMAIN: EMAIL_DOMAIN,
+    MIN_PASSWORD_LENGTH: MIN_PASSWORD_LENGTH,
+    MAX_PASSWORD_LENGTH: MAX_PASSWORD_LENGTH,
     SHARE_CODE_ALPHABET: SHARE_CODE_ALPHABET,
     SHARE_CODE_LENGTH: SHARE_CODE_LENGTH,
     MAX_SHARED_RECORDS: MAX_SHARED_RECORDS,
@@ -1492,8 +1603,13 @@
     sharedRecentPlays: sharedRecentPlays,
     sharedStats: sharedStats,
     buildSharedProfile: buildSharedProfile,
+    importSharedProfile: importSharedProfile,
     parseSharedTime: parseSharedTime,
-    parseSharedProfile: parseSharedProfile
+    parseSharedProfile: parseSharedProfile,
+    normalizeUsername: normalizeUsername,
+    isValidUsername: isValidUsername,
+    usernameToEmail: usernameToEmail,
+    isValidPassword: isValidPassword
   };
 
   global.SekaiLogic = SekaiLogic;

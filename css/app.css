@@ -1051,6 +1051,44 @@ html[data-theme="light"] .modal-backdrop { background: rgba(16, 32, 58, 0.4); }
 .share-status.is-public { background: var(--st-clear-bg); color: var(--st-clear); }
 .share-status.is-private { background: var(--st-none-bg); color: var(--sub); }
 
+.account-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--hi);
+  background: var(--hi-soft);
+  max-width: 62%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-share-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 2px; }
+
+.auth-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.auth-tab {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 6px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--sub);
+  background: transparent;
+}
+.auth-tab.selected { background: var(--hi); color: var(--on-hi); }
+#myShareCard .field-label { margin-top: 4px; }
+#myShareCard .caption { margin-top: 2px; }
+
 .code-box {
   display: flex;
   flex-direction: column;

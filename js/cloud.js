@@ -3,15 +3,17 @@
  *
  * - Firebase v10 compat SDK 를 필요할 때만 공식 gstatic CDN 에서 불러온다.
  *   (인터넷이 없거나 CDN 에 닿지 않아도 앱은 기록 저장 · 통계 · 설정이 그대로 동작한다.)
- * - "공개하기 / 최신 기록 올리기"를 누를 때 Firebase 익명 로그인(signInAnonymously)으로
- *   조용히 로그인한다. 이메일 · 비밀번호 입력은 없다.
+ * - 계정: 아이디 + 비밀번호 회원가입 / 로그인 (Firebase Email/Password Auth).
+ *   · 아이디는 소문자로 정리한 뒤 `{아이디}@sekai-record.app` 합성 이메일로 바꿔 로그인한다.
+ *     (화면에는 아이디만 보여 주고 합성 이메일 도메인은 알리지 않는다. Android 앱과 같은 규칙)
+ *   · 로그인 전에도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있다.
  * - Firestore 컬렉션: profiles/{uid}
  *   { uid, shareCode, nickname, rank, favoriteUnit, favoriteCharacter, bio, isPublic,
  *     stats { totalSongs, recordedCharts, clearCount, fcCount, apCount },
  *     recentPlays[10], records[<=400], schemaVersion, updatedAt(ISO) }
  * - 보안은 Firestore 보안 규칙(firestore.rules)으로 한다.
  *   · 읽기: isPublic == true 이거나 본인일 때만
- *   · 쓰기: 본인(익명 로그인 포함)만
+ *   · 쓰기: 본인(로그인한 계정)만
  *
  * Firebase 웹 apiKey 는 서버 비밀값이 아니라 공개 클라이언트 식별자다.
  */
@@ -41,6 +43,7 @@
   var PUBLIC_LIST_FETCH = 50; // 공개 목록은 넉넉히 받아 클라이언트에서 최신순 정렬 (복합 색인 불필요)
   var PUBLIC_LIST_SHOW = 30;
 
+  var EMAIL_DOMAIN = 'sekai-record.app';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
 
@@ -63,8 +66,18 @@
   }
 
   var MESSAGES = {
-    'auth/operation-not-allowed': 'Firebase 콘솔에서 익명 로그인(Anonymous)이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 "익명(Anonymous)"을 사용 설정하면 바로 공유할 수 있어요.',
-    'auth/admin-restricted-operation': 'Firebase 콘솔에서 익명 로그인(Anonymous)이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 "익명(Anonymous)"을 사용 설정하면 바로 공유할 수 있어요.',
+    'auth/email-already-in-use': '이미 사용 중인 아이디예요.',
+    'auth/invalid-credential': '아이디 또는 비밀번호가 맞지 않아요.',
+    'auth/user-not-found': '아이디 또는 비밀번호가 맞지 않아요.',
+    'auth/wrong-password': '아이디 또는 비밀번호가 맞지 않아요.',
+    'auth/invalid-email': '아이디 또는 비밀번호가 맞지 않아요.',
+    'auth/missing-password': '비밀번호를 입력해 주세요.',
+    'auth/weak-password': '비밀번호는 6자 이상으로 입력해 주세요.',
+    'auth/operation-not-allowed': "Firebase 콘솔에서 '이메일/비밀번호' 로그인이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 '이메일/비밀번호'를 사용 설정하면 바로 로그인할 수 있어요.",
+    'auth/admin-restricted-operation': "Firebase 콘솔에서 '이메일/비밀번호' 로그인이 아직 꺼져 있어요.\nFirebase Console → Authentication → Sign-in method 에서 '이메일/비밀번호'를 사용 설정하면 바로 로그인할 수 있어요.",
+    'auth/not-signed-in': '먼저 로그인해 주세요.',
+    'invalid-username': '아이디는 영문 소문자 · 숫자 · _ . - 로 3~20자로 입력해 주세요.',
+    'weak-password': '비밀번호는 6자 이상으로 입력해 주세요.',
     'auth/network-request-failed': '인터넷에 연결되지 않았어요. 연결을 확인한 뒤 다시 시도해 주세요.\n지금도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
     'auth/invalid-api-key': 'Firebase 설정(apiKey)이 올바르지 않아요.',
     'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'Firebase 설정(apiKey)이 올바르지 않아요.',
@@ -98,7 +111,7 @@
   // ---------------------------------------------------------------- 로컬 공유 설정 (localStorage)
 
   function defaultMeta() {
-    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '' };
+    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '' };
   }
 
   function readMetaRaw() {
@@ -128,6 +141,7 @@
     m.isPublic = !!o.isPublic;
     m.lastSyncedAt = typeof o.lastSyncedAt === 'number' && isFinite(o.lastSyncedAt) ? o.lastSyncedAt : 0;
     m.uid = typeof o.uid === 'string' ? o.uid : '';
+    m.username = typeof o.username === 'string' ? o.username : '';
     return m;
   }
 
@@ -139,6 +153,7 @@
     if (typeof p.isPublic === 'boolean') m.isPublic = p.isPublic;
     if (typeof p.lastSyncedAt === 'number') m.lastSyncedAt = p.lastSyncedAt;
     if (typeof p.uid === 'string') m.uid = p.uid;
+    if (typeof p.username === 'string') m.username = p.username;
     return writeMeta(m);
   }
 
@@ -226,12 +241,132 @@
     return false;
   }
 
-  function ensureAuth() {
+  // ---------------------------------------------------------------- 계정 (아이디 + 비밀번호 · Firebase Email/Password)
+
+  function liteLogic() { return global.SekaiLogic || null; }
+
+  function normalizeUsernameInput(value) {
+    var L = liteLogic();
+    if (L && typeof L.normalizeUsername === 'function') return L.normalizeUsername(value);
+    return String(value == null ? '' : value).trim().toLowerCase();
+  }
+
+  function isValidUsernameInput(value) {
+    var L = liteLogic();
+    if (L && typeof L.isValidUsername === 'function') return L.isValidUsername(value);
+    return /^[a-z0-9_.-]{3,20}$/.test(String(value == null ? '' : value));
+  }
+
+  function isValidPasswordInput(value) {
+    var L = liteLogic();
+    if (L && typeof L.isValidPassword === 'function') return L.isValidPassword(value);
+    return typeof value === 'string' && value.length >= 6 && value.length <= 72;
+  }
+
+  function usernameToEmail(username) {
+    var L = liteLogic();
+    if (L && typeof L.usernameToEmail === 'function') return L.usernameToEmail(username);
+    return normalizeUsernameInput(username) + '@' + EMAIL_DOMAIN;
+  }
+
+  function usernameFromEmail(email) {
+    var s = String(email == null ? '' : email);
+    var at = s.lastIndexOf('@');
+    if (at < 0) return '';
+    return normalizeUsernameInput(s.slice(0, at));
+  }
+
+  /** 현재 로그인한 계정 { uid, username } 또는 null. (세션 확인 전에는 로컬 메타의 마지막 로그인을 쓴다) */
+  function currentUser() {
+    var m = getMeta();
+    if (fb && fb.auth && fb.auth.currentUser) {
+      var u = fb.auth.currentUser;
+      return { uid: u.uid || '', username: usernameFromEmail(u.email) || m.username || '' };
+    }
+    if (m.uid && m.username) return { uid: m.uid, username: m.username };
+    return null;
+  }
+
+  /** 로그인 상태를 메타에 반영한다. 다른 계정으로 바뀌면 공유 메타를 비운다. */
+  function applyAccountMeta(user, username) {
+    var m = getMeta();
+    var uid = (user && user.uid) || '';
+    var uname = usernameFromEmail(user && user.email) || username || '';
+    var patch = { uid: uid, username: uname };
+    if (m.uid && uid && m.uid !== uid) {
+      patch.shareCode = '';
+      patch.shared = false;
+      patch.isPublic = false;
+      patch.lastSyncedAt = 0;
+    }
+    patchMeta(patch);
+    return { uid: uid, username: uname };
+  }
+
+  /** 회원가입: auth.createUserWithEmailAndPassword('{아이디}@sekai-record.app', 비밀번호) */
+  function signUp(username, password) {
+    var uname = normalizeUsernameInput(username);
+    if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
+    if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
+    var email = usernameToEmail(uname);
     return loadSdk().then(function (f) {
-      if (f.auth.currentUser) return f.auth.currentUser;
-      return f.auth.signInAnonymously().then(function (cred) {
-        return cred && cred.user ? cred.user : f.auth.currentUser;
+      return f.auth.createUserWithEmailAndPassword(email, password).then(function (cred) {
+        var user = (cred && cred.user) || f.auth.currentUser;
+        return applyAccountMeta(user, uname);
       });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 로그인: auth.signInWithEmailAndPassword('{아이디}@sekai-record.app', 비밀번호) */
+  function signIn(username, password) {
+    var uname = normalizeUsernameInput(username);
+    if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
+    if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
+    var email = usernameToEmail(uname);
+    return loadSdk().then(function (f) {
+      return f.auth.signInWithEmailAndPassword(email, password).then(function (cred) {
+        var user = (cred && cred.user) || f.auth.currentUser;
+        return applyAccountMeta(user, uname);
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 로그아웃: auth.signOut(). 기기의 기록은 그대로, 공유 메타만 비운다. */
+  function signOut() {
+    return loadSdk().then(function (f) {
+      return f.auth.signOut();
+    }).then(function () {
+      patchMeta({ uid: '', username: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      return true;
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 앱을 다시 열었을 때 실제 로그인 세션을 확인한다 (없어지면 메타 정리). */
+  function refreshAuthState() {
+    var m = getMeta();
+    if (!m.uid && !m.username) return Promise.resolve(null);
+    return loadSdk().then(function (f) {
+      var u = f.auth.currentUser;
+      if (u) return applyAccountMeta(u, m.username);
+      patchMeta({ uid: '', username: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      return null;
+    }).catch(function () {
+      return currentUser();
+    });
+  }
+
+  /** 로그인한 계정이 있어야 진행한다 (Firestore 쓰기 · 내 기록 읽기). */
+  function requireUser() {
+    return loadSdk().then(function (f) {
+      var u = f.auth.currentUser;
+      if (!u) throw makeError('auth/not-signed-in', '로그인이 필요해요.');
+      return u;
     }).catch(function (err) {
       throw normalizeError(err);
     });
@@ -276,7 +411,7 @@
     opts = opts || {};
     if (!L) return Promise.reject(makeError('internal', 'logic missing'));
     return loadSdk().then(function (f) {
-      return ensureAuth().then(function (user) {
+      return requireUser().then(function (user) {
         var uid = user.uid;
         var meta = getMeta();
         var code = L.normalizeShareCode(opts.shareCode || meta.shareCode || '');
@@ -369,12 +504,25 @@
     });
   }
 
+  /** 로그인한 내 계정의 profiles/{uid} 문서를 읽어 온다. 없으면 null. */
+  function fetchMyProfile() {
+    return requireUser().then(function (user) {
+      return fb.db.collection(COLLECTION).doc(user.uid).get().then(function (snap) {
+        if (!snap || !snap.exists) return null;
+        var raw = (snap.data && snap.data()) || null;
+        if (!raw) return null;
+        raw.uid = raw.uid || user.uid;
+        return global.SekaiLogic.parseSharedProfile(raw);
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   /** 클라우드에 올린 내 공유 데이터(profiles/{uid})를 지운다. 이 기기의 기록은 그대로. */
   function deleteMyShare() {
-    var meta = getMeta();
-    return ensureAuth().then(function (user) {
-      var uid = meta.uid || user.uid;
-      return fb.db.collection(COLLECTION).doc(uid).delete();
+    return requireUser().then(function (user) {
+      return fb.db.collection(COLLECTION).doc(user.uid).delete();
     }).then(function () {
       return patchMeta({ shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
     }).catch(function (err) {
@@ -401,14 +549,20 @@
     SDK_VERSION: SDK_VERSION,
     META_KEY: META_KEY,
     COLLECTION: COLLECTION,
+    EMAIL_DOMAIN: EMAIL_DOMAIN,
     loadSdk: loadSdk,
-    ensureAuth: ensureAuth,
+    currentUser: currentUser,
+    signUp: signUp,
+    signIn: signIn,
+    signOut: signOut,
+    refreshAuthState: refreshAuthState,
     getMeta: getMeta,
     patchMeta: patchMeta,
     publish: publish,
     setPublic: setPublic,
     fetchByCode: fetchByCode,
     fetchPublicList: fetchPublicList,
+    fetchMyProfile: fetchMyProfile,
     deleteMyShare: deleteMyShare,
     friendlyError: friendlyError,
     isOnline: isOnline,
