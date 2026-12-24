@@ -36,7 +36,12 @@
     install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     cloud: '<path d="M7 18h10.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7.6 9.02 4.5 4.5 0 0 0 7 18z"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.7M8.2 13.2l7.6 4.7"/>',
-    users: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1.3a3.2 3.2 0 0 0-2.4-3.1"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/>'
+    users: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1.3a3.2 3.2 0 0 0-2.4-3.1"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/>',
+    heart: '<path d="M12 20.5s-7-4.3-8.9-8.6C1.4 8.2 3.5 4.8 7 4.8c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.6 3.4 3.9 7.1C19 16.2 12 20.5 12 20.5z"/>',
+    heartFilled: '<path d="M12 20.5s-7-4.3-8.9-8.6C1.4 8.2 3.5 4.8 7 4.8c2 0 3.7 1.1 5 2.9 1.3-1.8 3-2.9 5-2.9 3.5 0 5.6 3.4 3.9 7.1C19 16.2 12 20.5 12 20.5z" fill="currentColor" stroke="none"/>',
+    comment: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2.5v-10A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5z"/>',
+    edit: '<path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>'
   };
 
   function icon(name, size, cls) {
@@ -57,6 +62,7 @@
     installPrompt: null,
     scrollTops: { songs: 0, stats: 0, friends: 0, settings: 0 },
     friends: {
+      segment: 'friends',
       listLoaded: false,
       listLoading: false,
       listError: '',
@@ -74,6 +80,13 @@
       authMessage: '',
       authError: false,
       authUsername: ''
+    },
+    community: {
+      loaded: false,
+      loading: false,
+      error: '',
+      posts: [],
+      category: null
     },
     songs: {
       query: '',
@@ -1295,7 +1308,7 @@
     var p = data.profile;
     return '<div class="hero">' + starrySvg() +
       '<div class="hero-content">' +
-        '<div class="hero-avatar">' + icon('sparkle', 26) + '</div>' +
+        avatarHtml(p.photoData, p.favoriteUnit, 54, 'hero-avatar') +
         '<div class="hero-text">' +
           '<div class="hero-name">' + esc(p.nickname || '이치카 팬') + '</div>' +
           '<div class="hero-line">Lv. ' + p.playerRank + ' · ' + esc(L.unitOf(p.favoriteUnit).label) + '</div>' +
@@ -1317,7 +1330,8 @@
       var sel = p.favoriteUnit === u.name;
       return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="pick-fav-unit" data-unit="' + u.name + '" aria-pressed="' + sel + '">' + esc(u.label) + '</button>';
     }).join('');
-    return '<div class="card-title">프로필 편집</div>' +
+    return '<div class="photo-editor" data-source="settings">' + photoEditorInner('settings') + '</div>' +
+      '<div class="card-title">프로필 편집</div>' +
       '<label class="field-label" for="pfNickname">닉네임</label>' +
       '<input class="input" id="pfNickname" type="text" maxlength="20" autocomplete="off" placeholder="이치카 팬" value="' + esc(p.nickname) + '">' +
       '<label class="field-label" for="pfRank">플레이어 랭크</label>' +
@@ -1630,6 +1644,219 @@
     refreshInstallSection();
   }
 
+  // ---------------------------------------------------------------- 아바타 · 프로필 사진 (v1.3.0)
+
+  /**
+   * 동그란 아바타. photoData 가 있으면 사진을, 없거나 불러오지 못하면 유닛 색 + 별 엠블럼을 보여 준다.
+   * (사진은 Firebase Storage 없이 base64 data URL 로 profiles/{uid}.photoData · 글/댓글의 authorPhoto 에 들어간다)
+   */
+  function avatarHtml(photoData, unitName, size, extraClass) {
+    var u = L.unitOf(unitName);
+    var safe = L.sanitizePhotoData(photoData);
+    var px = Math.max(16, Math.round(Number(size) || 32));
+    var starSize = Math.max(11, Math.round(px * 0.52));
+    var cls = 'avatar' + (safe ? ' avatar-has-photo' : '') + (extraClass ? ' ' + extraClass : '');
+    return '<span class="' + cls + '" style="width:' + px + 'px;height:' + px + 'px;background:' + u.color + '" aria-hidden="true">' +
+      (safe ? '<img class="avatar-img" src="' + esc(safe) + '" alt="">' : '') +
+      '<span class="avatar-star">' + icon('star', starSize) + '</span>' +
+    '</span>';
+  }
+
+  /** 사진 선택 · 사진 삭제 컨트롤 (설정 → 프로필 / 친구 → 내 계정·공유 카드) */
+  function photoEditorInner(source) {
+    var hasPhoto = L.hasPhotoData(data.profile.photoData);
+    var src = esc(source || 'settings');
+    return '<div class="photo-editor-row">' +
+        avatarHtml(data.profile.photoData, data.profile.favoriteUnit, 60, 'photo-editor-avatar') +
+        '<div class="photo-editor-text">' +
+          '<div class="photo-editor-title">프로필 사진</div>' +
+          '<div class="photo-editor-desc">' + (hasPhoto ? '사진이 저장되어 있어요. 160×160 JPEG로 작게 저장돼요.' : '사진을 고르면 정사각형 160×160 JPEG로 자동으로 줄여요.') + '</div>' +
+          '<div class="photo-editor-actions">' +
+            '<label class="btn-outline btn-sm photo-pick-btn">사진 선택<input type="file" accept="image/*" class="photo-file-input" data-source="' + src + '" aria-label="프로필 사진 선택"></label>' +
+            '<button type="button" class="btn-outline btn-sm" data-action="photo-remove" data-source="' + src + '"' + (hasPhoto ? '' : ' disabled') + '>사진 삭제</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  /** 화면에 있는 모든 사진 편집 블록을 현재 프로필 사진으로 다시 그린다. */
+  function refreshPhotoEditors() {
+    var blocks = document.querySelectorAll('.photo-editor');
+    for (var i = 0; i < blocks.length; i++) {
+      blocks[i].innerHTML = photoEditorInner(blocks[i].dataset.source || 'settings');
+    }
+    if (ui.tab === 'settings') updateHero();
+  }
+
+  /** 고른 이미지 파일을 정사각형 중앙 크롭 → 160×160 JPEG(0.72 → 필요하면 0.55) data URL 로 만든다. */
+  function resizePhotoFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(String(file.type || ''))) {
+        reject(new Error('이미지 파일만 선택할 수 있어요.'));
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        reject(new Error('사진 파일이 너무 커요. 15MB 이하의 사진을 선택해 주세요.'));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('사진 파일을 읽지 못했어요.')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('사진을 불러오지 못했어요. 다른 이미지 파일을 선택해 주세요.')); };
+        img.onload = function () {
+          try {
+            var size = L.PHOTO_SIZE;
+            var w = img.naturalWidth || img.width || size;
+            var h = img.naturalHeight || img.height || size;
+            var side = Math.min(w, h);
+            var sx = (w - side) / 2;
+            var sy = (h - side) / 2;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('canvas');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, size, size);
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+            var out = String(canvas.toDataURL('image/jpeg', L.PHOTO_JPEG_QUALITY) || '');
+            if (out.length > L.MAX_PHOTO_CHARS) {
+              out = String(canvas.toDataURL('image/jpeg', L.PHOTO_RETRY_QUALITY) || '');
+            }
+            if (out.length > L.MAX_PHOTO_CHARS) {
+              reject(new Error('사진 용량이 너무 커요. 다른 사진을 선택해 주세요.'));
+              return;
+            }
+            if (!L.hasPhotoData(out)) {
+              reject(new Error('사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.'));
+              return;
+            }
+            resolve(out);
+          } catch (e) {
+            reject(new Error('사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.'));
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function handlePhotoInput(input) {
+    var file = input && input.files && input.files[0];
+    if (input) input.value = '';
+    if (!file) return;
+    resizePhotoFile(file).then(function (dataUrl) {
+      commit(L.saveProfile(data, Object.assign({}, data.profile, { photoData: dataUrl })));
+      refreshPhotoEditors();
+      showToast('프로필 사진을 저장했어요.');
+      scheduleCloudSync();
+    }, function (err) {
+      showToast((err && err.message) || '사진을 처리하지 못했어요.');
+    });
+  }
+
+  function removeProfilePhoto() {
+    if (!L.hasPhotoData(data.profile.photoData)) return;
+    commit(L.saveProfile(data, Object.assign({}, data.profile, { photoData: '' })));
+    refreshPhotoEditors();
+    showToast('프로필 사진을 삭제했어요.');
+    scheduleCloudSync();
+  }
+
+  // ---------------------------------------------------------------- 커뮤니티 게시판 UI 도우미 (v1.3.0)
+
+  function categoryClass(cat) {
+    switch (cat) {
+      case '이벤트런': return 'cat-event';
+      case '자랑': return 'cat-show';
+      case '질문': return 'cat-question';
+      case '친구모집': return 'cat-friend';
+      default: return 'cat-chat';
+    }
+  }
+
+  /** 카드에 붙는 미니 채보 배지: [MASTER] 로키 · Lv.31 · AP · 99.85% */
+  function attachedRecordMiniHtml(rec) {
+    if (!rec) return '';
+    var d = L.DIFFICULTY_BY_NAME[rec.difficulty];
+    var parts = [];
+    if (rec.level > 0) parts.push('Lv.' + rec.level);
+    if (rec.status && rec.status !== 'NONE') parts.push(L.statusLabel(rec.status));
+    if (rec.accuracy != null) parts.push(L.formatAccuracy(rec.accuracy));
+    return '<span class="attached-mini">' +
+      (d ? '<span class="diff-badge diff-' + d.name + '">' + esc(d.label) + '</span>' : '') +
+      '<span class="attached-mini-title">' + esc(rec.songTitle) + '</span>' +
+      (parts.length ? '<span class="attached-mini-meta">' + esc(parts.join(' · ')) + '</span>' : '') +
+    '</span>';
+  }
+
+  /** 상세 모달 · 작성 미리보기에 쓰는 채보 기록 카드 */
+  function attachedRecordDetailHtml(rec) {
+    if (!rec) return '';
+    var d = L.DIFFICULTY_BY_NAME[rec.difficulty];
+    var parts = [];
+    if (rec.level > 0) parts.push('Lv.' + rec.level);
+    if (rec.accuracy != null) parts.push('정확도 ' + L.formatAccuracy(rec.accuracy));
+    if (rec.score != null) parts.push('스코어 ' + L.formatNumber(rec.score));
+    return '<div class="attached-card">' +
+      '<div class="attached-card-head"><span class="attached-card-label">자랑한 채보</span>' +
+        (d ? '<span class="diff-badge diff-' + d.name + '">' + esc(d.label) + '</span>' : '') +
+        '<span class="badge small ' + recordStatusClass(rec.status) + '">' + esc(L.statusLabel(rec.status)) + '</span>' +
+      '</div>' +
+      '<div class="attached-card-title">' + esc(rec.songTitle) + '</div>' +
+      (parts.length ? '<div class="attached-card-meta">' + esc(parts.join(' · ')) + '</div>' : '') +
+    '</div>';
+  }
+
+  /** 이벤트런 모집 정보 박스: 모집중(초록) / 마감(회색) 배지 + 시간 · 인원 · 연락 */
+  function eventRunBoxHtml(ev) {
+    if (!ev) return '';
+    var open = ev.isOpen !== false;
+    var rows = [];
+    if (ev.targetTime) rows.push('<span class="eventrun-chip"><b>시간</b> ' + esc(ev.targetTime) + '</span>');
+    if (ev.slots) rows.push('<span class="eventrun-chip"><b>인원</b> ' + esc(ev.slots) + '</span>');
+    if (ev.contact) rows.push('<span class="eventrun-chip eventrun-contact"><b>연락</b> ' + esc(ev.contact) + '</span>');
+    return '<div class="eventrun-box ' + (open ? 'is-open' : 'is-closed') + '">' +
+      '<div class="eventrun-head"><span class="eventrun-status ' + (open ? 'is-open' : 'is-closed') + '">' + (open ? '모집중' : '마감') + '</span>' +
+        '<span class="eventrun-title">이벤트런 모집</span></div>' +
+      (rows.length ? '<div class="eventrun-rows">' + rows.join('') + '</div>' : '') +
+    '</div>';
+  }
+
+  function commentHtml(c, myUid) {
+    if (!c) return '';
+    var mine = !!myUid && c.authorUid === myUid;
+    return '<div class="comment-item" data-comment-id="' + esc(c.id) + '">' +
+        avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') +
+        '<div class="comment-body">' +
+          '<div class="comment-head"><span class="comment-name">' + esc(c.authorNickname) + '</span>' +
+            (c.authorUsername ? '<span class="comment-username">@' + esc(c.authorUsername) + '</span>' : '') +
+            '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
+            (mine ? '<button type="button" class="text-btn comment-delete" data-action="comment-delete" data-comment-id="' + esc(c.id) + '">삭제</button>' : '') +
+          '</div>' +
+          '<div class="comment-text">' + esc(c.body) + '</div>' +
+        '</div>' +
+      '</div>';
+  }
+
+  /** 확인 버튼 하나만 있는 안내 대화상자 */
+  function noticeDialog(title, message, confirmLabel) {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('confirm-card');
+    card.innerHTML = '<div class="confirm-body"><h2 class="confirm-title">' + esc(title) + '</h2><p class="confirm-message">' + esc(message) + '</p></div>' +
+      '<div class="modal-actions"><button type="button" class="btn-primary" data-action="notice-ok">' + esc(confirmLabel || '확인') + '</button></div>';
+    var entry = { el: layer, type: 'modal' };
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (a && a.dataset.action === 'notice-ok') closeModal(entry);
+    });
+    addModal(entry);
+    return entry;
+  }
+
   // ---------------------------------------------------------------- 친구 · 공유 화면 (Firebase)
 
   function cloudAvailable() {
@@ -1646,9 +1873,9 @@
     return '공유 기능을 사용할 수 없어요. 잠시 뒤 다시 시도해 주세요.';
   }
 
-  function profileEmblemHtml(unitName, size) {
-    var u = L.unitOf(unitName);
-    return '<span class="profile-emblem" style="background:' + u.color + '" aria-hidden="true">' + icon('star', size || 17) + '</span>';
+  /** 공개 친구 목록 카드용 아바타: 사진이 있으면 사진, 없으면 유닛 색 별 엠블럼 (.profile-emblem) */
+  function friendAvatarHtml(photoData, unitName, size) {
+    return avatarHtml(photoData, unitName, size, 'profile-emblem');
   }
 
   function currentAuthUser() {
@@ -1688,10 +1915,13 @@
   function myShareCardInner() {
     if (!cloudAvailable()) {
       return '<div class="card-title">내 계정 / 공유</div>' +
+        '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div>' +
         '<p class="hint">이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.\n기록은 이 기기에 그대로 저장돼요.</p>';
     }
     var user = currentAuthUser();
-    if (!user) return authFormInner();
+    if (!user) {
+      return authFormInner().replace('<div class="auth-tabs"', '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div><div class="auth-tabs"');
+    }
 
     var meta = cloudMeta();
     var isOn = meta.shared && meta.isPublic;
@@ -1702,6 +1932,7 @@
         '<div class="card-title">내 계정 / 공유</div>' +
         '<span class="account-badge" id="myAccountBadge">@' + esc(user.username) + ' 로그인 중</span>' +
       '</div>' +
+      '<div class="photo-editor" data-source="friends">' + photoEditorInner('friends') + '</div>' +
       '<div class="account-share-row">' +
         '<span class="share-status ' + (isOn ? 'is-public' : 'is-private') + '">' + statusText + '</span>' +
         '<span class="caption" style="margin-top:0" id="shareSyncedLabel">' + esc(synced) + '</span>' +
@@ -1743,7 +1974,7 @@
     var u = L.unitOf(p.favoriteUnit);
     var updated = p.updatedAt ? L.relativeTime(p.updatedAt) + ' 업데이트' : '업데이트 시각 없음';
     return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname) + ' 프로필 보기">' +
-        profileEmblemHtml(p.favoriteUnit) +
+        friendAvatarHtml(p.photoData, p.favoriteUnit, 40) +
         '<span class="profile-card-body">' +
           '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span><span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
           '<span class="profile-card-sub"><span class="unit-dot" style="background:' + u.color + '"></span>' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</span>' +
@@ -1835,33 +2066,637 @@
     }
   }
 
+  function friendsPanelInner() {
+    return '<section class="section-card" id="myShareCard">' + myShareCardInner() + '</section>' +
+      '<section class="section-card" id="friendSearchCard">' +
+        '<div class="card-title">친구 코드로 찾기</div>' +
+        '<div class="search-box friend-code-search">' + icon('search', 18) +
+          '<input id="friendCodeInput" type="search" placeholder="6자리 친구 코드 (예: SK4829)" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="친구 코드 입력" value="' + esc(ui.friends.searchCode) + '">' +
+          '<button type="button" id="friendCodeClear" class="search-clear" aria-label="친구 코드 지우기"' + (ui.friends.searchCode ? '' : ' hidden') + '>' + icon('close', 13) + '</button>' +
+        '</div>' +
+        '<button type="button" class="btn-primary btn-block" id="friendSearchBtn" data-action="friend-search"' + (ui.friends.searchBusy ? ' disabled' : '') + '>' + icon('users', 16) + (ui.friends.searchBusy ? '찾는 중…' : '친구 찾기') + '</button>' +
+        '<div id="friendSearchMessage"></div>' +
+        '<div class="caption">친구가 "전체 공개 목록에 표시"를 켠 경우에만 코드로 찾을 수 있어요.</div>' +
+      '</section>' +
+      '<section class="section-card" id="publicListCard">' +
+        '<div class="card-title">공개 프로필 구경</div>' +
+        '<div id="publicListBody">' + publicListInner() + '</div>' +
+      '</section>';
+  }
+
+  function segmentInner() {
+    var seg = ui.friends.segment === 'community' ? 'community' : 'friends';
+    var defs = [{ id: 'friends', label: '공개 친구' }, { id: 'community', label: '커뮤니티' }];
+    return defs.map(function (d) {
+      var on = seg === d.id;
+      return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="friends-segment" data-segment="' + d.id + '">' + d.label + '</button>';
+    }).join('');
+  }
+
   function renderFriendsScreen() {
+    var isCommunity = ui.friends.segment === 'community';
     $('screen').innerHTML =
       '<div class="screen-col">' +
-        '<header class="topbar"><div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">친구 코드로 서로의 채보 기록을 구경해요</p></div></header>' +
+        '<header class="topbar">' +
+          '<div class="title-text"><h1 class="page-title">친구</h1><p class="page-sub">' + esc(isCommunity ? '채보 자랑 · 질문 · 이벤트런 모집을 나눠요' : '친구 코드로 서로의 채보 기록을 구경해요') + '</p></div>' +
+          '<div class="segment-row" role="tablist" aria-label="친구 화면 보기">' + segmentInner() + '</div>' +
+        '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad">' +
-          '<section class="section-card" id="myShareCard">' + myShareCardInner() + '</section>' +
-          '<section class="section-card" id="friendSearchCard">' +
-            '<div class="card-title">친구 코드로 찾기</div>' +
-            '<div class="search-box friend-code-search">' + icon('search', 18) +
-              '<input id="friendCodeInput" type="search" placeholder="6자리 친구 코드 (예: SK4829)" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" aria-label="친구 코드 입력" value="' + esc(ui.friends.searchCode) + '">' +
-              '<button type="button" id="friendCodeClear" class="search-clear" aria-label="친구 코드 지우기"' + (ui.friends.searchCode ? '' : ' hidden') + '>' + icon('close', 13) + '</button>' +
-            '</div>' +
-            '<button type="button" class="btn-primary btn-block" id="friendSearchBtn" data-action="friend-search"' + (ui.friends.searchBusy ? ' disabled' : '') + '>' + icon('users', 16) + (ui.friends.searchBusy ? '찾는 중…' : '친구 찾기') + '</button>' +
-            '<div id="friendSearchMessage"></div>' +
-            '<div class="caption">친구가 "전체 공개 목록에 표시"를 켠 경우에만 코드로 찾을 수 있어요.</div>' +
-          '</section>' +
-          '<section class="section-card" id="publicListCard">' +
-            '<div class="card-title">공개 프로필 구경</div>' +
-            '<div id="publicListBody">' + publicListInner() + '</div>' +
-          '</section>' +
+          (isCommunity ? communityPanelInner() : friendsPanelInner()) +
         '</div></div>' +
       '</div>';
-    bindFriendCodeInput();
-    updateFriendSearchMessage();
-    refreshAuthFromCloud();
-    ensurePublicList();
+    if (isCommunity) {
+      refreshAuthFromCloud();
+      // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
+      ensureCommunityPosts(ui.community.loaded === true);
+    } else {
+      bindFriendCodeInput();
+      updateFriendSearchMessage();
+      refreshAuthFromCloud();
+      ensurePublicList();
+    }
   }
+
+  function switchFriendsSegment(seg) {
+    var next = seg === 'community' ? 'community' : 'friends';
+    if (ui.friends.segment === next) return;
+    ui.friends.segment = next;
+    if (ui.tab === 'friends') {
+      renderFriendsScreen();
+      var sc = $('pageScroll');
+      if (sc) sc.scrollTop = 0;
+    }
+  }
+
+  // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
+
+  function communityCategories() {
+    return [{ value: '', label: '전체' }].concat(L.POST_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
+  }
+
+  function communityChipsHtml() {
+    var sel = ui.community.category || '';
+    return communityCategories().map(function (c) {
+      return '<button type="button" class="chip' + (sel === c.value ? ' selected' : '') + '" data-action="community-category" data-category="' + esc(c.value) + '" aria-pressed="' + (sel === c.value) + '">' + esc(c.label) + '</button>';
+    }).join('');
+  }
+
+  function communityPanelInner() {
+    return '<div class="community-toolbar">' +
+        '<div class="chip-row community-chips" id="communityChips">' + communityChipsHtml() + '</div>' +
+        '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>' +
+      '</div>' +
+      '<div id="communityMessage"></div>' +
+      '<div id="communityPostList" class="post-list">' + communityListInner() + '</div>';
+  }
+
+  function communityListInner() {
+    if (ui.community.loading && ui.community.posts.length === 0) {
+      return '<div class="friend-list-state"><div class="spinner" aria-hidden="true"></div><div class="hint">커뮤니티 글을 불러오는 중이에요…</div></div>';
+    }
+    if (ui.community.error) {
+      return '<p class="hint">' + esc(ui.community.error) + '</p>' +
+        '<button type="button" class="btn-outline btn-block" data-action="community-retry">다시 불러오기</button>';
+    }
+    var list = L.filterPosts(ui.community.posts, { category: ui.community.category });
+    if (!list.length) {
+      var msg = ui.community.category
+        ? '\'' + ui.community.category + '\' 카테고리에 아직 글이 없어요.\n첫 글을 남겨 보세요!'
+        : '아직 커뮤니티 글이 없어요.\n첫 글을 남겨 보세요!';
+      if (ui.community.loading) {
+        return '<div class="friend-list-state"><div class="spinner" aria-hidden="true"></div><div class="hint">커뮤니티 글을 불러오는 중이에요…</div></div>';
+      }
+      return '<p class="hint community-empty">' + esc(msg) + '</p>';
+    }
+    return list.map(postCardHtml).join('');
+  }
+
+  function postCardHtml(post) {
+    var isEvent = post.category === '이벤트런';
+    var snippet = String(post.body || '').replace(/\s+/g, ' ').trim();
+    if (snippet.length > 140) snippet = snippet.slice(0, 140) + '…';
+    return '<article class="post-card" data-post-id="' + esc(post.id) + '" data-action="post-open" tabindex="0" role="button" aria-label="' + esc(post.title) + ' 자세히 보기">' +
+        '<div class="post-card-top">' +
+          avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
+          '<div class="post-card-author">' +
+            '<div class="post-card-name-row"><span class="post-author-name">' + esc(post.authorNickname) + '</span>' +
+              (post.authorUsername ? '<span class="post-author-username">@' + esc(post.authorUsername) + '</span>' : '') + '</div>' +
+            '<div class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
+              '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></div>' +
+          '</div>' +
+        '</div>' +
+        '<h3 class="post-title">' + esc(post.title) + '</h3>' +
+        (snippet ? '<p class="post-snippet">' + esc(snippet) + '</p>' : '') +
+        (post.attachedRecord ? '<div class="post-card-attached">' + attachedRecordMiniHtml(post.attachedRecord) + '</div>' : '') +
+        (isEvent && post.eventRun ? eventRunBoxHtml(post.eventRun) : '') +
+        '<div class="post-card-foot">' +
+          '<span class="post-stat" aria-label="좋아요 ' + post.likeCount + '">❤️ <b>' + post.likeCount + '</b></span>' +
+          '<span class="post-stat" aria-label="댓글 ' + post.commentCount + '">💬 <b>' + post.commentCount + '</b></span>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function refreshCommunityList() {
+    var listEl = $('communityPostList');
+    if (listEl) listEl.innerHTML = communityListInner();
+    var chipsEl = $('communityChips');
+    if (chipsEl) {
+      var sl = chipsEl.scrollLeft;
+      chipsEl.innerHTML = communityChipsHtml();
+      chipsEl.scrollLeft = sl;
+    }
+  }
+
+  function refreshPostCardInList(post) {
+    var listEl = $('communityPostList');
+    if (!listEl || !post) return;
+    var cards = listEl.querySelectorAll('.post-card');
+    for (var i = 0; i < cards.length; i++) {
+      if (cards[i].dataset.postId === post.id) {
+        cards[i].outerHTML = postCardHtml(post);
+        return;
+      }
+    }
+  }
+
+  function ensureCommunityPosts(force) {
+    if (!cloudAvailable()) {
+      ui.community.loading = false;
+      ui.community.loaded = true;
+      ui.community.error = '이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.';
+      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+      return;
+    }
+    if (ui.community.loading) return;
+    if (ui.community.loaded && !force) return;
+    ui.community.loading = true;
+    ui.community.error = '';
+    if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+    window.SekaiCloud.fetchPosts().then(function (posts) {
+      ui.community.loading = false;
+      ui.community.loaded = true;
+      ui.community.posts = posts || [];
+      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+    }, function (err) {
+      ui.community.loading = false;
+      ui.community.error = cloudFriendly(err);
+      if (ui.tab === 'friends' && ui.friends.segment === 'community') refreshCommunityList();
+    });
+  }
+
+  function findCommunityPost(postId) {
+    for (var i = 0; i < ui.community.posts.length; i++) {
+      if (ui.community.posts[i].id === postId) return ui.community.posts[i];
+    }
+    return null;
+  }
+
+  function openPostDetail(post) {
+    if (!post) return;
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
+    var state = {
+      post: Object.assign({}, post),
+      comments: [],
+      commentsLoading: true,
+      commentsError: '',
+      liked: false,
+      likeLoading: true,
+      busy: false,
+      message: '',
+      messageError: false
+    };
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('post-modal-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function myUid() {
+      var u = currentAuthUser();
+      return (u && u.uid) || '';
+    }
+    function isMine() {
+      var uid = myUid();
+      return !!uid && uid === state.post.authorUid;
+    }
+
+    function detailInner() {
+      var p = state.post;
+      var mine = isMine();
+      var liked = state.liked;
+      var commentsHtml;
+      if (state.commentsLoading) {
+        commentsHtml = '<div class="comment-state"><div class="spinner" aria-hidden="true"></div><span class="hint">댓글을 불러오는 중이에요…</span></div>';
+      } else if (state.commentsError) {
+        commentsHtml = '<div class="friend-message is-error" role="alert">' + esc(state.commentsError) + '</div>';
+      } else if (!state.comments.length) {
+        commentsHtml = '<p class="hint">아직 댓글이 없어요. 첫 댓글을 남겨 보세요!</p>';
+      } else {
+        commentsHtml = state.comments.map(function (c) { return commentHtml(c, myUid()); }).join('');
+      }
+      var ev = p.category === '이벤트런' && p.eventRun ? p.eventRun : null;
+      return '<div class="modal-head post-detail-head">' +
+          '<div class="post-card-top">' +
+            avatarHtml(p.authorPhoto, p.authorUnit, 38, 'post-avatar') +
+            '<div class="post-card-author">' +
+              '<div class="post-card-name-row"><span class="post-author-name">' + esc(p.authorNickname) + '</span>' +
+                (p.authorUsername ? '<span class="post-author-username">@' + esc(p.authorUsername) + '</span>' : '') + '</div>' +
+              '<div class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
+                '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></div>' +
+            '</div>' +
+            '<button type="button" class="icon-btn post-close" data-action="post-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-scroll post-detail-scroll">' +
+          '<h2 class="post-detail-title">' + esc(p.title) + '</h2>' +
+          '<div class="post-detail-body">' + esc(p.body) + '</div>' +
+          (p.attachedRecord ? attachedRecordDetailHtml(p.attachedRecord) : '') +
+          (ev ? eventRunBoxHtml(ev) +
+            (mine ? '<button type="button" class="btn-outline btn-sm eventrun-toggle" data-action="post-event-toggle"' + (state.busy ? ' disabled' : '') + '>' + (ev.isOpen !== false ? '모집 마감하기' : '다시 열기') + '</button>' : '') : '') +
+          '<div class="post-detail-actions">' +
+            '<button type="button" class="like-btn' + (liked ? ' is-liked' : '') + '" data-action="post-like" aria-pressed="' + liked + '"' + (state.busy || state.likeLoading ? ' disabled' : '') + '>' +
+              icon(liked ? 'heartFilled' : 'heart', 16) + ' 좋아요 <b>' + p.likeCount + '</b></button>' +
+            (mine ? '<button type="button" class="btn-outline btn-sm post-delete-btn" data-action="post-delete"' + (state.busy ? ' disabled' : '') + '>글 삭제</button>' : '') +
+          '</div>' +
+          (state.message ? '<div class="friend-message' + (state.messageError ? ' is-error' : '') + '" role="alert">' + esc(state.message) + '</div>' : '') +
+          '<div class="section-label comment-heading">댓글 <span class="friend-count">' + p.commentCount + '</span></div>' +
+          '<div class="comment-list" id="postCommentList">' + commentsHtml + '</div>' +
+        '</div>' +
+        '<div class="modal-actions comment-bar">' +
+          '<input class="input comment-input" id="postCommentInput" type="text" maxlength="' + L.MAX_POST_COMMENT + '" autocomplete="off" placeholder="' + (myUid() ? '댓글을 입력하세요' : '댓글을 쓰려면 로그인해 주세요') + '" aria-label="댓글 입력">' +
+          '<button type="button" class="btn-primary btn-sm comment-submit" data-action="comment-submit"' + (state.busy ? ' disabled' : '') + '>' + (state.busy ? '…' : '등록') + '</button>' +
+        '</div>';
+    }
+
+    function refresh() {
+      var prevInput = card.querySelector('#postCommentInput');
+      var draft = prevInput ? prevInput.value : '';
+      var prevScroll = card.querySelector('.post-detail-scroll');
+      var keep = prevScroll ? prevScroll.scrollTop : 0;
+      card.innerHTML = detailInner();
+      var sc = card.querySelector('.post-detail-scroll');
+      if (sc) sc.scrollTop = keep;
+      var inp = card.querySelector('#postCommentInput');
+      if (inp && draft) inp.value = draft;
+    }
+
+    function syncListPost() {
+      for (var i = 0; i < ui.community.posts.length; i++) {
+        if (ui.community.posts[i].id === state.post.id) {
+          ui.community.posts[i] = Object.assign({}, state.post);
+          break;
+        }
+      }
+      refreshPostCardInList(state.post);
+    }
+
+    function toggleLike() {
+      if (state.busy) return;
+      if (!currentAuthUser()) {
+        state.message = '좋아요를 누르려면 @아이디로 로그인해 주세요.\n친구 탭의 내 계정 / 공유 카드에서 로그인할 수 있어요.';
+        state.messageError = true;
+        refresh();
+        return;
+      }
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.togglePostLike(state.post.id, state.liked).then(function (res) {
+        state.busy = false;
+        state.liked = !!res.liked;
+        var delta = typeof res.delta === 'number' ? res.delta : (state.liked ? 1 : -1);
+        state.post.likeCount = Math.max(0, (state.post.likeCount || 0) + delta);
+        syncListPost();
+        refresh();
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+      });
+    }
+
+    function submitComment() {
+      if (state.busy) return;
+      var input = card.querySelector('#postCommentInput');
+      var body = input ? input.value : '';
+      var user = currentAuthUser();
+      if (!user) {
+        state.message = '댓글을 쓰려면 먼저 @아이디로 로그인해 주세요.';
+        state.messageError = true;
+        refresh();
+        return;
+      }
+      var built = L.buildCommentDoc(body, {
+        uid: user.uid,
+        username: user.username,
+        nickname: data.profile.nickname,
+        unit: data.profile.favoriteUnit,
+        photoData: data.profile.photoData
+      }, new Date().toISOString());
+      if (!built.ok) {
+        state.message = built.error;
+        state.messageError = true;
+        refresh();
+        return;
+      }
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.addComment(state.post.id, built.doc).then(function (saved) {
+        state.busy = false;
+        var parsed = L.parseComment(saved, saved && saved.id);
+        if (parsed) state.comments.push(parsed);
+        state.post.commentCount = (state.post.commentCount || 0) + 1;
+        state.message = '';
+        state.messageError = false;
+        syncListPost();
+        refresh();
+        var inp = card.querySelector('#postCommentInput');
+        if (inp) inp.value = '';
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+      });
+    }
+
+    function deleteComment(commentId) {
+      if (state.busy || !commentId || !currentAuthUser()) return;
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.deleteComment(state.post.id, commentId).then(function () {
+        state.busy = false;
+        state.comments = state.comments.filter(function (c) { return c.id !== commentId; });
+        state.post.commentCount = Math.max(0, (state.post.commentCount || 0) - 1);
+        syncListPost();
+        refresh();
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+      });
+    }
+
+    function toggleEvent() {
+      if (state.busy || !isMine() || !state.post.eventRun) return;
+      var nextOpen = state.post.eventRun.isOpen === false;
+      var nextEv = L.withEventRunOpen(state.post.eventRun, nextOpen);
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.updatePost(state.post.id, { eventRun: nextEv, updatedAt: new Date().toISOString() }).then(function () {
+        state.busy = false;
+        state.post.eventRun = nextEv;
+        syncListPost();
+        refresh();
+        showToast(nextOpen ? '모집을 다시 열었어요.' : '모집을 마감했어요.');
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+      });
+    }
+
+    function confirmDeletePost() {
+      if (state.busy || !isMine()) return;
+      confirmDialog({
+        title: '글을 삭제할까요?',
+        message: '이 글과 댓글 · 좋아요가 사라져요. 되돌릴 수 없어요.',
+        confirmLabel: '삭제',
+        dismissLabel: '취소',
+        danger: true,
+        onConfirm: function () {
+          state.busy = true;
+          state.message = '';
+          refresh();
+          window.SekaiCloud.deletePost(state.post.id).then(function () {
+            state.busy = false;
+            ui.community.posts = ui.community.posts.filter(function (p) { return p.id !== state.post.id; });
+            closeModal(entry);
+            refreshCommunityList();
+            showToast('글을 삭제했어요.');
+          }, function (err) {
+            state.busy = false;
+            state.message = cloudFriendly(err);
+            state.messageError = true;
+            refresh();
+          });
+        }
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'post-close') { closeModal(entry); return; }
+      if (action === 'post-like') { toggleLike(); return; }
+      if (action === 'post-delete') { confirmDeletePost(); return; }
+      if (action === 'post-event-toggle') { toggleEvent(); return; }
+      if (action === 'comment-submit') { submitComment(); return; }
+      if (action === 'comment-delete') { deleteComment(a.dataset.commentId); return; }
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.id === 'postCommentInput') {
+        e.preventDefault();
+        submitComment();
+      }
+    });
+
+    refresh();
+    addModal(entry);
+
+    window.SekaiCloud.fetchComments(state.post.id).then(function (list) {
+      state.comments = list || [];
+      state.commentsLoading = false;
+      state.commentsError = '';
+      refresh();
+    }, function (err) {
+      state.commentsLoading = false;
+      state.commentsError = cloudFriendly(err);
+      refresh();
+    });
+    if (currentAuthUser()) {
+      window.SekaiCloud.fetchMyLike(state.post.id).then(function (liked) {
+        state.liked = !!liked;
+        state.likeLoading = false;
+        refresh();
+      }, function () {
+        state.likeLoading = false;
+        refresh();
+      });
+    } else {
+      state.likeLoading = false;
+      refresh();
+    }
+    return entry;
+  }
+
+  function openPostCompose() {
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
+    var user = currentAuthUser();
+    if (!user) {
+      noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n친구 탭의 내 계정 / 공유 카드에서 로그인하거나 회원가입할 수 있어요.');
+      return;
+    }
+    var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, busy: false, message: '' };
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card');
+    card.classList.add('compose-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function composeInner() {
+      var cats = L.POST_CATEGORIES.map(function (c) {
+        var sel = form.category === c;
+        return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="compose-category" data-category="' + esc(c) + '" aria-pressed="' + sel + '">' + esc(c) + '</button>';
+      }).join('');
+      var isEvent = form.category === '이벤트런';
+      var rec = form.attachedRecord;
+      return '<div class="modal-scroll form-body compose-scroll">' +
+          '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
+          '<div class="caption">@' + esc(user.username) + ' · ' + esc(data.profile.nickname) + ' 로 올라가요.</div>' +
+          '<div class="field-label">카테고리</div>' +
+          '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
+          '<label class="field-label" for="postTitleInput">제목 (필수 · ' + L.MAX_POST_TITLE + '자 이하)</label>' +
+          '<input class="input" id="postTitleInput" type="text" maxlength="' + L.MAX_POST_TITLE + '" autocomplete="off" placeholder="예: MASTER 로키 AP 찍었어요!" value="' + esc(form.title) + '">' +
+          '<label class="field-label" for="postBodyInput">내용 (필수 · ' + L.MAX_POST_BODY + '자 이하)</label>' +
+          '<textarea class="textarea" id="postBodyInput" rows="5" maxlength="' + L.MAX_POST_BODY + '" placeholder="자유롭게 적어 주세요">' + esc(form.body) + '</textarea>' +
+          (isEvent ?
+            '<div class="eventrun-form">' +
+              '<div class="field-label">이벤트런 모집 정보</div>' +
+              '<label class="field-label" for="postTargetInput">모집 시간 (예: 오늘 밤 9시~)</label>' +
+              '<input class="input" id="postTargetInput" type="text" maxlength="' + L.MAX_EVENT_TARGET + '" autocomplete="off" placeholder="오늘 밤 9시~" value="' + esc(form.targetTime) + '">' +
+              '<label class="field-label" for="postSlotsInput">모집 인원 (예: 3/5명 · 3명 모집)</label>' +
+              '<input class="input" id="postSlotsInput" type="text" maxlength="' + L.MAX_EVENT_SLOTS + '" autocomplete="off" placeholder="3/5명" value="' + esc(form.slots) + '">' +
+              '<label class="field-label" for="postContactInput">연락 방법 (예: 방 코드 12345 / 디코 @abc)</label>' +
+              '<input class="input" id="postContactInput" type="text" maxlength="' + L.MAX_EVENT_CONTACT + '" autocomplete="off" placeholder="방 코드 12345" value="' + esc(form.contact) + '">' +
+            '</div>' : '') +
+          '<div class="field-label">채보 자랑 첨부 (선택 · 내 기록 1곡)</div>' +
+          '<button type="button" class="btn-outline btn-sm compose-record-btn" data-action="compose-pick-record">' + (rec ? '다른 곡 고르기' : '기록에서 곡 고르기') + '</button>' +
+          '<div id="composeRecordPreview" class="compose-record-preview">' + (rec ? attachedRecordDetailHtml(rec) : '<span class="hint">첨부 안 함</span>') + '</div>' +
+          '<div class="form-message" id="composeMessage" role="alert"' + (form.message ? '' : ' hidden') + '>' + esc(form.message) + '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn-outline" data-action="compose-cancel">취소</button>' +
+          '<button type="button" class="btn-primary" data-action="compose-submit"' + (form.busy ? ' disabled' : '') + '>' + (form.busy ? '올리는 중…' : '올리기') + '</button>' +
+        '</div>';
+    }
+
+    function syncFormFromDom() {
+      var t = card.querySelector('#postTitleInput'); if (t) form.title = t.value;
+      var b = card.querySelector('#postBodyInput'); if (b) form.body = b.value;
+      var tt = card.querySelector('#postTargetInput'); if (tt) form.targetTime = tt.value;
+      var sl = card.querySelector('#postSlotsInput'); if (sl) form.slots = sl.value;
+      var ct = card.querySelector('#postContactInput'); if (ct) form.contact = ct.value;
+    }
+
+    function refreshCompose() {
+      var prevScroll = card.querySelector('.compose-scroll');
+      var keep = prevScroll ? prevScroll.scrollTop : 0;
+      card.innerHTML = composeInner();
+      var sc = card.querySelector('.compose-scroll');
+      if (sc) sc.scrollTop = keep;
+    }
+
+    function pickRecord() {
+      syncFormFromDom();
+      var rows = L.attachableRecords(data, 80);
+      if (!rows.length) {
+        showToast('첨부할 기록이 없어요. 곡 기록 탭에서 채보 기록을 먼저 남겨 주세요.');
+        return;
+      }
+      var options = [{ value: '', label: '첨부 안 함' }].concat(rows.map(function (r, idx) {
+        var label = L.attachedRecordLabel(r);
+        return { value: String(idx), label: r.songTitle + (label ? ' · ' + label : '') };
+      }));
+      openOptionSheet({
+        title: '자랑할 채보 기록 고르기',
+        options: options,
+        selected: '',
+        onPick: function (val) {
+          if (val == null || val === '') form.attachedRecord = null;
+          else form.attachedRecord = rows[Number(val)] || null;
+          var prev = card.querySelector('#composeRecordPreview');
+          if (prev) prev.innerHTML = form.attachedRecord ? attachedRecordDetailHtml(form.attachedRecord) : '<span class="hint">첨부 안 함</span>';
+          var btn = card.querySelector('[data-action="compose-pick-record"]');
+          if (btn) btn.textContent = form.attachedRecord ? '다른 곡 고르기' : '기록에서 곡 고르기';
+        }
+      });
+    }
+
+    function submitCompose() {
+      if (form.busy) return;
+      syncFormFromDom();
+      var built = L.buildPostDoc({
+        category: form.category,
+        title: form.title,
+        body: form.body,
+        attachedRecord: form.attachedRecord,
+        eventRun: { isOpen: true, targetTime: form.targetTime, slots: form.slots, contact: form.contact }
+      }, {
+        uid: user.uid,
+        username: user.username,
+        nickname: data.profile.nickname,
+        unit: data.profile.favoriteUnit,
+        photoData: data.profile.photoData
+      }, new Date().toISOString());
+      if (!built.ok) {
+        form.message = built.error;
+        refreshCompose();
+        return;
+      }
+      form.busy = true;
+      form.message = '';
+      refreshCompose();
+      window.SekaiCloud.createPost(built.doc).then(function (saved) {
+        form.busy = false;
+        var parsed = L.parsePost(saved, saved && saved.id);
+        if (parsed) ui.community.posts.unshift(parsed);
+        ui.community.category = null;
+        closeModal(entry);
+        refreshCommunityList();
+        showToast('글을 올렸어요!');
+      }, function (err) {
+        form.busy = false;
+        form.message = cloudFriendly(err);
+        refreshCompose();
+      });
+    }
+
+    card.addEventListener('input', function (e) {
+      if (form.message && e.target && e.target.id) { form.message = ''; }
+      syncFormFromDom();
+      if (form.message === '') {
+        var msgEl = card.querySelector('#composeMessage');
+        if (msgEl) { msgEl.hidden = true; msgEl.textContent = ''; }
+      }
+    });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'compose-cancel') { closeModal(entry); return; }
+      if (action === 'compose-category') {
+        syncFormFromDom();
+        form.category = a.dataset.category;
+        form.message = '';
+        refreshCompose();
+        return;
+      }
+      if (action === 'compose-pick-record') { pickRecord(); return; }
+      if (action === 'compose-submit') { submitCompose(); return; }
+    });
+
+    refreshCompose();
+    addModal(entry);
+    return entry;
+  }
+
 
   /** 앱을 다시 열었을 때 실제 로그인 세션을 확인해서 로그인 상태를 맞춘다. */
   function refreshAuthFromCloud() {
@@ -2038,6 +2873,7 @@
       }
       var imported = L.importSharedProfile(data, profile);
       commit(imported.data);
+      refreshPhotoEditors();
       var meta = cloudMeta();
       window.SekaiCloud.patchMeta({
         shareCode: profile.shareCode || meta.shareCode,
@@ -2291,7 +3127,7 @@
       : '<p class="hint">조건에 맞는 기록이 없어요.</p>';
     return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
         '<div class="hero-content">' +
-          '<div class="hero-avatar friend-avatar" style="background:' + u.color + '">' + icon('star', 28) + '</div>' +
+          avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
           '<div class="hero-text">' +
             '<div class="hero-name friend-hero-name">' + esc(p.nickname) + '</div>' +
             '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
@@ -2482,6 +3318,7 @@
       // ---- 설정
       case 'settings-banner-close': setSettingsMessage(''); break;
       case 'save-profile': saveProfileFromForm(); break;
+      case 'photo-remove': removeProfilePhoto(); break;
       case 'pick-fav-unit': {
         var sec = $('profileSection');
         if (sec) {
@@ -2521,6 +3358,16 @@
         if (openProfile) openFriendProfile(openProfile);
         break;
       }
+      // ---- 커뮤니티 게시판 (v1.3.0)
+      case 'friends-segment': switchFriendsSegment(target.dataset.segment); break;
+      case 'community-category': ui.community.category = target.dataset.category || null; refreshCommunityList(); break;
+      case 'community-retry': ensureCommunityPosts(true); break;
+      case 'post-compose': openPostCompose(); break;
+      case 'post-open': {
+        var postEl = target.closest('[data-post-id]');
+        if (postEl) openPostDetail(findCommunityPost(postEl.dataset.postId));
+        break;
+      }
     }
   }
 
@@ -2530,6 +3377,20 @@
       if (btn) switchTab(btn.dataset.tab);
     });
     $('screen').addEventListener('click', onScreenClick);
+
+    // 프로필 사진 파일 선택 (설정 → 프로필 / 친구 → 내 계정·공유 카드)
+    $('screen').addEventListener('change', function (e) {
+      var t = e.target;
+      if (t && t.classList && t.classList.contains('photo-file-input')) handlePhotoInput(t);
+    });
+
+    // 아바타 사진을 불러오지 못하면 유닛 색 + 별 엠블럼으로 아래 룦아 준다 (error 는 캡처 단계에서만 잡힌다)
+    document.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t.classList && t.classList.contains('avatar-img') && t.parentNode && t.parentNode.classList) {
+        t.parentNode.classList.add('avatar-broken');
+      }
+    }, true);
 
     // 모달 바깥(어두운 배경)을 누르면 그 모달을 닫는다
     $('modal-root').addEventListener('click', function (e) {
@@ -2550,6 +3411,10 @@
       if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('song-card')) {
         e.preventDefault();
         openSongDetail(e.target.dataset.songId);
+      }
+      if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.classList && e.target.classList.contains('post-card')) {
+        e.preventDefault();
+        openPostDetail(findCommunityPost(e.target.dataset.postId));
       }
     });
 

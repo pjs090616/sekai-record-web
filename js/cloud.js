@@ -16,6 +16,12 @@
  *   · 쓰기: 본인(로그인한 계정)만
  *
  * Firebase 웹 apiKey 는 서버 비밀값이 아니라 공개 클라이언트 식별자다.
+ *
+ * v1.3.0 커뮤니티 게시판 (Firestore · 복합 색인 불필요)
+ *   - posts/{postId}                  게시글 (읽기 공개, 쓰기/삭제는 본인)
+ *   - posts/{postId}/comments/{id}    댓글 (읽기 공개, 쓰기/삭제는 본인)
+ *   - posts/{postId}/likes/{uid}      좋아요 (문서 id = uid, 본인만 만들기/삭제)
+ *   - likeCount · commentCount 는 FieldValue.increment 로 원자적으로 올리고 내린다.
  */
 (function (global) {
   'use strict';
@@ -40,6 +46,9 @@
 
   var META_KEY = 'sekai_share_meta_v1';
   var COLLECTION = 'profiles';
+  var POSTS_COLLECTION = 'posts';
+  var COMMENTS_SUB = 'comments';
+  var LIKES_SUB = 'likes';
   var PUBLIC_LIST_FETCH = 50; // 공개 목록은 넉넉히 받아 클라이언트에서 최신순 정렬 (복합 색인 불필요)
   var PUBLIC_LIST_SHOW = 30;
 
@@ -365,8 +374,16 @@
   function requireUser() {
     return loadSdk().then(function (f) {
       var u = f.auth.currentUser;
-      if (!u) throw makeError('auth/not-signed-in', '로그인이 필요해요.');
-      return u;
+      if (u) return u;
+      // 페이지를 새로 열었을 때 저장된 로그인 세션이 복원될 때까지 잠깐 기다린다.
+      if (typeof f.auth.authStateReady === 'function') {
+        return f.auth.authStateReady().then(function () {
+          var u2 = f.auth.currentUser;
+          if (!u2) throw makeError('auth/not-signed-in', '로그인이 필요해요.');
+          return u2;
+        });
+      }
+      throw makeError('auth/not-signed-in', '로그인이 필요해요.');
     }).catch(function (err) {
       throw normalizeError(err);
     });
@@ -535,6 +552,185 @@
     });
   }
 
+  // ---------------------------------------------------------------- 커뮤니티 게시판 (posts · comments · likes)
+
+  function postRef(f, postId) {
+    return f.db.collection(POSTS_COLLECTION).doc(postId);
+  }
+
+  function incrementValue(f, delta) {
+    if (f.fv && typeof f.fv.increment === 'function') return f.fv.increment(delta);
+    return null;
+  }
+
+  /**
+   * 좋아요·댓글 수 카운터를 delta 만큼 올리거나 내린다.
+   * FieldValue.increment 가 있으면 원자적으로 update({ [field]: increment(delta) }),
+   * 없으면(구형·테스트 스텁) 현재 값을 읽어 계산한 뒤 update 한다.
+   */
+  function bumpCounter(f, postId, field, delta) {
+    var ref = postRef(f, postId);
+    var inc = incrementValue(f, delta);
+    var patch = {};
+    if (inc != null) {
+      patch[field] = inc;
+      return ref.update(patch);
+    }
+    return ref.get().then(function (snap) {
+      var raw = (snap && snap.exists && snap.data && snap.data()) || {};
+      var cur = Math.max(0, Number(raw[field]) || 0);
+      patch[field] = Math.max(0, cur + delta);
+      return ref.update(patch);
+    });
+  }
+
+  /** 커뮤니티 게시글을 최신순 최대 50개 읽는다 (카테고리 필터·정렬은 클라이언트에서). */
+  function fetchPosts() {
+    var L = global.SekaiLogic;
+    if (!L) return Promise.reject(makeError('internal', 'logic missing'));
+    return loadSdk().then(function (f) {
+      return f.db.collection(POSTS_COLLECTION).limit(L.MAX_POST_FETCH).get().then(function (snap) {
+        var out = [];
+        if (snap && !snap.empty) {
+          snap.forEach(function (doc) {
+            var raw = (doc.data && doc.data()) || {};
+            var p = L.parsePost(raw, doc.id);
+            if (p) out.push(p);
+          });
+        }
+        out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        return out;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 새 게시글을 만든다. doc 은 logic.buildPostDoc 이 만든 문서 그대로여야 한다. */
+  function createPost(doc) {
+    return requireUser().then(function () {
+      return fb.db.collection(POSTS_COLLECTION).add(doc).then(function (ref) {
+        var id = (ref && ref.id) ? String(ref.id) : '';
+        return Object.assign({}, doc, { id: id });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 게시글의 일부 필드(예: eventRun · updatedAt)를 바꾼다. 본인 글만 규칙이 허용한다. */
+  function updatePost(postId, patch) {
+    return requireUser().then(function () {
+      return postRef(fb, postId).update(patch || {}).then(function () { return true; });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 게시글을 지운다 (본인 글만 규칙이 허용한다). */
+  function deletePost(postId) {
+    return requireUser().then(function () {
+      return postRef(fb, postId).delete().then(function () { return true; });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 로그인한 내가 이 글에 좋아요를 눌렀는지 (likes/{uid} 문서 존재 여부). */
+  function fetchMyLike(postId) {
+    var user = currentUser();
+    if (!user || !user.uid) return Promise.resolve(false);
+    return loadSdk().then(function (f) {
+      return postRef(f, postId).collection(LIKES_SUB).doc(user.uid).get().then(function (snap) {
+        return !!(snap && snap.exists);
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /**
+   * 좋아요 토글: likes/{uid} 문서를 만들거나 지우고 likeCount 를 ±1 한다.
+   * 실패하면 반대 동작으로 되돌리고 오류를 그대로 던진다.
+   */
+  function togglePostLike(postId, currentlyLiked) {
+    return requireUser().then(function (user) {
+      return loadSdk().then(function (f) {
+        var likeRef = postRef(f, postId).collection(LIKES_SUB).doc(user.uid);
+        if (currentlyLiked) {
+          return likeRef.delete().then(function () {
+            return bumpCounter(f, postId, 'likeCount', -1);
+          }).then(function () {
+            return { liked: false, delta: -1 };
+          });
+        }
+        return likeRef.set({ uid: user.uid, createdAt: new Date().toISOString() }).then(function () {
+          return bumpCounter(f, postId, 'likeCount', 1);
+        }).then(function () {
+          return { liked: true, delta: 1 };
+        }, function (err) {
+          return likeRef.delete().then(function () { throw err; }, function () { throw err; });
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 게시글의 댓글을 오래된 순으로 최대 100개 읽는다. */
+  function fetchComments(postId) {
+    var L = global.SekaiLogic;
+    return loadSdk().then(function (f) {
+      return postRef(f, postId).collection(COMMENTS_SUB).limit(100).get().then(function (snap) {
+        var out = [];
+        if (snap && !snap.empty) {
+          snap.forEach(function (doc) {
+            var raw = (doc.data && doc.data()) || {};
+            var c = L.parseComment(raw, doc.id);
+            if (c) out.push(c);
+          });
+        }
+        out.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+        return out;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 댓글을 추가하고 commentCount 를 +1 한다. 실패하면 댓글 문서를 되돌린다. */
+  function addComment(postId, doc) {
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        var commentsRef = postRef(f, postId).collection(COMMENTS_SUB);
+        return commentsRef.add(doc).then(function (ref) {
+          var id = (ref && ref.id) ? String(ref.id) : '';
+          return bumpCounter(f, postId, 'commentCount', 1).then(function () {
+            return Object.assign({}, doc, { id: id });
+          }, function (err) {
+            if (!id) throw err;
+            return commentsRef.doc(id).delete().then(function () { throw err; }, function () { throw err; });
+          });
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 내 댓글을 지우고 commentCount 를 -1 한다. */
+  function deleteComment(postId, commentId) {
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return postRef(f, postId).collection(COMMENTS_SUB).doc(commentId).delete().then(function () {
+          return bumpCounter(f, postId, 'commentCount', -1);
+        }).then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   // ---------------------------------------------------------------- 상태
 
   function isOnline() {
@@ -550,6 +746,7 @@
     SDK_VERSION: SDK_VERSION,
     META_KEY: META_KEY,
     COLLECTION: COLLECTION,
+    POSTS_COLLECTION: POSTS_COLLECTION,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
     loadSdk: loadSdk,
     currentUser: currentUser,
@@ -565,6 +762,15 @@
     fetchPublicList: fetchPublicList,
     fetchMyProfile: fetchMyProfile,
     deleteMyShare: deleteMyShare,
+    fetchPosts: fetchPosts,
+    createPost: createPost,
+    updatePost: updatePost,
+    deletePost: deletePost,
+    fetchMyLike: fetchMyLike,
+    togglePostLike: togglePostLike,
+    fetchComments: fetchComments,
+    addComment: addComment,
+    deleteComment: deleteComment,
     friendlyError: friendlyError,
     isOnline: isOnline,
     isSdkReady: isSdkReady

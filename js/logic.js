@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.2.1';
+  var APP_VERSION = '1.3.0';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -29,6 +29,24 @@
   var MAX_SHARED_RECENT = 10;
   /** 공유 문서(profiles/{uid})가 Firestore 1MB 제한을 넘지 않도록 잡아 두는 글자 수 상한 */
   var MAX_SHARED_CHARS = 250000;
+  /** 프로필 사진: 160×160 JPEG 로 줄인 data URL. Firestore Storage 없이 profiles/{uid}.photoData 로 저장한다. */
+  var PHOTO_SIZE = 160;
+  var PHOTO_JPEG_QUALITY = 0.72;
+  var PHOTO_RETRY_QUALITY = 0.55;
+  /** 사진 문자열(data URL) 글자 수 상한 (약 45KB · Android v1.3 과 동일) */
+  var MAX_PHOTO_CHARS = 60000;
+  /** 커뮤니티 게시판 카테고리 (Android v1.3 과 동일) */
+  var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '친구모집'];
+  var MAX_POST_TITLE = 60;
+  var MAX_POST_BODY = 1000;
+  var MAX_POST_COMMENT = 400;
+  /** posts 컬렉션은 limit(50) 으로만 읽고 카테고리 필터·정렬은 클라이언트에서 한다 (복합 색인 불필요) */
+  var MAX_POST_FETCH = 50;
+  var MAX_EVENT_TARGET = 40;
+  var MAX_EVENT_SLOTS = 20;
+  var MAX_EVENT_CONTACT = 100;
+  var MAX_AUTHOR_NICKNAME = 20;
+  var ATTACHABLE_RECORD_LIMIT = 80;
   var STORAGE_NAME = 'sekai_record_prefs';
   var STORAGE_KEY = 'sekai_data';
 
@@ -157,7 +175,7 @@
   }
 
   function defaultProfile() {
-    return { nickname: '이치카 팬', playerRank: 1, favoriteUnit: 'LEO_NEED', favoriteCharacter: '호시노 이치카', bio: '' };
+    return { nickname: '이치카 팬', playerRank: 1, favoriteUnit: 'LEO_NEED', favoriteCharacter: '호시노 이치카', bio: '', photoData: '' };
   }
 
   function defaultSettings() {
@@ -823,7 +841,8 @@
       playerRank: clamp(optInt(o, 'playerRank', 1), 0, 9999),
       favoriteUnit: unitFromName(optString(o, 'favoriteUnit')),
       favoriteCharacter: optString(o, 'favoriteCharacter').trim().slice(0, 30) || '호시노 이치카',
-      bio: optString(o, 'bio').slice(0, 200)
+      bio: optString(o, 'bio').slice(0, 200),
+      photoData: sanitizePhotoData(o.photoData)
     };
   }
 
@@ -972,6 +991,7 @@
       favoriteCharacter: d.profile.favoriteCharacter,
       bio: d.profile.bio
     };
+    if (sanitizePhotoData(d.profile.photoData)) o.profile.photoData = sanitizePhotoData(d.profile.photoData);
     o.settings = {
       themeUnit: d.settings.themeUnit,
       appearance: d.settings.appearance
@@ -995,12 +1015,15 @@
   // ---------------------------------------------------------------- 데이터 변경 (Android SekaiViewModel 이식)
 
   function saveProfile(data, profile) {
+    var prevPhoto = data && data.profile ? data.profile.photoData : '';
+    var photoSource = profile.photoData === undefined ? prevPhoto : profile.photoData;
     var cleaned = {
       nickname: String(profile.nickname == null ? '' : profile.nickname).trim().slice(0, 20) || '이치카 팬',
       playerRank: clamp(Math.trunc(Number(profile.playerRank) || 0), 0, 9999),
       favoriteUnit: unitFromName(profile.favoriteUnit),
       favoriteCharacter: String(profile.favoriteCharacter == null ? '' : profile.favoriteCharacter).trim().slice(0, 30) || '호시노 이치카',
-      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200)
+      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200),
+      photoData: sanitizePhotoData(photoSource)
     };
     return Object.assign({}, data, { profile: cleaned });
   }
@@ -1282,6 +1305,7 @@
       favoriteUnit: unitFromName(profile.favoriteUnit),
       favoriteCharacter: String(profile.favoriteCharacter == null ? '' : profile.favoriteCharacter).trim().slice(0, 30) || '호시노 이치카',
       bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200),
+      photoData: sanitizePhotoData(profile.photoData),
       isPublic: opts.isPublic !== false,
       stats: sharedStats(data),
       recentPlays: sharedRecentPlays(data),
@@ -1358,6 +1382,7 @@
       favoriteUnit: unitFromName(optString(o, 'favoriteUnit')),
       favoriteCharacter: optString(o, 'favoriteCharacter').trim().slice(0, 30),
       bio: optString(o, 'bio').slice(0, 200),
+      photoData: sanitizePhotoData(o.photoData),
       isPublic: optBoolean(o, 'isPublic', false),
       stats: {
         totalSongs: Math.max(0, optInt(stats, 'totalSongs', 0)),
@@ -1476,7 +1501,8 @@
       playerRank: typeof profile.rank === 'number' && isFinite(profile.rank) ? clamp(Math.trunc(profile.rank), 0, 9999) : cur.playerRank,
       favoriteUnit: unitFromName(profile.favoriteUnit),
       favoriteCharacter: String(profile.favoriteCharacter == null ? '' : profile.favoriteCharacter).trim().slice(0, 30) || cur.favoriteCharacter,
-      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200)
+      bio: String(profile.bio == null ? '' : profile.bio).trim().slice(0, 200),
+      photoData: sanitizePhotoData(profile.photoData)
     };
     return {
       data: Object.assign({}, data, { profile: nextProfile, songs: songs }),
@@ -1486,6 +1512,273 @@
       skipped: skipped,
       profileApplied: true
     };
+  }
+
+  // ---------------------------------------------------------------- 프로필 사진 (Firestore 0원 방식 · Base64)
+
+  var PHOTO_DATA_PATTERN = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+  /**
+   * 저장할 수 있는 사진 문자열이면 그대로, 아니면 빈 문자열("")을 돌려준다.
+   * - 형식: data:image/jpeg;base64,... (Android v1.3 은 JPEG 만 만든다)
+   * - 글자 수 상한: MAX_PHOTO_CHARS (60,000자 · 약 45KB) — 넘으면 버린다.
+   */
+  function sanitizePhotoData(value) {
+    if (typeof value !== 'string') return '';
+    if (value === '' || value.length > MAX_PHOTO_CHARS) return '';
+    return PHOTO_DATA_PATTERN.test(value) ? value : '';
+  }
+
+  function hasPhotoData(value) {
+    return sanitizePhotoData(value) !== '';
+  }
+
+  // ---------------------------------------------------------------- 커뮤니티 게시판 (posts · comments · likes)
+
+  function isValidPostCategory(category) {
+    return POST_CATEGORIES.indexOf(String(category == null ? '' : category)) >= 0;
+  }
+
+  function validatePostInput(fields) {
+    fields = fields || {};
+    if (!isValidPostCategory(fields.category)) return '카테고리를 선택해 주세요.';
+    var title = String(fields.title == null ? '' : fields.title).trim();
+    if (!title) return '제목을 입력해 주세요.';
+    if (title.length > MAX_POST_TITLE) return '제목은 ' + MAX_POST_TITLE + '자 이하로 입력해 주세요.';
+    var body = String(fields.body == null ? '' : fields.body).trim();
+    if (!body) return '내용을 입력해 주세요.';
+    if (body.length > MAX_POST_BODY) return '내용은 ' + MAX_POST_BODY + '자 이하로 입력해 주세요.';
+    return null;
+  }
+
+  /** 게시글에 첨부할 채보 기록(선택 · 1곡)을 안전하게 다듬는다. 잘못된 값이면 null. */
+  function buildAttachedRecord(rec) {
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return null;
+    var title = String(rec.songTitle == null ? '' : rec.songTitle).trim().slice(0, 80);
+    if (!title) return null;
+    var diff = difficultyFromName(rec.difficulty);
+    if (!diff) return null;
+    var accuracy = null;
+    if (rec.accuracy != null) {
+      var a = Number(rec.accuracy);
+      if (isFinite(a)) accuracy = Math.max(0, Math.min(100, Math.round(a * 100) / 100));
+    }
+    var score = null;
+    if (rec.score != null) {
+      var s = Number(rec.score);
+      if (isFinite(s)) score = Math.max(0, Math.trunc(s));
+    }
+    return {
+      songTitle: title,
+      difficulty: diff,
+      level: clamp(Math.trunc(Number(rec.level) || 0), 0, MAX_LEVEL),
+      status: statusFromName(rec.status),
+      score: score,
+      accuracy: accuracy
+    };
+  }
+
+  /** 이벤트런 모집 정보를 다듬는다. isOpen 기본값은 true(모집중). */
+  function buildEventRun(ev) {
+    ev = ev || {};
+    return {
+      isOpen: ev.isOpen === false ? false : true,
+      targetTime: String(ev.targetTime == null ? '' : ev.targetTime).trim().slice(0, MAX_EVENT_TARGET),
+      slots: String(ev.slots == null ? '' : ev.slots).trim().slice(0, MAX_EVENT_SLOTS),
+      contact: String(ev.contact == null ? '' : ev.contact).trim().slice(0, MAX_EVENT_CONTACT)
+    };
+  }
+
+  /** 모집중 ↔ 마감 토글용: 기존 eventRun 값은 유지하고 isOpen 만 바꾼다. */
+  function withEventRunOpen(eventRun, isOpen) {
+    var ev = buildEventRun(eventRun);
+    ev.isOpen = !!isOpen;
+    return ev;
+  }
+
+  /**
+   * Firestore posts/{postId} 문서를 만든다. (규칙: authorUid == request.auth.uid,
+   * title 1~60자, body 1~1000자, category 5종)
+   */
+  function buildPostDoc(fields, author, nowIso) {
+    fields = fields || {};
+    author = author || {};
+    var error = validatePostInput(fields);
+    if (error) return { ok: false, doc: null, error: error };
+    var uid = String(author.uid == null ? '' : author.uid).slice(0, 128);
+    if (!uid) return { ok: false, doc: null, error: '로그인이 필요해요.' };
+    var now = nowIso || new Date().toISOString();
+    var doc = {
+      authorUid: uid,
+      authorUsername: normalizeUsername(author.username || '').slice(0, 20),
+      authorNickname: String(author.nickname == null ? '' : author.nickname).trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
+      authorUnit: unitFromName(author.unit),
+      authorPhoto: sanitizePhotoData(author.photoData),
+      category: fields.category,
+      title: String(fields.title).trim().slice(0, MAX_POST_TITLE),
+      body: String(fields.body).trim().slice(0, MAX_POST_BODY),
+      likeCount: 0,
+      commentCount: 0,
+      createdAt: now,
+      updatedAt: now
+    };
+    var attached = buildAttachedRecord(fields.attachedRecord);
+    if (attached) doc.attachedRecord = attached;
+    if (fields.category === '이벤트런') doc.eventRun = buildEventRun(fields.eventRun);
+    return { ok: true, doc: doc, error: null };
+  }
+
+  function validateCommentInput(body) {
+    var text = String(body == null ? '' : body).trim();
+    if (!text) return '댓글을 입력해 주세요.';
+    if (text.length > MAX_POST_COMMENT) return '댓글은 ' + MAX_POST_COMMENT + '자 이하로 입력해 주세요.';
+    return null;
+  }
+
+  /** Firestore posts/{postId}/comments/{commentId} 문서를 만든다. */
+  function buildCommentDoc(body, author, nowIso) {
+    author = author || {};
+    var error = validateCommentInput(body);
+    if (error) return { ok: false, doc: null, error: error };
+    var uid = String(author.uid == null ? '' : author.uid).slice(0, 128);
+    if (!uid) return { ok: false, doc: null, error: '로그인이 필요해요.' };
+    return {
+      ok: true,
+      doc: {
+        authorUid: uid,
+        authorUsername: normalizeUsername(author.username || '').slice(0, 20),
+        authorNickname: String(author.nickname == null ? '' : author.nickname).trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
+        authorUnit: unitFromName(author.unit),
+        authorPhoto: sanitizePhotoData(author.photoData),
+        body: String(body).trim().slice(0, MAX_POST_COMMENT),
+        createdAt: nowIso || new Date().toISOString()
+      },
+      error: null
+    };
+  }
+
+  /** 화면에 그릴 수 있도록 게시글 문서를 안전하게 다듬는다. 잘못된 문서면 null. */
+  function parsePost(o, id) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var category = optString(o, 'category');
+    if (!isValidPostCategory(category)) category = '잡담';
+    var attached = null;
+    if (o.attachedRecord && typeof o.attachedRecord === 'object' && !Array.isArray(o.attachedRecord)) {
+      attached = buildAttachedRecord(o.attachedRecord);
+    }
+    var eventRun = null;
+    if (o.eventRun && typeof o.eventRun === 'object' && !Array.isArray(o.eventRun)) {
+      eventRun = buildEventRun(o.eventRun);
+    }
+    var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
+    var createdAt = parseSharedTime(o.createdAt);
+    return {
+      id: docId,
+      authorUid: optString(o, 'authorUid').slice(0, 128),
+      authorUsername: normalizeUsername(optString(o, 'authorUsername')).slice(0, 20),
+      authorNickname: optString(o, 'authorNickname').trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
+      authorUnit: unitFromName(optString(o, 'authorUnit')),
+      authorPhoto: sanitizePhotoData(o.authorPhoto),
+      category: category,
+      title: optString(o, 'title').trim().slice(0, MAX_POST_TITLE) || '(제목 없음)',
+      body: optString(o, 'body').slice(0, MAX_POST_BODY),
+      attachedRecord: attached,
+      eventRun: eventRun,
+      likeCount: Math.max(0, optInt(o, 'likeCount', 0)),
+      commentCount: Math.max(0, optInt(o, 'commentCount', 0)),
+      createdAt: createdAt,
+      updatedAt: parseSharedTime(o.updatedAt) || createdAt
+    };
+  }
+
+  /** 댓글 문서를 화면용으로 다듬는다. 본문이 비었으면 null. */
+  function parseComment(o, id) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var body = optString(o, 'body').trim().slice(0, MAX_POST_COMMENT);
+    if (!body) return null;
+    var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
+    return {
+      id: docId,
+      authorUid: optString(o, 'authorUid').slice(0, 128),
+      authorUsername: normalizeUsername(optString(o, 'authorUsername')).slice(0, 20),
+      authorNickname: optString(o, 'authorNickname').trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
+      authorUnit: unitFromName(optString(o, 'authorUnit')),
+      authorPhoto: sanitizePhotoData(o.authorPhoto),
+      body: body,
+      createdAt: parseSharedTime(o.createdAt)
+    };
+  }
+
+  /** 카테고리 필터 + 최신순 정렬 (색인 없이 클라이언트에서 처리) */
+  function filterPosts(posts, opts) {
+    opts = opts || {};
+    var category = opts.category && isValidPostCategory(opts.category) ? opts.category : null;
+    var query = String(opts.query == null ? '' : opts.query).trim().toLowerCase();
+    var out = [];
+    var list = Array.isArray(posts) ? posts : [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (!p) continue;
+      if (category && p.category !== category) continue;
+      if (query) {
+        var hay = (String(p.title || '') + ' ' + String(p.body || '') + ' ' + String(p.authorNickname || '')).toLowerCase();
+        if (hay.indexOf(query) === -1) continue;
+      }
+      out.push(p);
+    }
+    out.sort(function (a, b) {
+      var diff = (b.createdAt || 0) - (a.createdAt || 0);
+      if (diff !== 0) return diff;
+      return String(b.id || '') < String(a.id || '') ? -1 : (String(b.id || '') > String(a.id || '') ? 1 : 0);
+    });
+    return out;
+  }
+
+  /** 게시글에 첨부할 수 있는 내 채보 기록 목록(최근 수정순 · 최대 maxCount개). */
+  function attachableRecords(data, maxCount) {
+    var cap = maxCount == null ? ATTACHABLE_RECORD_LIMIT : Math.max(0, Math.trunc(maxCount));
+    var songs = (data && data.songs) || [];
+    var rows = [];
+    for (var i = 0; i < songs.length; i++) {
+      var song = songs[i];
+      if (!song || !song.records) continue;
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        var rec = song.records[diff];
+        if (!rec || !recHasPlayerData(rec)) continue;
+        var acc = accuracyPercent(rec);
+        rows.push({
+          songTitle: String(song.title || '').slice(0, 80),
+          difficulty: diff,
+          level: rec.level > 0 ? rec.level : 0,
+          status: statusFromName(rec.status),
+          score: rec.score == null ? null : Math.max(0, Math.trunc(rec.score)),
+          accuracy: acc == null ? null : Math.round(acc * 100) / 100,
+          updatedAt: rec.updatedAt || 0
+        });
+      }
+    }
+    rows.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+    var out = [];
+    for (var k = 0; k < rows.length && out.length < cap; k++) {
+      var row = Object.assign({}, rows[k]);
+      delete row.updatedAt;
+      out.push(row);
+    }
+    return out;
+  }
+
+  /** 'MASTER Lv.31 · AP · 99.85%' 처럼 첨부 채보를 한 줄로 요약한다. */
+  function attachedRecordLabel(rec) {
+    if (!rec) return '';
+    var d = DIFFICULTY_BY_NAME[rec.difficulty];
+    var head = d ? d.label : '';
+    if (rec.level > 0) head += (head ? ' ' : '') + 'Lv.' + rec.level;
+    var parts = [];
+    if (head) parts.push(head);
+    if (rec.status && rec.status !== 'NONE') parts.push(statusLabel(rec.status));
+    if (rec.accuracy != null && isFinite(Number(rec.accuracy))) parts.push(formatAccuracy(Number(rec.accuracy)));
+    return parts.join(' · ');
   }
 
   // ---------------------------------------------------------------- 내보내기
@@ -1509,6 +1802,20 @@
     SHARE_CODE_LENGTH: SHARE_CODE_LENGTH,
     MAX_SHARED_RECORDS: MAX_SHARED_RECORDS,
     MAX_SHARED_RECENT: MAX_SHARED_RECENT,
+    PHOTO_SIZE: PHOTO_SIZE,
+    PHOTO_JPEG_QUALITY: PHOTO_JPEG_QUALITY,
+    PHOTO_RETRY_QUALITY: PHOTO_RETRY_QUALITY,
+    MAX_PHOTO_CHARS: MAX_PHOTO_CHARS,
+    POST_CATEGORIES: POST_CATEGORIES,
+    MAX_POST_TITLE: MAX_POST_TITLE,
+    MAX_POST_BODY: MAX_POST_BODY,
+    MAX_POST_COMMENT: MAX_POST_COMMENT,
+    MAX_POST_FETCH: MAX_POST_FETCH,
+    MAX_EVENT_TARGET: MAX_EVENT_TARGET,
+    MAX_EVENT_SLOTS: MAX_EVENT_SLOTS,
+    MAX_EVENT_CONTACT: MAX_EVENT_CONTACT,
+    MAX_AUTHOR_NICKNAME: MAX_AUTHOR_NICKNAME,
+    ATTACHABLE_RECORD_LIMIT: ATTACHABLE_RECORD_LIMIT,
     STORAGE_NAME: STORAGE_NAME,
     STORAGE_KEY: STORAGE_KEY,
     UNITS: UNITS,
@@ -1620,7 +1927,24 @@
     isValidUsername: isValidUsername,
     usernameError: usernameError,
     usernameToEmail: usernameToEmail,
-    isValidPassword: isValidPassword
+    isValidPassword: isValidPassword,
+
+    sanitizePhotoData: sanitizePhotoData,
+    hasPhotoData: hasPhotoData,
+
+    isValidPostCategory: isValidPostCategory,
+    validatePostInput: validatePostInput,
+    buildAttachedRecord: buildAttachedRecord,
+    buildEventRun: buildEventRun,
+    withEventRunOpen: withEventRunOpen,
+    buildPostDoc: buildPostDoc,
+    validateCommentInput: validateCommentInput,
+    buildCommentDoc: buildCommentDoc,
+    parsePost: parsePost,
+    parseComment: parseComment,
+    filterPosts: filterPosts,
+    attachableRecords: attachableRecords,
+    attachedRecordLabel: attachedRecordLabel
   };
 
   global.SekaiLogic = SekaiLogic;
