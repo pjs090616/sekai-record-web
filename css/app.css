@@ -137,7 +137,7 @@ textarea:focus-visible,
   overscroll-behavior: contain;
 }
 
-/* 하단 5탭 (곡 기록 · 통계 · 커뮤 · 설정 · 계정) */
+/* 하단 5탭 (곡 기록 · 통계 · 커뮤 · 프로필 · 설정) — 900px 이상에서는 좌측 사이드바가 된다 */
 .tabbar {
   flex-shrink: 0;
   display: flex;
@@ -1361,7 +1361,7 @@ html[data-theme="light"] .friend-message.is-error { background: rgba(217, 48, 79
 .photo-editor-actions .btn-outline { padding: 7px 10px; font-size: 12px; border-radius: 10px; }
 .photo-pick-btn { position: relative; overflow: hidden; cursor: pointer; }
 .photo-file-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
-#myShareCard .photo-editor, #profileSection .photo-editor { margin-top: 2px; }
+#profileSection .photo-editor { margin-top: 2px; }
 
 /* ---------------------------------------------------------------- 커뮤니티 게시판 (v1.3.0 · v1.3.1 전용 탭) */
 
@@ -1703,3 +1703,205 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .friend-rating-badges { margin-top: 8px; margin-bottom: 0; }
 .friend-rating-note { margin-top: 4px; }
 .profile-card-rating { font-size: 11.5px; font-weight: 700; color: var(--hi); }
+
+/* ---- v1.4.2: 내 공유 카드 아바타 미리보기 · 비회원으로 계속 ---- */
+.share-profile-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.share-profile-preview-text { flex: 1; min-width: 0; }
+.share-profile-preview-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.share-profile-preview-user { font-size: 11.5px; font-weight: 600; color: var(--sub); }
+.share-profile-preview-sub {
+  font-size: 11.5px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.auth-guest-btn { margin-top: 8px; }
+
+/* ================================================================ v1.4.1 PC(데스크톱) 레이아웃 — 모바일/앱 비율과 분리 (>= 900px) */
+
+@media (min-width: 900px) {
+  html, body { height: 100%; }
+  body { background: var(--deep); }
+  html[data-theme="light"] body { background: var(--bg); }
+
+  /* 앱 껍데기: 좌측 사이드바(216px) + 넓은 컨텐츠(최대 1280px) */
+  #app {
+    max-width: 1280px;
+    margin: 0 auto;
+    height: 100vh;
+    height: 100dvh;
+    padding-top: 0;
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    background: var(--bg);
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+  }
+  .screen { grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; }
+
+  /* 모바일 하단 바 대신 좌측 사이드바 내비게이션 (같은 순서: 곡 기록 · 통계 · 커뮤 · 계정 · 설정) */
+  .tabbar {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 20px 12px 16px;
+    background: var(--surface);
+    border-top: none;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+  }
+  .tabbar::before {
+    content: '세카이 레코드';
+    display: block;
+    padding: 2px 12px 16px;
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .tab {
+    flex: 0 0 auto;
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 12px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--sub);
+  }
+  .tab-icon { width: 32px; height: 32px; }
+  .tab[aria-selected="true"] { background: var(--hi-soft); color: var(--hi); font-weight: 700; }
+  .tab[aria-selected="true"] .tab-icon { background: transparent; }
+  .tab:hover:not([aria-selected="true"]) { background: var(--track); }
+  .tab:active .tab-icon { background: transparent; }
+
+  /* 공통 헤더 · 스크롤 영역 */
+  .topbar { padding: 18px 24px 0; }
+  .page-title { font-size: 26px; }
+  .settings-top { padding-bottom: 2px; }
+  .settings-banner { padding: 8px 24px 0; }
+  .page-pad { padding: 14px 24px 32px; gap: 14px; }
+
+  /* ---- 곡 기록: 2열 카드 그리드 ---- */
+  .song-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 6px 24px 8px;
+    align-items: start;
+  }
+  .song-list > .state-panel,
+  .song-list > .empty-hint { grid-column: 1 / -1; margin: 8px 0; }
+  .list-footer { padding: 8px 24px 30px; }
+  .song-card { padding: 15px 16px; }
+  .song-title { font-size: 16px; }
+
+  /* ---- 통계: 거병·문어 카드(가로 전체) + Top 39/15 나란히 + 2열 세부 통계 ---- */
+  .page-pad.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .stats-grid > #ratingCard {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px 16px;
+  }
+  .stats-grid #ratingCard > .rating-head,
+  .stats-grid #ratingCard > .rating-totals,
+  .stats-grid #ratingCard > .rating-basis { grid-column: 1 / -1; }
+  .stats-grid #ratingCard > .rating-details { align-self: start; min-width: 0; }
+  .stats-grid > section:last-child { grid-column: 1 / -1; }
+  .rating-total-value { font-size: 30px; }
+  .rating-row-title { font-size: 13.5px; }
+
+  /* ---- 커뮤니티: 게시판 2열 · 공개 프로필은 찾기 + 목록 2단 ---- */
+  .page-pad.board-grid .post-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+  }
+  .page-pad.board-grid .post-list > .hint,
+  .page-pad.board-grid .post-list > .friend-list-state { grid-column: 1 / -1; }
+  .page-pad.profiles-grid {
+    display: grid;
+    grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .profiles-grid .profile-list { gap: 10px; }
+
+  /* ---- 프로필: 배너(가로 전체) + 프로필 사진·편집 + 테마 설정 2열 ---- */
+  .page-pad.profile-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+  .profile-grid > #heroCard { grid-column: 1 / -1; }
+  .profile-grid > #profileSection,
+  .profile-grid > #themeSection { min-width: 0; }
+  .theme-grid { gap: 10px; }
+  .theme-swatch { height: 64px; }
+
+  /* ---- 설정: 2열 카드 ---- */
+  .page-pad.settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+  .settings-grid > .section-card { min-width: 0; }
+
+  /* ---- 모달 · 옵션 시트: 하단 시트 대신 가운데 정렬 다이얼로그 ---- */
+  .modal-layer { padding: 32px 24px; }
+  .modal-card { max-width: 560px; max-height: min(100%, 820px); }
+  .detail-card, .compose-card, .post-modal-card { max-width: 640px; }
+  .friend-modal-card { max-width: 560px; }
+  .confirm-card { max-width: 380px; }
+
+  .sheet-layer { align-items: center; justify-content: center; padding: 24px; }
+  .sheet-card {
+    max-width: 440px;
+    max-height: 80vh;
+    max-height: 80dvh;
+    margin: 0;
+    border-radius: 20px;
+    border-bottom: 1px solid var(--line);
+    padding: 12px 12px 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    animation: modalIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .sheet-title { padding: 8px 4px 10px; font-size: 13px; }
+
+  .toast-root { bottom: 28px; }
+}
+
+@media (min-width: 1150px) {
+  .profiles-grid .profile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+}

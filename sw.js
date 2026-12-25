@@ -6,7 +6,7 @@
  * 정적 파일은 캐시 우선, 한섭 전곡 DB(songs_kr.json)는 최신 우선(실패 시 캐시)으로 응답한다.
  * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.4.0';
+const VERSION = 'v1.4.2';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 
