@@ -1905,3 +1905,71 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 @media (min-width: 1150px) {
   .profiles-grid .profile-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 }
+
+/* ================================================================ v1.5.0 관리자 · 비밀번호 보기 · 이메일 · 아이디/비밀번호 찾기 */
+
+/* 비밀번호 입력칸 + 보기/숨기기 눈 버튼 */
+.password-field { position: relative; display: flex; align-items: center; width: 100%; }
+.password-field .password-input { width: 100%; padding-right: 48px; }
+.password-toggle {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sub);
+  cursor: pointer;
+}
+.password-toggle:active { background: var(--track); }
+.password-toggle.is-visible { color: var(--hi); }
+
+.field-optional { font-weight: 500; color: var(--sub); opacity: 0.9; }
+.auth-email-caption { margin-top: 4px; margin-bottom: 2px; }
+.auth-find-link { display: block; margin: 6px auto 0; text-align: center; color: var(--hi); font-size: 13px; }
+
+/* 계정 카드: 관리자 배지 */
+.account-badges { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; max-width: 72%; }
+.account-badges .account-badge { max-width: 100%; min-width: 0; }
+.admin-badge {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #FFFFFF;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* 관리자 삭제 버튼 (글 · 댓글 · 프로필) */
+.admin-delete-btn { color: var(--danger); border-color: var(--danger); font-weight: 700; }
+.admin-comment-delete { font-weight: 800; }
+.admin-profile-delete { font-size: 13.5px; padding-left: 8px; padding-right: 8px; }
+
+/* 아이디 / 비밀번호 찾기 모달 */
+.find-account-card { max-width: 460px; }
+.find-account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+.find-account-head .form-title { flex: 1; min-width: 0; }
+.find-close { flex: 0 0 auto; }
+.find-account-body { gap: 4px; padding-top: 8px; }
+.find-section { display: flex; flex-direction: column; gap: 2px; padding: 10px 0 14px; border-bottom: 1px solid var(--line); }
+.find-section:last-child { border-bottom: none; padding-bottom: 4px; }
+.find-section-title { margin: 0 0 4px; }
+.find-caption { margin-top: 0; margin-bottom: 2px; }
+.find-section .input { margin-top: 4px; }
+.find-reset-btn { margin-top: 10px; gap: 6px; }
+.find-account-message { margin-top: 10px; white-space: pre-line; }
+.find-account-message.is-ok { background: var(--st-clear-bg); }
+.find-account-message.is-notice { background: var(--hi-soft); }
+.find-help { font-size: 12.5px; line-height: 1.6; color: var(--sub); margin: 2px 0 10px; white-space: pre-line; }
+.find-mail-link { align-self: flex-start; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 9px 12px; }

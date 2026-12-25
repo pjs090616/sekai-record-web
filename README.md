@@ -1,7 +1,7 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.4.2)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.5.0)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
-Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함)
+Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
@@ -18,7 +18,7 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #0D1B2A · 상대 경로)
-├── sw.js                      Service Worker (정적 자산 + songs_kr.json · constants · jackets · song_meta 오프라인 캐시, v1.4.2)
+├── sw.js                      Service Worker (정적 자산 + songs_kr.json · constants · jackets · song_meta 오프라인 캐시, v1.5.0)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
@@ -36,11 +36,22 @@ sekai-record-pwa/
 ```
 
 ### 4. 계정 · 공유 (실시간 공유) — v1.4.2 설정 탭(계정 카드 · 내 공유 카드)
-- **계정 (아이디 + 비밀번호)**: **설정** 탭의 **"계정"** 카드에서 **로그인 / 회원가입**을 고르고 아이디·비밀번호로 로그인합니다. 로그인하지 않아도 **"비회원으로 계속"** 버튼으로 그대로 사용할 수 있어요.
-  - 아이디는 앞뒤 공백을 지우고 소문자로 맞춘 뒤 `영문 소문자 · 숫자 · _ . -` 3~20자.
-  - 내부적으로는 `{아이디}@sekai-record.app` 합성 이메일로 Firebase **Email/Password** 로그인을 합니다. 화면에는 아이디만 보여 주며, Android 앱과 같은 규칙이라 **같은 계정으로 기록을 주고받습니다**.
+- **계정 (아이디 + 이메일 + 비밀번호 · v1.5.0)**: **설정** 탭의 **"계정"** 카드에서 **로그인 / 회원가입**을 고르고 로그인합니다. 로그인하지 않아도 **"비회원으로 계속"** 버튼으로 그대로 사용할 수 있어요.
+  - **회원가입 폼** (v1.5.0): **아이디**(`영문 소문자 · 숫자 · _ . -` 3~20자) + **이메일**(복구용 · 필수 검증) + **비밀번호**(6자 이상) + 비밀번호 확인.
+  - 신규 가입은 Firebase Auth `createUserWithEmailAndPassword(실제 이메일, 비밀번호)` 로 계정을 만듭니다. 그래서 **비밀번호를 잊었을 때 실제 이메일로 재설정 메일**을 받을 수 있어요.
+  - 가입 직후 `accountIndex/{아이디}` (`uid · loginId · email · createdAt`) 와 `accountRecovery/{uid}` (`uid · loginId · email · updatedAt`) 문서를 만들어 **아이디 ↔ 이메일** 을 연결합니다. 이미 있는 아이디면 *"이미 사용 중인 아이디예요."*
+  - **로그인 입력란: `아이디 또는 이메일`** — `@`가 있으면 그대로 Firebase 이메일로 로그인하고, 없으면 `accountIndex/{아이디}` 에서 이메일을 찾아 로그인합니다. 문서가 없는 **기존 구계정(`pjs_0616` 포함)** 은 `{아이디}@sekai-record.app` 합성 이메일로 폴백해서 **절대 깨지지 않습니다**.
+  - **비밀번호 보기/숨기기 눈 버튼**: 로그인 비밀번호 · 회원가입 비밀번호 · 비밀번호 확인 입력란 오른쪽의 눈 아이콘(`aria-label="비밀번호 보기"` ↔ `"비밀번호 숨기기"`)으로 `password` ↔ `text` 를 바꿉니다.
+  - **아이디 / 비밀번호 찾기** (로그인 폼 아래 링크 → 모달):
+    - **비밀번호 재설정**: 아이디 또는 이메일 입력 → 실제 이메일이면 Firebase `sendPasswordResetEmail` 로 재설정 메일 발송. 기존 아이디 전용(`@sekai-record.app`) 계정이거나 없는 아이디면 *"기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. pjs.852412@gmail.com으로 문의해 주세요."*
+    - **아이디 찾기 안내**: 개인정보 보호상 전체 계정 목록 조회는 관리자 전용이라, 가입한 이메일로 그대로 로그인하거나 위 비밀번호 재설정으로 복구하고, 아이디 확인이 필요하면 `pjs.852412@gmail.com` 으로 문의하도록 안내합니다.
+  - 화면에는 아이디만 보여 주며, Android 앱과 같은 규칙 · 같은 스키마라 **같은 계정으로 기록을 주고받습니다**.
   - 비밀번호는 6자 이상. **로그인하지 않아도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있습니다.**
-  - 로그인하면 **`@아이디 로그인 중`** 과 **로그아웃** 이 보입니다.
+  - 로그인하면 **`@아이디 로그인 중`** 과 **로그아웃** 이 보입니다. 관리자(`pjs_0616` = `pjs_0616@sekai-record.app`)로 로그인하면 옆에 조그만 **`관리자`** 배지가 붙습니다.
+- **관리자 기능 (v1.5.0 · `pjs_0616` 전용)**: 로그인 이메일이 `pjs_0616@sekai-record.app`(소문자 비교)이면 관리자입니다. 실제 권한은 항상 Firestore 규칙 `isAdmin()` 이 서버에서 판단하고, UI 는 그때만 버튼을 보여 줍니다.
+  - **커뮤 → 게시판** 글 상세: 다른 사람 글에도 빨간 **`관리자 삭제`** 버튼 → 확인 후 `posts/{postId}` 삭제(댓글 · 좋아요는 best-effort 정리).
+  - **커뮤 → 게시판** 댓글: 다른 사람 댓글에도 **`삭제`** 버튼 → 확인 후 삭제 + `commentCount` 갱신.
+  - **커뮤 → 공개 프로필** 상세: 다른 사람 프로필에도 빨간 **`관리자: 프로필 삭제`** 버튼 → 확인 후 `profiles/{uid}` 삭제.
 - **내 기록 올리기 (동기화)**: 로그인 후 누르면 내 프로필과 기록한 채보를 `profiles/{uid}` 에 올리고, 처음에는 6자리 **친구 코드**(0·O·1·I 를 뺀 대문자·숫자, 1탭 복사 + `?friend=CODE` 링크 공유)를 만듭니다.
   **"전체 공개 목록에 표시" 토글**, **"내 공유 데이터 삭제"**, 마지막 동기화 시각.
 - **서버 기록 불러오기**: 새 기기에서 같은 아이디로 로그인한 뒤 누르면 서버에 저장된 내 프로필과 채보 기록을 이 기기로 가져와 병합합니다. (Android 앱과 기록을 주고받을 때도 사용)
@@ -146,41 +157,57 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.3.0)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.5.0 · 2026-12-25 Firebase 콘솔에 게시된 규칙과 동일)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
 //
+// 관리자
+//   · isAdmin(): 로그인한 계정의 이메일이 pjs_0616@sekai-record.app 일 때만 참.
+//     앱(안드로이드 · 웹앱)의 관리자 계정(pjs_0616)과 같은 값이며, 실제 권한은 항상 이 규칙이 서버에서 판단한다.
+//     (UI 의 관리자 버튼은 이 이메일로 로그인했을 때만 보여 주는 표시일 뿐이다)
+//
 // 컬렉션
 //   1) profiles/{userId}
-//      1인 1문서(아이디 + 비밀번호 계정의 uid). 문서에는 프로필 · 요약 통계 · 최근 플레이 10건 ·
-//      사용자가 직접 기록한 채보(최대 400건) · 프로필 사진(photoData, 160×160 JPEG data URL ≤ 65,000자)만 들어갑니다.
-//      · 읽기: "전체 공개 목록에 표시"(isPublic == true)를 켠 프로필은 누구나 읽을 수 있고,
-//              본인은 공개 여부와 관계없이 항상 자기 문서를 읽을 수 있습니다.
-//      · 쓰기: 본인(로그인한 계정)만 만들기 · 수정 · 삭제할 수 있습니다.
-//   2) posts/{postId}  (v1.3.0 커뮤니티 게시판)
+//      1인 1문서(계정 uid). 프로필 · 요약 통계 · 최근 플레이 10건 · 사용자가 직접 기록한 채보(최대 400건) ·
+//      프로필 사진(photoData, 160×160 JPEG data URL ≤ 65,000자)만 들어갑니다.
+//      · 읽기: "전체 공개 목록에 표시"(isPublic == true)를 켠 프로필은 누구나, 본인은 항상, 관리자는 모두.
+//      · 쓰기: 본인만 만들기 · 수정할 수 있습니다.
+//      · 삭제: 본인 또는 관리자.
+//   2) accountIndex/{loginId}  (v1.5.0 아이디 → 이메일 조회 · 아이디 중복 방지)
+//      { uid, loginId, email, createdAt }
+//      · get(단건 읽기): 누구나 — 로그인 · 비밀번호 찾기에서 아이디로 이메일을 찾을 때 쓴다. (목록 list 는 관리자만)
+//      · 만들기: 로그인한 본인 uid 로만, loginId 가 문서 id 와 같고 email 이 문자열일 때.
+//      · 수정 · 삭제: 본인 또는 관리자.
+//   3) accountRecovery/{userId}  (v1.5.0 이메일로 로그인한 계정의 아이디 확인)
+//      { uid, loginId, email, updatedAt }
+//      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
+//      · 삭제: 본인 또는 관리자.
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 · 카테고리 5종 중 하나
 //      · 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
-//      · 삭제: 글쓴이 본인
-//   3) posts/{postId}/comments/{commentId}
-//      · 읽기: 누구나
-//      · 만들기: 로그인 + authorUid == 본인 uid + 본문 1~400자
-//      · 삭제: 댓글 쓴이 본인
-//   4) posts/{postId}/likes/{uid}
-//      · 읽기: 누구나 · 만들기/삭제: 로그인 + 문서 id(uid) == 본인 uid
+//      · 삭제: 글쓴이 본인 또는 관리자
+//   5) posts/{postId}/comments/{commentId}
+//      · 읽기: 누구나  · 만들기: 로그인 + authorUid == 본인 uid + 본문 1~400자
+//      · 삭제: 댓글 쓴이 본인 또는 관리자
+//   6) posts/{postId}/likes/{uid}
+//      · 읽기: 누구나 · 만들기/삭제: 로그인 + 문서 id(uid) == 본인 uid, 또는 관리자
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isAdmin() {
+      return request.auth != null
+             && request.auth.token.email == 'pjs_0616@sekai-record.app';
+    }
+
     match /profiles/{userId} {
-
-      // ---------- 읽기 ----------
       allow read: if resource.data.isPublic == true
-                  || (request.auth != null && request.auth.uid == userId);
+                  || (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
 
-      // ---------- 만들기 · 수정 (본인만) ----------
       allow create, update: if request.auth != null
                             && request.auth.uid == userId
                             && request.resource.data.uid == userId
@@ -201,16 +228,35 @@ service cloud.firestore {
                             && request.resource.data.updatedAt is string
                             && (!('photoData' in request.resource.data) || (request.resource.data.photoData is string && request.resource.data.photoData.size() <= 65000));
 
-      // ---------- 삭제 (본인만) ----------
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow delete: if (request.auth != null && request.auth.uid == userId)
+                    || isAdmin();
+    }
+
+    match /accountIndex/{loginId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.loginId == loginId
+                    && request.resource.data.email is string;
+      allow update, delete: if request.auth != null
+                            && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    match /accountRecovery/{userId} {
+      allow read: if (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
+      allow create, update: if request.auth != null
+                            && request.auth.uid == userId
+                            && request.resource.data.uid == userId
+                            && request.resource.data.email is string;
+      allow delete: if (request.auth != null && request.auth.uid == userId)
+                    || isAdmin();
     }
 
     match /posts/{postId} {
-
-      // ---------- 읽기: 누구나 ----------
       allow read: if true;
 
-      // ---------- 만들기: 로그인 + 글쓴이 본인 + 제목/본문/카테고리 형식 ----------
       allow create: if request.auth != null
                     && request.resource.data.authorUid == request.auth.uid
                     && request.resource.data.title is string
@@ -221,7 +267,6 @@ service cloud.firestore {
                     && request.resource.data.body.size() <= 1000
                     && request.resource.data.category in ['자랑','질문','잡담','친구모집','이벤트런'];
 
-      // ---------- 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수만 ----------
       allow update: if request.auth != null
                     && (
                       (resource.data.authorUid == request.auth.uid
@@ -229,42 +274,39 @@ service cloud.firestore {
                       || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount','commentCount','updatedAt'])
                     );
 
-      // ---------- 삭제: 글쓴이 본인 ----------
-      allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid;
+      allow delete: if (request.auth != null && resource.data.authorUid == request.auth.uid)
+                    || isAdmin();
 
       match /comments/{commentId} {
-
-        // ---------- 읽기: 누구나 ----------
         allow read: if true;
 
-        // ---------- 만들기: 로그인 + 댓글 쓴이 본인 + 본문 1~400자 ----------
         allow create: if request.auth != null
                       && request.resource.data.authorUid == request.auth.uid
                       && request.resource.data.body is string
                       && request.resource.data.body.size() >= 1
                       && request.resource.data.body.size() <= 400;
 
-        // ---------- 삭제: 댓글 쓴이 본인 ----------
-        allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid;
+        allow delete: if (request.auth != null && resource.data.authorUid == request.auth.uid)
+                      || isAdmin();
       }
 
       match /likes/{uid} {
-
-        // ---------- 읽기: 누구나 ----------
         allow read: if true;
-
-        // ---------- 만들기 · 삭제: 문서 id(uid) 가 본인 uid 일 때만 ----------
-        allow create, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, delete: if (request.auth != null && request.auth.uid == uid)
+                              || isAdmin();
       }
     }
   }
 }
 ```
 
+- **v1.5.0 규칙**은 2026-12-25 Firebase 콘솔에 게시되어 실서버에서 확인했습니다. (`/posts?pageSize=1` 200 · `/accountIndex/probe-nonexistent-check` 404 · `/accountRecovery/...` 403 · `/profiles/...` 403)
 - 공개 목록과 친구 코드 검색은 모두 `where('isPublic', '==', true)` 조건을 붙인 쿼리라서 위 규칙과 정확히 맞물립니다. (복합 색인 불필요)
 - "전체 공개 목록에 표시"를 끄면 문서는 본인만 볼 수 있고, 목록·코드 검색에서도 보이지 않습니다.
-- 계정은 아이디 + 비밀번호(내부적으로 합성 이메일)로 로그인하므로, 기기를 바꿔도 같은 아이디·비밀번호로 로그인한 뒤 **"서버 기록 불러오기"** 로 저장된 기록을 가져올 수 있습니다.
-- Firebase Console 의 Authentication → Users 에서 확인되는 이메일은 `{아이디}@sekai-record.app` 형태의 합성 이메일입니다. (화면에는 아이디만 보입니다)
+- **v1.5.0 계정 구조**: 신규 가입자는 실제 이메일로 Firebase Auth 계정을 만들고 `accountIndex/{아이디}`(get 공개 — 아이디로 이메일을 찾을 때만, 목록은 관리자만) · `accountRecovery/{uid}`(본인 · 관리자만 읽기)에 연결 정보를 저장합니다. 기존 `@sekai-record.app` 합성 이메일 계정은 그대로 로그인됩니다.
+- **관리자(`pjs_0616@sekai-record.app`)**: `profiles` · `posts` · `comments` · `likes` 삭제와 `accountIndex` 목록 · `accountRecovery` 읽기가 허용됩니다. 관리자 이메일을 Firebase Console → Authentication → Users 에서 확인해 두면 됩니다.
+- 계정은 아이디(또는 가입한 이메일) + 비밀번호로 로그인하므로, 기기를 바꿔도 같은 계정으로 로그인한 뒤 **"서버 기록 불러오기"** 로 저장된 기록을 가져올 수 있습니다.
+- Firebase Console 의 Authentication → Users 에서 확인되는 이메일은 신규 가입자는 **실제 이메일**, 기존 가입자는 `{아이디}@sekai-record.app` 형태의 합성 이메일입니다.
 
 ---
 
@@ -290,7 +332,7 @@ service cloud.firestore {
 - **최근 기록 타임라인**: playLogs 최신 12건 (난이도 · 곡명 · 상태 · 스코어 · 계산 정확도 · 상대 시간 · 메모)
 
 ### 3. 설정
-- **계정**: 로그인 / 회원가입(아이디 + 비밀번호) · 비회원으로 계속 · `@아이디 로그인 중` · 내 기록 올리기(동기화) · 서버 기록 불러오기 · 로그아웃 (v1.4.2 프로필 탭에서 이동)
+- **계정**: 로그인 / 회원가입(아이디 + 이메일 + 비밀번호 · v1.5.0) · 비밀번호 보기 눈 버튼 · 아이디 / 비밀번호 찾기 · 비회원으로 계속 · `@아이디 로그인 중`(관리자는 `관리자` 배지) · 내 기록 올리기(동기화) · 서버 기록 불러오기 · 로그아웃 (v1.4.2 프로필 탭에서 이동)
 - **내 공유 카드**: 공개 / 비공개 상태 · 친구 코드 · `?friend=CODE` 링크 공유 · 전체 공개 목록 토글 · 내 공유 데이터 삭제 · 거병/문어 점수 · 아바타 미리보기(읽기 전용, 사진 변경 버튼 없음)
 - **JSON 백업 / 복원**: Android 앱의 `SekaiData` JSON과 **100% 호환**
   - 내보내기(`sekai-record-backup-YYYY-MM-DD.json`) · 클립보드 복사 · 파일에서 복원(검증 + 확인 대화상자)
@@ -351,7 +393,7 @@ python3 -m http.server 8000
 
 1. `data/songs_kr.json` 을 새 한섭 전곡 DB로 교체합니다. (형식: `[{ "id", "title", "altTitle", "artist", "unit", "difficulties": { "EASY": 8, ... } }, ...]`)
 2. `js/logic.js` 의 `CATALOG_VERSION` 을 올립니다. (예: `1` → `2`) → 사용자 앱이 열릴 때 비파괴 병합을 다시 수행합니다.
-3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.4.1` → `v1.4.2`) → 새 파일을 캐시로 내려받습니다.
+3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.4.2` → `v1.5.0`) → 새 파일을 캐시로 내려받습니다.
    `data/constants.json` · `data/jackets.json` · `data/song_meta.json` 도 바꿨다면 함께 버전을 올려야 새 파일이 캐시에 반영됩니다.
 4. 커밋 · 푸시하면 끝. (앱을 두 번 열면 새 버전으로 바뀝니다)
 

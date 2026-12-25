@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.4.2';
+  var APP_VERSION = '1.5.0';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -1818,6 +1818,14 @@
   var USERNAME_PATTERN = /^[a-z0-9_.-]{3,20}$/;
   var MIN_PASSWORD_LENGTH = 6;
   var MAX_PASSWORD_LENGTH = 72;
+  /** v1.5.0 관리자 계정 — Firestore 규칙 isAdmin() 과 같은 값 (UI 는 이 이메일일 때만 관리자 버튼을 보여 준다) */
+  var ADMIN_USERNAME = 'pjs_0616';
+  var ADMIN_EMAIL = 'pjs_0616@sekai-record.app';
+  /** 실제 복구용 이메일 형식 (도메인에 점이 있는 일반적인 이메일 · 연속 점·빈 도메인 조각 불가) */
+  var REAL_EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}$/;
+  /** v1.5.0 아이디 / 비밀번호 찾기 안내 문구 (Android v1.5 와 동일) */
+  var PASSWORD_RESET_LEGACY_MESSAGE = '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. pjs.852412@gmail.com으로 문의해 주세요.';
+  var FIND_USERNAME_HELP = '가입한 이메일로 그대로 로그인하거나, 위 비밀번호 재설정으로 계정을 복구할 수 있어요. 아이디 확인이 필요하면 pjs.852412@gmail.com으로 문의해 주세요.';
 
   /** 아이디는 앞뒤 공백을 지우고 소문자로 맞춘다. */
   function normalizeUsername(value) {
@@ -1840,6 +1848,94 @@
 
   function isValidPassword(password) {
     return typeof password === 'string' && password.length >= MIN_PASSWORD_LENGTH && password.length <= MAX_PASSWORD_LENGTH;
+  }
+
+  // ---- v1.5.0 이메일 · 로그인 식별자 · 관리자
+
+  /** 이메일은 앞뒤 공백을 지우고 소문자로 맞춘다. */
+  function normalizeEmail(value) {
+    return String(value == null ? '' : value).trim().toLowerCase();
+  }
+
+  /** 앱이 Firebase Auth 에서 쓰는 합성 이메일({아이디}@sekai-record.app) 인지 (앞부분이 아이디 형식일 때만) */
+  function isLegacyEmail(email) {
+    var e = normalizeEmail(email);
+    if (e.length <= EMAIL_DOMAIN.length + 1 || e.slice(-(EMAIL_DOMAIN.length + 1)) !== '@' + EMAIL_DOMAIN) return false;
+    return USERNAME_PATTERN.test(e.slice(0, e.length - EMAIL_DOMAIN.length - 1));
+  }
+
+  /** 이메일 도메인이 앱 합성 도메인(@sekai-record.app)인지 (앞부분 형식과 무관) */
+  function hasLegacyDomain(email) {
+    var e = normalizeEmail(email);
+    return e.length > EMAIL_DOMAIN.length + 1 && e.slice(-(EMAIL_DOMAIN.length + 1)) === '@' + EMAIL_DOMAIN;
+  }
+
+  /** 회원가입 때 넣는 실제 복구용 이메일인지 (합성 이메일 · 형식 오류는 불가) */
+  function isValidEmail(value) {
+    var e = normalizeEmail(value);
+    if (!e || e.length > 254) return false;
+    if (hasLegacyDomain(e)) return false;
+    return REAL_EMAIL_PATTERN.test(e);
+  }
+
+  /** 회원가입 이메일 검증. 문제가 있으면 한국어 안내 문구, 없으면 null. */
+  function emailError(email) {
+    var e = normalizeEmail(email);
+    if (e === '') return '이메일을 입력해 주세요.';
+    if (hasLegacyDomain(e)) return '복구용 이메일에는 @sekai-record.app 주소를 쓸 수 없어요. 실제로 받을 수 있는 이메일을 입력해 주세요.';
+    if (!isValidEmail(e)) return '이메일 형식이 올바르지 않아요. 예: name@example.com';
+    return null;
+  }
+
+  /** 관리자 계정 이메일인지 (Firestore 규칙의 isAdmin() 과 같은 기준, 소문자 비교) */
+  function isAdminEmail(email) {
+    return normalizeEmail(email) === ADMIN_EMAIL;
+  }
+
+  /**
+   * 로그인 · 계정 찾기 입력을 해석한다.
+   * '@'가 있으면 이메일 그대로, 없으면 아이디로 보고 소문자로 정리한다.
+   */
+  function parseLoginIdentifier(value) {
+    var raw = String(value == null ? '' : value).trim();
+    if (raw.indexOf('@') >= 0) return { kind: 'email', value: raw.toLowerCase() };
+    return { kind: 'username', value: normalizeUsername(raw) };
+  }
+
+  /** 로그인 입력 검증. 문제가 있으면 안내 문구, 없으면 null. */
+  function loginIdentifierError(value) {
+    var raw = String(value == null ? '' : value).trim();
+    if (raw === '') return '아이디 또는 이메일을 입력해 주세요.';
+    var p = parseLoginIdentifier(raw);
+    if (p.kind === 'email') {
+      if (hasLegacyDomain(p.value)) {
+        var local = p.value.slice(0, p.value.length - EMAIL_DOMAIN.length - 1);
+        return isValidUsername(local) ? null : '아이디 또는 이메일을 올바르게 입력해 주세요.';
+      }
+      if (p.value.length > 254 || !REAL_EMAIL_PATTERN.test(p.value)) return '이메일 형식이 올바르지 않아요. 예: name@example.com';
+      return null;
+    }
+    return usernameError(p.value);
+  }
+
+  /** accountIndex/{loginId} 에 저장하는 문서 (v1.5.0 · Firestore 규칙과 같은 필드) */
+  function buildAccountIndexDoc(uid, loginId, email, nowIso) {
+    return {
+      uid: String(uid == null ? '' : uid),
+      loginId: normalizeUsername(loginId),
+      email: normalizeEmail(email),
+      createdAt: nowIso || new Date().toISOString()
+    };
+  }
+
+  /** accountRecovery/{uid} 에 저장하는 문서 (v1.5.0 · Firestore 규칙과 같은 필드) */
+  function buildAccountRecoveryDoc(uid, loginId, email, nowIso) {
+    return {
+      uid: String(uid == null ? '' : uid),
+      loginId: normalizeUsername(loginId),
+      email: normalizeEmail(email),
+      updatedAt: nowIso || new Date().toISOString()
+    };
   }
 
   /** 아이디 검증. 문제가 있으면 한국어 안내 문구, 없으면 null. (Android ShareLogic.usernameError 와 같은 문구) */
@@ -2211,6 +2307,10 @@
     INQUIRY_EMAIL: INQUIRY_EMAIL,
     CATALOG_PATH: CATALOG_PATH,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
+    ADMIN_USERNAME: ADMIN_USERNAME,
+    ADMIN_EMAIL: ADMIN_EMAIL,
+    PASSWORD_RESET_LEGACY_MESSAGE: PASSWORD_RESET_LEGACY_MESSAGE,
+    FIND_USERNAME_HELP: FIND_USERNAME_HELP,
     MIN_PASSWORD_LENGTH: MIN_PASSWORD_LENGTH,
     MAX_PASSWORD_LENGTH: MAX_PASSWORD_LENGTH,
     SHARE_CODE_ALPHABET: SHARE_CODE_ALPHABET,
@@ -2374,6 +2474,15 @@
     usernameError: usernameError,
     usernameToEmail: usernameToEmail,
     isValidPassword: isValidPassword,
+    normalizeEmail: normalizeEmail,
+    isLegacyEmail: isLegacyEmail,
+    isValidEmail: isValidEmail,
+    emailError: emailError,
+    isAdminEmail: isAdminEmail,
+    parseLoginIdentifier: parseLoginIdentifier,
+    loginIdentifierError: loginIdentifierError,
+    buildAccountIndexDoc: buildAccountIndexDoc,
+    buildAccountRecoveryDoc: buildAccountRecoveryDoc,
 
     sanitizePhotoData: sanitizePhotoData,
     hasPhotoData: hasPhotoData,

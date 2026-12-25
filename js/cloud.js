@@ -4,9 +4,14 @@
  * - Firebase v10 compat SDK 를 필요할 때만 공식 gstatic CDN 에서 불러온다.
  *   (인터넷이 없거나 CDN 에 닿지 않아도 앱은 기록 저장 · 통계 · 설정이 그대로 동작한다.)
  * - 계정: 아이디 + 비밀번호 회원가입 / 로그인 (Firebase Email/Password Auth).
- *   · 아이디는 소문자로 정리한 뒤 `{아이디}@sekai-record.app` 합성 이메일로 바꿔 로그인한다.
- *     (화면에는 아이디만 보여 주고 합성 이메일 도메인은 알리지 않는다. Android 앱과 같은 규칙)
- *   · 로그인 전에도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있다.
+ *   · v1.4 이하 가입자는 `{아이디}@sekai-record.app` 합성 이메일을 쓴다 (구계정 호환, 그대로 로그인).
+ *   · v1.5.0 부터 신규 가입자는 회원가입 때 적은 실제 복구용 이메일로 Firebase Auth 계정을 만든다.
+ *     → 비밀번호 재설정 메일을 실제로 받을 수 있다.
+ *   · accountIndex/{loginId}  { uid, loginId, email, createdAt }   아이디 → 이메일 조회용 (get 공개)
+ *   · accountRecovery/{uid}   { uid, loginId, email, updatedAt }   이메일 로그인한 계정의 아이디 확인용 (본인 · 관리자)
+ *   · 로그인 입력란: '@'가 있으면 이메일 그대로, 없으면 accountIndex 조회 → 없으면 구계정 합성 이메일로 로그인.
+ * - v1.5.0 관리자: 이메일이 pjs_0616@sekai-record.app 인 계정 (실제 권한은 Firestore 규칙 isAdmin() 이 서버에서 막는다)
+ *   · 다른 사람 글 · 댓글 · 공개 프로필 삭제 (UI 는 isAdmin 일 때만 버튼을 보여 준다)
  * - Firestore 컬렉션: profiles/{uid}
  *   { uid, shareCode, nickname, rank, favoriteUnit, favoriteCharacter, bio, isPublic,
  *     stats { totalSongs, recordedCharts, clearCount, fcCount, apCount },
@@ -53,6 +58,9 @@
   var PUBLIC_LIST_SHOW = 30;
 
   var EMAIL_DOMAIN = 'sekai-record.app';
+  var ADMIN_EMAIL = 'pjs_0616@sekai-record.app';
+  var ACCOUNT_INDEX_COLLECTION = 'accountIndex';
+  var ACCOUNT_RECOVERY_COLLECTION = 'accountRecovery';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
 
@@ -76,6 +84,10 @@
 
   var MESSAGES = {
     'auth/email-already-in-use': '이미 사용 중인 아이디예요.',
+    'username-taken': '이미 사용 중인 아이디예요.',
+    'invalid-email': '이메일 형식이 올바르지 않아요. 예: name@example.com',
+    'empty-reset': '아이디 또는 이메일을 입력해 주세요.',
+    'auth/missing-email': '이메일을 입력해 주세요.',
     'auth/invalid-credential': '아이디 또는 비밀번호가 맞지 않아요.',
     'auth/user-not-found': '아이디 또는 비밀번호가 맞지 않아요.',
     'auth/wrong-password': '아이디 또는 비밀번호가 맞지 않아요.',
@@ -120,7 +132,7 @@
   // ---------------------------------------------------------------- 로컬 공유 설정 (localStorage)
 
   function defaultMeta() {
-    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '' };
+    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '', email: '' };
   }
 
   function readMetaRaw() {
@@ -151,6 +163,7 @@
     m.lastSyncedAt = typeof o.lastSyncedAt === 'number' && isFinite(o.lastSyncedAt) ? o.lastSyncedAt : 0;
     m.uid = typeof o.uid === 'string' ? o.uid : '';
     m.username = typeof o.username === 'string' ? o.username : '';
+    m.email = typeof o.email === 'string' ? o.email : '';
     return m;
   }
 
@@ -163,6 +176,7 @@
     if (typeof p.lastSyncedAt === 'number') m.lastSyncedAt = p.lastSyncedAt;
     if (typeof p.uid === 'string') m.uid = p.uid;
     if (typeof p.username === 'string') m.username = p.username;
+    if (typeof p.email === 'string') m.email = p.email;
     return writeMeta(m);
   }
 
@@ -285,14 +299,73 @@
     return normalizeUsernameInput(s.slice(0, at));
   }
 
-  /** 현재 로그인한 계정 { uid, username } 또는 null. (세션 확인 전에는 로컬 메타의 마지막 로그인을 쓴다) */
+  function liteLogicFn(name) {
+    var L = liteLogic();
+    return (L && typeof L[name] === 'function') ? L[name] : null;
+  }
+
+  function normalizeEmailInput(value) {
+    var fn = liteLogicFn('normalizeEmail');
+    if (fn) return fn(value);
+    return String(value == null ? '' : value).trim().toLowerCase();
+  }
+
+  function isLegacyEmailInput(email) {
+    var fn = liteLogicFn('isLegacyEmail');
+    if (fn) return fn(email);
+    var e = normalizeEmailInput(email);
+    return e.length > EMAIL_DOMAIN.length + 1 && e.slice(-(EMAIL_DOMAIN.length + 1)) === '@' + EMAIL_DOMAIN;
+  }
+
+  function isAdminEmailInput(email) {
+    var fn = liteLogicFn('isAdminEmail');
+    if (fn) return fn(email);
+    return normalizeEmailInput(email) === ADMIN_EMAIL;
+  }
+
+  function isValidEmailInput(email) {
+    var fn = liteLogicFn('isValidEmail');
+    if (fn) return fn(email);
+    return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmailInput(email)) && !isLegacyEmailInput(email);
+  }
+
+  function parseLoginInput(value) {
+    var fn = liteLogicFn('parseLoginIdentifier');
+    if (fn) return fn(value);
+    var raw = String(value == null ? '' : value).trim();
+    if (raw.indexOf('@') >= 0) return { kind: 'email', value: raw.toLowerCase() };
+    return { kind: 'username', value: normalizeUsernameInput(raw) };
+  }
+
+  /** 합성 이메일({아이디}@sekai-record.app) 계정이면 아이디 부분을 돌려준다. 실제 이메일이면 ''. */
+  function syntheticUsernameFromEmail(email) {
+    return isLegacyEmailInput(email) ? usernameFromEmail(email) : '';
+  }
+
+  function legacyResetMessage() {
+    var L = liteLogic();
+    return (L && L.PASSWORD_RESET_LEGACY_MESSAGE) || '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. pjs.852412@gmail.com으로 문의해 주세요.';
+  }
+
+  /**
+   * 현재 로그인한 계정 { uid, username, email, isAdmin } 또는 null.
+   * (세션 확인 전에는 로컬 메타의 마지막 로그인을 쓴다 · isAdmin 은 UI 용이고 실제 권한은 Firestore 규칙이 막는다)
+   */
   function currentUser() {
     var m = getMeta();
     if (fb && fb.auth && fb.auth.currentUser) {
       var u = fb.auth.currentUser;
-      return { uid: u.uid || '', username: usernameFromEmail(u.email) || m.username || '' };
+      var email = normalizeEmailInput(u.email || m.email || '');
+      return {
+        uid: u.uid || '',
+        username: syntheticUsernameFromEmail(email) || m.username || '',
+        email: email,
+        isAdmin: isAdminEmailInput(email)
+      };
     }
-    if (m.uid && m.username) return { uid: m.uid, username: m.username };
+    if (m.uid && (m.username || m.email)) {
+      return { uid: m.uid, username: m.username, email: m.email, isAdmin: isAdminEmailInput(m.email) };
+    }
     return null;
   }
 
@@ -300,8 +373,9 @@
   function applyAccountMeta(user, username) {
     var m = getMeta();
     var uid = (user && user.uid) || '';
-    var uname = usernameFromEmail(user && user.email) || username || '';
-    var patch = { uid: uid, username: uname };
+    var email = normalizeEmailInput((user && user.email) || '');
+    var uname = syntheticUsernameFromEmail(email) || normalizeUsernameInput(username || '') || m.username || '';
+    var patch = { uid: uid, username: uname, email: email };
     if (m.uid && uid && m.uid !== uid) {
       patch.shareCode = '';
       patch.shared = false;
@@ -309,35 +383,190 @@
       patch.lastSyncedAt = 0;
     }
     patchMeta(patch);
-    return { uid: uid, username: uname };
+    return { uid: uid, username: uname, email: email, isAdmin: isAdminEmailInput(email) };
   }
 
-  /** 회원가입: auth.createUserWithEmailAndPassword('{아이디}@sekai-record.app', 비밀번호) */
-  function signUp(username, password) {
-    var uname = normalizeUsernameInput(username);
-    if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
-    if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
-    var email = usernameToEmail(uname);
+  function accountIndexRef(f, loginId) {
+    return f.db.collection(ACCOUNT_INDEX_COLLECTION).doc(loginId);
+  }
+
+  function accountRecoveryRef(f, uid) {
+    return f.db.collection(ACCOUNT_RECOVERY_COLLECTION).doc(uid);
+  }
+
+  /** accountIndex/{loginId} 문서를 읽는다 (규칙상 누구나 get 가능). 없으면 null. */
+  function lookupAccountIndex(loginId) {
+    var id = normalizeUsernameInput(loginId);
+    if (!isValidUsernameInput(id)) return Promise.resolve(null);
     return loadSdk().then(function (f) {
-      return f.auth.createUserWithEmailAndPassword(email, password).then(function (cred) {
-        var user = (cred && cred.user) || f.auth.currentUser;
-        return applyAccountMeta(user, uname);
+      return accountIndexRef(f, id).get().then(function (snap) {
+        if (!snap || !snap.exists) return null;
+        var raw = (snap.data && snap.data()) || null;
+        if (!raw) return null;
+        return {
+          loginId: id,
+          uid: String(raw.uid || ''),
+          email: normalizeEmailInput(raw.email || ''),
+          createdAt: raw.createdAt || ''
+        };
       });
     }).catch(function (err) {
       throw normalizeError(err);
     });
   }
 
-  /** 로그인: auth.signInWithEmailAndPassword('{아이디}@sekai-record.app', 비밀번호) */
-  function signIn(username, password) {
+  /** 실제 이메일로 로그인한 계정의 아이디를 찾는다: 입력값 힌트 → accountRecovery/{uid} → 이메일 앞부분 */
+  function resolveUsernameForRealEmail(f, user, hintLoginId) {
+    var uid = (user && user.uid) || '';
+    var hint = normalizeUsernameInput(hintLoginId || '');
+    if (hint && isValidUsernameInput(hint)) return Promise.resolve(hint);
+    var email = (user && user.email) || '';
+    var fallback = usernameFromEmail(email) || 'user';
+    if (!uid || typeof accountRecoveryRef(f, uid).get !== 'function') return Promise.resolve(fallback);
+    return accountRecoveryRef(f, uid).get().then(function (snap) {
+      var raw = snap && snap.exists ? ((snap.data && snap.data()) || {}) : null;
+      var found = raw ? normalizeUsernameInput(raw.loginId || '') : '';
+      return (found && isValidUsernameInput(found)) ? found : fallback;
+    }, function () {
+      return fallback;
+    });
+  }
+
+  /**
+   * v1.5.0 회원가입
+   *   1) accountIndex/{아이디} 확인 → 이미 있으면 "이미 사용 중인 아이디예요."
+   *   2) Firebase Auth createUserWithEmailAndPassword(실제 이메일, 비밀번호)
+   *   3) accountIndex/{아이디} = { uid, loginId, email, createdAt }
+   *   4) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
+   */
+  function signUp(username, email, password) {
     var uname = normalizeUsernameInput(username);
     if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
+    var realEmail = normalizeEmailInput(email);
+    if (!realEmail) return Promise.reject(makeError('invalid-email', '이메일을 입력해 주세요.'));
+    if (!isValidEmailInput(realEmail)) {
+      var emailErrFn = liteLogicFn('emailError');
+      return Promise.reject(makeError('invalid-email', (emailErrFn && emailErrFn(realEmail)) || '이메일 형식이 올바르지 않아요. 예: name@example.com'));
+    }
     if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
-    var email = usernameToEmail(uname);
     return loadSdk().then(function (f) {
-      return f.auth.signInWithEmailAndPassword(email, password).then(function (cred) {
+      return accountIndexRef(f, uname).get().then(function (snap) {
+        if (snap && snap.exists) throw makeError('username-taken', '이미 사용 중인 아이디예요.');
+        return f.auth.createUserWithEmailAndPassword(realEmail, password);
+      }).then(function (cred) {
         var user = (cred && cred.user) || f.auth.currentUser;
-        return applyAccountMeta(user, uname);
+        var uid = (user && user.uid) || '';
+        var now = new Date().toISOString();
+        var indexDoc = { uid: uid, loginId: uname, email: realEmail, createdAt: now };
+        var recoveryDoc = { uid: uid, loginId: uname, email: realEmail, updatedAt: now };
+        return Promise.all([
+          accountIndexRef(f, uname).set(indexDoc),
+          accountRecoveryRef(f, uid).set(recoveryDoc)
+        ]).then(function () {
+          return applyAccountMeta(user, uname);
+        }, function (indexErr) {
+          // 인증 계정은 이미 만들어졌으므로 로그인 상태는 유지하고, 연결 정보 저장 실패를 알린다.
+          var acc = applyAccountMeta(user, uname);
+          acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
+          return acc;
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /**
+   * v1.5.0 로그인: 입력값에 '@'가 있으면 이메일 그대로,
+   * 없으면 아이디로 보고 accountIndex/{아이디} → 이메일, 없으면 구계정 합성 이메일({아이디}@sekai-record.app)로 로그인.
+   */
+  function signIn(identifier, password) {
+    var raw = String(identifier == null ? '' : identifier).trim();
+    var p = parseLoginInput(raw);
+    if (p.kind === 'username' && !isValidUsernameInput(p.value)) {
+      return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
+    }
+    if (p.kind === 'email' && !p.value) {
+      return Promise.reject(makeError('invalid-username', '아이디 또는 이메일을 입력해 주세요.'));
+    }
+    if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
+    return loadSdk().then(function (f) {
+      var emailPromise;
+      if (p.kind === 'email') {
+        emailPromise = Promise.resolve(p.value);
+      } else {
+        emailPromise = accountIndexRef(f, p.value).get().then(function (snap) {
+          var rawDoc = snap && snap.exists ? ((snap.data && snap.data()) || {}) : null;
+          var found = rawDoc && rawDoc.email ? normalizeEmailInput(rawDoc.email) : '';
+          return found || usernameToEmail(p.value);
+        }, function () {
+          // 조회 실패(오프라인 · 규칙 등)에도 구계정(pjs_0616 포함) 로그인은 깨지지 않게 합성 이메일로 시도한다.
+          return usernameToEmail(p.value);
+        });
+      }
+      return emailPromise.then(function (email) {
+        return f.auth.signInWithEmailAndPassword(email, password).then(function (cred) {
+          var user = (cred && cred.user) || f.auth.currentUser;
+          var targetEmail = normalizeEmailInput(email);
+          if (isLegacyEmailInput(targetEmail)) {
+            return applyAccountMeta(user, p.kind === 'username' ? p.value : usernameFromEmail(targetEmail));
+          }
+          return resolveUsernameForRealEmail(f, user, p.kind === 'username' ? p.value : '').then(function (uname) {
+            return applyAccountMeta(user, uname);
+          });
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /**
+   * v1.5.0 비밀번호 재설정 메일 요청.
+   * - '@' 없는 아이디 → accountIndex/{loginId} 조회 → email
+   * - 문서가 없거나 @sekai-record.app 합성 이메일 계정 → 자동 재설정 불가 안내 (sent: false, legacy: true)
+   * - 실제 이메일 → Firebase Auth sendPasswordResetEmail
+   * 결과: { sent, legacy?, notFound?, email?, message }
+   */
+  function requestPasswordReset(identifier) {
+    var raw = String(identifier == null ? '' : identifier).trim();
+    if (!raw) return Promise.reject(makeError('empty-reset', '아이디 또는 이메일을 입력해 주세요.'));
+    var p = parseLoginInput(raw);
+    return loadSdk().then(function (f) {
+      var emailPromise;
+      if (p.kind === 'email') {
+        if (isLegacyEmailInput(p.value)) {
+          return { sent: false, legacy: true, message: legacyResetMessage() };
+        }
+        if (!isValidEmailInput(p.value)) {
+          throw makeError('invalid-email', '이메일 형식이 올바르지 않아요. 예: name@example.com');
+        }
+        emailPromise = Promise.resolve(p.value);
+      } else {
+        if (!isValidUsernameInput(p.value)) {
+          throw makeError('invalid-username', '아이디는 3~20자의 영문 소문자, 숫자, 밑줄(_), 점(.), 하이픈(-)만 쓸 수 있어요.');
+        }
+        emailPromise = accountIndexRef(f, p.value).get().then(function (snap) {
+          var doc = snap && snap.exists ? ((snap.data && snap.data()) || {}) : null;
+          var email = doc && doc.email ? normalizeEmailInput(doc.email) : '';
+          if (!email || isLegacyEmailInput(email) || !isValidEmailInput(email)) return '';
+          return email;
+        });
+      }
+      return emailPromise.then(function (email) {
+        if (!email) return { sent: false, legacy: true, message: legacyResetMessage() };
+        return f.auth.sendPasswordResetEmail(email).then(function () {
+          return {
+            sent: true,
+            email: email,
+            message: '비밀번호 재설정 메일을 ' + email + ' 으로 보냈어요.\n받은편지함(스팸함 포함)을 확인해 주세요.'
+          };
+        }, function (err) {
+          if (err && err.code === 'auth/user-not-found') {
+            return { sent: false, notFound: true, email: email, message: '이 이메일로 가입된 계정을 찾지 못했어요. 이메일을 확인해 주세요.' };
+          }
+          throw err;
+        });
       });
     }).catch(function (err) {
       throw normalizeError(err);
@@ -349,7 +578,7 @@
     return loadSdk().then(function (f) {
       return f.auth.signOut();
     }).then(function () {
-      patchMeta({ uid: '', username: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
       return true;
     }).catch(function (err) {
       throw normalizeError(err);
@@ -363,7 +592,7 @@
     return loadSdk().then(function (f) {
       var u = f.auth.currentUser;
       if (u) return applyAccountMeta(u, m.username);
-      patchMeta({ uid: '', username: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
       return null;
     }).catch(function () {
       return currentUser();
@@ -436,7 +665,8 @@
         var codePromise = L.isValidShareCode(code) ? Promise.resolve(code) : generateUniqueCode(f);
         return codePromise.then(function (finalCode) {
           var profile = L.buildSharedProfile(data, {
-            username: usernameFromEmail(user.email) || meta.username || '',
+            // 합성 이메일 계정이면 아이디 부분, 실제 이메일 계정이면 로그인할 때 저장한 아이디(meta.username)
+            username: syntheticUsernameFromEmail(user.email) || meta.username || usernameFromEmail(user.email) || '',
             shareCode: finalCode,
             isPublic: isPublic,
             updatedAt: new Date().toISOString()
@@ -627,10 +857,66 @@
     });
   }
 
-  /** 게시글을 지운다 (본인 글만 규칙이 허용한다). */
+  /**
+   * 글의 댓글 · 좋아요 서브컬렉션을 best-effort 로 정리한다 (v1.5.0 · 관리자 삭제 포함).
+   * 규칙상 삭제 권한이 없거나(남의 댓글 · 좋아요) 오류가 나도 글 삭제 자체는 성공으로 둔다.
+   */
+  function cleanupPostChildren(f, postId) {
+    var subs = [COMMENTS_SUB, LIKES_SUB];
+    var tasks = subs.map(function (sub) {
+      try {
+        var root = postRef(f, postId);
+        if (!root || typeof root.collection !== 'function') return Promise.resolve();
+        var col = root.collection(sub);
+        if (!col || typeof col.limit !== 'function' || typeof col.get !== 'function') return Promise.resolve();
+        return col.limit(100).get().then(function (snap) {
+          var docs = [];
+          if (snap && !snap.empty && typeof snap.forEach === 'function') {
+            snap.forEach(function (d) { docs.push(d); });
+          }
+          return Promise.all(docs.map(function (d) {
+            try {
+              var target = root.collection(sub).doc(d.id);
+              if (!target || typeof target.delete !== 'function') return Promise.resolve();
+              return target.delete().then(function () {}, function () {});
+            } catch (e) { return Promise.resolve(); }
+          }));
+        }).then(function () {}, function () {});
+      } catch (e) {
+        return Promise.resolve();
+      }
+    });
+    return Promise.all(tasks).then(function () {}, function () {});
+  }
+
+  /** 게시글을 지운다 (본인 글 · 또는 관리자는 규칙이 허용 · 댓글·좋아요는 best-effort 정리). */
   function deletePost(postId) {
     return requireUser().then(function () {
-      return postRef(fb, postId).delete().then(function () { return true; });
+      return loadSdk().then(function (f) {
+        return postRef(f, postId).delete().then(function () {
+          return cleanupPostChildren(f, postId);
+        }).then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  // ---------------------------------------------------------------- 관리자 (v1.5.0 · 규칙 isAdmin())
+
+  /** 현재 로그인 계정이 관리자인지 (이메일 pjs_0616@sekai-record.app). 실제 권한은 Firestore 규칙이 막는다. */
+  function isAdmin() {
+    return !!(currentUser() && currentUser().isAdmin);
+  }
+
+  /** 관리자: 남의 공개 프로필 profiles/{uid} 를 삭제한다 (규칙 isAdmin() 허용). */
+  function adminDeleteProfile(uid) {
+    var target = String(uid == null ? '' : uid);
+    if (!target) return Promise.reject(makeError('invalid-argument', '삭제할 프로필이 없어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(COLLECTION).doc(target).delete().then(function () { return true; });
+      });
     }).catch(function (err) {
       throw normalizeError(err);
     });
@@ -748,10 +1034,16 @@
     COLLECTION: COLLECTION,
     POSTS_COLLECTION: POSTS_COLLECTION,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
+    ADMIN_EMAIL: ADMIN_EMAIL,
+    ACCOUNT_INDEX_COLLECTION: ACCOUNT_INDEX_COLLECTION,
+    ACCOUNT_RECOVERY_COLLECTION: ACCOUNT_RECOVERY_COLLECTION,
     loadSdk: loadSdk,
     currentUser: currentUser,
+    isAdmin: isAdmin,
+    lookupAccountIndex: lookupAccountIndex,
     signUp: signUp,
     signIn: signIn,
+    requestPasswordReset: requestPasswordReset,
     signOut: signOut,
     refreshAuthState: refreshAuthState,
     getMeta: getMeta,
@@ -766,6 +1058,7 @@
     createPost: createPost,
     updatePost: updatePost,
     deletePost: deletePost,
+    adminDeleteProfile: adminDeleteProfile,
     fetchMyLike: fetchMyLike,
     togglePostLike: togglePostLike,
     fetchComments: fetchComments,

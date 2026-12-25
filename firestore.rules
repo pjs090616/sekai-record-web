@@ -1,40 +1,56 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.3.0)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.5.0 · 2026-12-25 Firebase 콘솔에 게시된 규칙과 동일)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
 //
+// 관리자
+//   · isAdmin(): 로그인한 계정의 이메일이 pjs_0616@sekai-record.app 일 때만 참.
+//     앱(안드로이드 · 웹앱)의 관리자 계정(pjs_0616)과 같은 값이며, 실제 권한은 항상 이 규칙이 서버에서 판단한다.
+//     (UI 의 관리자 버튼은 이 이메일로 로그인했을 때만 보여 주는 표시일 뿐이다)
+//
 // 컬렉션
 //   1) profiles/{userId}
-//      1인 1문서(아이디 + 비밀번호 계정의 uid). 문서에는 프로필 · 요약 통계 · 최근 플레이 10건 ·
-//      사용자가 직접 기록한 채보(최대 400건) · 프로필 사진(photoData, 160×160 JPEG data URL ≤ 65,000자)만 들어갑니다.
-//      · 읽기: "전체 공개 목록에 표시"(isPublic == true)를 켠 프로필은 누구나 읽을 수 있고,
-//              본인은 공개 여부와 관계없이 항상 자기 문서를 읽을 수 있습니다.
-//      · 쓰기: 본인(로그인한 계정)만 만들기 · 수정 · 삭제할 수 있습니다.
-//   2) posts/{postId}  (v1.3.0 커뮤니티 게시판)
+//      1인 1문서(계정 uid). 프로필 · 요약 통계 · 최근 플레이 10건 · 사용자가 직접 기록한 채보(최대 400건) ·
+//      프로필 사진(photoData, 160×160 JPEG data URL ≤ 65,000자)만 들어갑니다.
+//      · 읽기: "전체 공개 목록에 표시"(isPublic == true)를 켠 프로필은 누구나, 본인은 항상, 관리자는 모두.
+//      · 쓰기: 본인만 만들기 · 수정할 수 있습니다.
+//      · 삭제: 본인 또는 관리자.
+//   2) accountIndex/{loginId}  (v1.5.0 아이디 → 이메일 조회 · 아이디 중복 방지)
+//      { uid, loginId, email, createdAt }
+//      · get(단건 읽기): 누구나 — 로그인 · 비밀번호 찾기에서 아이디로 이메일을 찾을 때 쓴다. (목록 list 는 관리자만)
+//      · 만들기: 로그인한 본인 uid 로만, loginId 가 문서 id 와 같고 email 이 문자열일 때.
+//      · 수정 · 삭제: 본인 또는 관리자.
+//   3) accountRecovery/{userId}  (v1.5.0 이메일로 로그인한 계정의 아이디 확인)
+//      { uid, loginId, email, updatedAt }
+//      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
+//      · 삭제: 본인 또는 관리자.
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 · 카테고리 5종 중 하나
 //      · 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
-//      · 삭제: 글쓴이 본인
-//   3) posts/{postId}/comments/{commentId}
-//      · 읽기: 누구나
-//      · 만들기: 로그인 + authorUid == 본인 uid + 본문 1~400자
-//      · 삭제: 댓글 쓴이 본인
-//   4) posts/{postId}/likes/{uid}
-//      · 읽기: 누구나 · 만들기/삭제: 로그인 + 문서 id(uid) == 본인 uid
+//      · 삭제: 글쓴이 본인 또는 관리자
+//   5) posts/{postId}/comments/{commentId}
+//      · 읽기: 누구나  · 만들기: 로그인 + authorUid == 본인 uid + 본문 1~400자
+//      · 삭제: 댓글 쓴이 본인 또는 관리자
+//   6) posts/{postId}/likes/{uid}
+//      · 읽기: 누구나 · 만들기/삭제: 로그인 + 문서 id(uid) == 본인 uid, 또는 관리자
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    function isAdmin() {
+      return request.auth != null
+             && request.auth.token.email == 'pjs_0616@sekai-record.app';
+    }
+
     match /profiles/{userId} {
-
-      // ---------- 읽기 ----------
       allow read: if resource.data.isPublic == true
-                  || (request.auth != null && request.auth.uid == userId);
+                  || (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
 
-      // ---------- 만들기 · 수정 (본인만) ----------
       allow create, update: if request.auth != null
                             && request.auth.uid == userId
                             && request.resource.data.uid == userId
@@ -55,16 +71,35 @@ service cloud.firestore {
                             && request.resource.data.updatedAt is string
                             && (!('photoData' in request.resource.data) || (request.resource.data.photoData is string && request.resource.data.photoData.size() <= 65000));
 
-      // ---------- 삭제 (본인만) ----------
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      allow delete: if (request.auth != null && request.auth.uid == userId)
+                    || isAdmin();
+    }
+
+    match /accountIndex/{loginId} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.loginId == loginId
+                    && request.resource.data.email is string;
+      allow update, delete: if request.auth != null
+                            && (resource.data.uid == request.auth.uid || isAdmin());
+    }
+
+    match /accountRecovery/{userId} {
+      allow read: if (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
+      allow create, update: if request.auth != null
+                            && request.auth.uid == userId
+                            && request.resource.data.uid == userId
+                            && request.resource.data.email is string;
+      allow delete: if (request.auth != null && request.auth.uid == userId)
+                    || isAdmin();
     }
 
     match /posts/{postId} {
-
-      // ---------- 읽기: 누구나 ----------
       allow read: if true;
 
-      // ---------- 만들기: 로그인 + 글쓴이 본인 + 제목/본문/카테고리 형식 ----------
       allow create: if request.auth != null
                     && request.resource.data.authorUid == request.auth.uid
                     && request.resource.data.title is string
@@ -75,7 +110,6 @@ service cloud.firestore {
                     && request.resource.data.body.size() <= 1000
                     && request.resource.data.category in ['자랑','질문','잡담','친구모집','이벤트런'];
 
-      // ---------- 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수만 ----------
       allow update: if request.auth != null
                     && (
                       (resource.data.authorUid == request.auth.uid
@@ -83,32 +117,26 @@ service cloud.firestore {
                       || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount','commentCount','updatedAt'])
                     );
 
-      // ---------- 삭제: 글쓴이 본인 ----------
-      allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid;
+      allow delete: if (request.auth != null && resource.data.authorUid == request.auth.uid)
+                    || isAdmin();
 
       match /comments/{commentId} {
-
-        // ---------- 읽기: 누구나 ----------
         allow read: if true;
 
-        // ---------- 만들기: 로그인 + 댓글 쓴이 본인 + 본문 1~400자 ----------
         allow create: if request.auth != null
                       && request.resource.data.authorUid == request.auth.uid
                       && request.resource.data.body is string
                       && request.resource.data.body.size() >= 1
                       && request.resource.data.body.size() <= 400;
 
-        // ---------- 삭제: 댓글 쓴이 본인 ----------
-        allow delete: if request.auth != null && resource.data.authorUid == request.auth.uid;
+        allow delete: if (request.auth != null && resource.data.authorUid == request.auth.uid)
+                      || isAdmin();
       }
 
       match /likes/{uid} {
-
-        // ---------- 읽기: 누구나 ----------
         allow read: if true;
-
-        // ---------- 만들기 · 삭제: 문서 id(uid) 가 본인 uid 일 때만 ----------
-        allow create, delete: if request.auth != null && request.auth.uid == uid;
+        allow create, delete: if (request.auth != null && request.auth.uid == uid)
+                              || isAdmin();
       }
     }
   }

@@ -42,7 +42,9 @@
     comment: '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2.5v-10A7.5 7.5 0 0 1 10.5 4h2A7.5 7.5 0 0 1 20 11.5z"/>',
     edit: '<path d="M4 20h4l10.5-10.5-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
-    play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>'
+    play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+    eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.4 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>'
   };
 
   function icon(name, size, cls) {
@@ -159,7 +161,8 @@
       authBusy: false,
       authMessage: '',
       authError: false,
-      authUsername: ''
+      authUsername: '',
+      authEmail: ''
     },
     community: {
       loaded: false,
@@ -2002,16 +2005,17 @@
     '</div>';
   }
 
-  function commentHtml(c, myUid) {
+  function commentHtml(c, myUid, admin) {
     if (!c) return '';
     var mine = !!myUid && c.authorUid === myUid;
+    var canDelete = mine || !!admin;
     return '<div class="comment-item" data-comment-id="' + esc(c.id) + '">' +
         avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') +
         '<div class="comment-body">' +
           '<div class="comment-head"><span class="comment-name">' + esc(c.authorNickname) + '</span>' +
             (c.authorUsername ? '<span class="comment-username">@' + esc(c.authorUsername) + '</span>' : '') +
             '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
-            (mine ? '<button type="button" class="text-btn comment-delete" data-action="comment-delete" data-comment-id="' + esc(c.id) + '">삭제</button>' : '') +
+            (canDelete ? '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>' : '') +
           '</div>' +
           '<div class="comment-text">' + esc(c.body) + '</div>' +
         '</div>' +
@@ -2060,7 +2064,37 @@
     return window.SekaiCloud.currentUser();
   }
 
-  /** 로그인하지 않았을 때: 로그인 / 회원가입 (아이디 + 비밀번호) — 설정 탭 계정 카드 */
+  /** 지금 로그인한 계정이 관리자(pjs_0616@sekai-record.app)인지 — UI 버튼 노출용 (실제 권한은 Firestore 규칙이 막는다) */
+  function authUserIsAdmin() {
+    var u = currentAuthUser();
+    return !!(u && u.isAdmin);
+  }
+
+  /** 비밀번호 입력칸 + 보기/숨기기 눈 버튼 (v1.5.0) */
+  function passwordFieldHtml(id, autocomplete, busy, ariaLabel) {
+    return '<div class="password-field">' +
+        '<input class="input password-input" id="' + id + '" type="password" maxlength="72" autocomplete="' + autocomplete + '" placeholder="6자 이상" aria-label="' + esc(ariaLabel) + '"' + (busy ? ' disabled' : '') + '>' +
+        '<button type="button" class="password-toggle" data-action="toggle-password" data-target="' + id + '" aria-label="비밀번호 보기" aria-pressed="false" title="비밀번호 보기">' + icon('eye', 18) + '</button>' +
+      '</div>';
+  }
+
+  /** 비밀번호 보기/숨기기 토글: type="password" ↔ "text" (aria-label 도 함께 바뀜) */
+  function togglePasswordVisibility(btn) {
+    var id = btn && btn.dataset ? btn.dataset.target : '';
+    var input = id ? $(id) : null;
+    if (!input) return;
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    var label = show ? '비밀번호 숨기기' : '비밀번호 보기';
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('title', label);
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.classList.toggle('is-visible', show);
+    btn.innerHTML = icon(show ? 'eyeOff' : 'eye', 18);
+    try { input.focus(); } catch (e) { /* 무시 */ }
+  }
+
+  /** 로그인하지 않았을 때: 로그인 / 회원가입 (아이디 또는 이메일 + 비밀번호) — 설정 탭 계정 카드 */
   function authFormInner() {
     var isSignup = ui.friends.authMode === 'signup';
     var busy = ui.friends.authBusy;
@@ -2075,18 +2109,29 @@
     if (ui.friends.authMessage) {
       html += '<div class="friend-message' + (ui.friends.authError ? ' is-error' : '') + '" id="authMessage" role="' + (ui.friends.authError ? 'alert' : 'status') + '">' + esc(ui.friends.authMessage) + '</div>';
     }
-    html += '<label class="field-label" for="authUsernameInput">아이디</label>' +
-      '<input class="input" id="authUsernameInput" type="text" maxlength="20" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="영문 소문자 · 숫자 · _ . - (3~20자)" aria-label="아이디" value="' + esc(ui.friends.authUsername || '') + '"' + (busy ? ' disabled' : '') + '>' +
-      '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
-      '<input class="input" id="authPasswordInput" type="password" maxlength="72" autocomplete="' + (isSignup ? 'new-password' : 'current-password') + '" placeholder="6자 이상" aria-label="비밀번호"' + (busy ? ' disabled' : '') + '>';
     if (isSignup) {
-      html += '<label class="field-label" for="authPassword2Input">비밀번호 확인</label>' +
-        '<input class="input" id="authPassword2Input" type="password" maxlength="72" autocomplete="new-password" placeholder="비밀번호를 한 번 더 입력" aria-label="비밀번호 확인"' + (busy ? ' disabled' : '') + '>';
+      html += '<label class="field-label" for="authUsernameInput">아이디</label>' +
+        '<input class="input" id="authUsernameInput" type="text" maxlength="20" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="영문 소문자 · 숫자 · _ . - (3~20자)" aria-label="아이디" value="' + esc(ui.friends.authUsername || '') + '"' + (busy ? ' disabled' : '') + '>' +
+        '<label class="field-label" for="authEmailInput">이메일 <span class="field-optional">(복구용 · 필수)</span></label>' +
+        '<input class="input" id="authEmailInput" type="email" maxlength="254" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="예: name@example.com" aria-label="이메일" value="' + esc(ui.friends.authEmail || '') + '"' + (busy ? ' disabled' : '') + '>' +
+        '<div class="caption auth-email-caption">비밀번호를 잊었을 때 재설정 메일을 받을 실제 이메일이에요. 친구에게는 보이지 않아요.</div>' +
+        '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
+        passwordFieldHtml('authPasswordInput', 'new-password', busy, '비밀번호') +
+        '<label class="field-label" for="authPassword2Input">비밀번호 확인</label>' +
+        passwordFieldHtml('authPassword2Input', 'new-password', busy, '비밀번호 확인');
+    } else {
+      html += '<label class="field-label" for="authUsernameInput">아이디 또는 이메일</label>' +
+        '<input class="input" id="authUsernameInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디 또는 이메일" aria-label="아이디 또는 이메일" value="' + esc(ui.friends.authUsername || '') + '"' + (busy ? ' disabled' : '') + '>' +
+        '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
+        passwordFieldHtml('authPasswordInput', 'current-password', busy, '비밀번호');
     }
     html += '<button type="button" class="btn-primary btn-block" id="authSubmitBtn" data-action="auth-submit"' + (busy ? ' disabled' : '') + '>' +
         icon('users', 17) + (busy ? (isSignup ? '가입 중…' : '로그인 중…') : (isSignup ? '회원가입' : '로그인')) + '</button>' +
-      '<button type="button" class="btn-outline btn-block auth-guest-btn" data-action="auth-guest"' + (busy ? ' disabled' : '') + '>' + icon('phone', 16) + '비회원으로 계속</button>' +
-      '<div class="caption">로그인하지 않아도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있어요.\n아이디로 로그인하면 안드로이드 앱과 같은 계정으로 기록을 주고받을 수 있어요.</div>';
+      '<button type="button" class="btn-outline btn-block auth-guest-btn" data-action="auth-guest"' + (busy ? ' disabled' : '') + '>' + icon('phone', 16) + '비회원으로 계속</button>';
+    if (!isSignup) {
+      html += '<button type="button" class="text-btn auth-find-link" data-action="auth-find-open">아이디 / 비밀번호 찾기</button>';
+    }
+    html += '<div class="caption">로그인하지 않아도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있어요.\n' + (isSignup ? '가입할 때 적은 이메일로 비밀번호 재설정 메일을 받을 수 있어요.' : '아이디 또는 가입한 이메일로 로그인하면 안드로이드 앱과 같은 계정으로 기록을 주고받을 수 있어요.') + '</div>';
     return html;
   }
 
@@ -2108,9 +2153,13 @@
     var user = currentAuthUser();
     if (!user) return authFormInner();
     var busy = ui.friends.busy;
+    var admin = !!user.isAdmin;
     var html = '<div class="share-card-head">' +
         '<div class="card-title">계정</div>' +
-        '<span class="account-badge" id="myAccountBadge">@' + esc(user.username) + ' 로그인 중</span>' +
+        '<div class="account-badges">' +
+          (admin ? '<span class="admin-badge" id="adminBadge" title="관리자 계정">관리자</span>' : '') +
+          '<span class="account-badge" id="myAccountBadge">@' + esc(user.username) + ' 로그인 중</span>' +
+        '</div>' +
       '</div>';
     if (ui.friends.authMessage) {
       html += '<div class="friend-message' + (ui.friends.authError ? ' is-error' : '') + '" id="authMessage" role="' + (ui.friends.authError ? 'alert' : 'status') + '">' + esc(ui.friends.authMessage) + '</div>';
@@ -2540,6 +2589,9 @@
       var uid = myUid();
       return !!uid && uid === state.post.authorUid;
     }
+    function isAdminNow() {
+      return authUserIsAdmin();
+    }
 
     function detailInner() {
       var p = state.post;
@@ -2553,7 +2605,7 @@
       } else if (!state.comments.length) {
         commentsHtml = '<p class="hint">아직 댓글이 없어요. 첫 댓글을 남겨 보세요!</p>';
       } else {
-        commentsHtml = state.comments.map(function (c) { return commentHtml(c, myUid()); }).join('');
+        commentsHtml = state.comments.map(function (c) { return commentHtml(c, myUid(), isAdminNow()); }).join('');
       }
       var ev = p.category === '이벤트런' && p.eventRun ? p.eventRun : null;
       return '<div class="modal-head post-detail-head">' +
@@ -2577,7 +2629,8 @@
           '<div class="post-detail-actions">' +
             '<button type="button" class="like-btn' + (liked ? ' is-liked' : '') + '" data-action="post-like" aria-pressed="' + liked + '"' + (state.busy || state.likeLoading ? ' disabled' : '') + '>' +
               icon(liked ? 'heartFilled' : 'heart', 16) + ' 좋아요 <b>' + p.likeCount + '</b></button>' +
-            (mine ? '<button type="button" class="btn-outline btn-sm post-delete-btn" data-action="post-delete"' + (state.busy ? ' disabled' : '') + '>글 삭제</button>' : '') +
+            (mine ? '<button type="button" class="btn-outline btn-sm post-delete-btn" data-action="post-delete"' + (state.busy ? ' disabled' : '') + '>글 삭제</button>' :
+              (isAdminNow() ? '<button type="button" class="btn-outline btn-sm post-delete-btn admin-delete-btn" data-action="post-admin-delete"' + (state.busy ? ' disabled' : '') + '>관리자 삭제</button>' : '')) +
           '</div>' +
           (state.message ? '<div class="friend-message' + (state.messageError ? ' is-error' : '') + '" role="alert">' + esc(state.message) + '</div>' : '') +
           '<div class="section-label comment-heading">댓글 <span class="friend-count">' + p.commentCount + '</span></div>' +
@@ -2694,11 +2747,27 @@
         state.post.commentCount = Math.max(0, (state.post.commentCount || 0) - 1);
         syncListPost();
         refresh();
+        showToast('댓글을 삭제했어요.');
       }, function (err) {
         state.busy = false;
         state.message = cloudFriendly(err);
         state.messageError = true;
         refresh();
+      });
+    }
+
+    /** 댓글 삭제 버튼: 내 댓글은 바로, 관리자가 남의 댓글을 지울 때는 확인을 받는다 */
+    function requestDeleteComment(commentId, adminOnOther) {
+      if (state.busy || !commentId || !currentAuthUser()) return;
+      if (!adminOnOther) { deleteComment(commentId); return; }
+      if (!isAdminNow()) return;
+      confirmDialog({
+        title: '관리자 권한으로 이 댓글을 삭제할까요?',
+        message: '다른 사람이 쓴 댓글이에요. 되돌릴 수 없어요.',
+        confirmLabel: '삭제',
+        dismissLabel: '취소',
+        danger: true,
+        onConfirm: function () { deleteComment(commentId); }
       });
     }
 
@@ -2723,12 +2792,13 @@
       });
     }
 
-    function confirmDeletePost() {
-      if (state.busy || !isMine()) return;
+    function confirmDeletePost(asAdmin) {
+      var own = isMine();
+      if (state.busy || (asAdmin ? !isAdminNow() : !own)) return;
       confirmDialog({
-        title: '글을 삭제할까요?',
-        message: '이 글과 댓글 · 좋아요가 사라져요. 되돌릴 수 없어요.',
-        confirmLabel: '삭제',
+        title: asAdmin ? '관리자 권한으로 글을 삭제할까요?' : '글을 삭제할까요?',
+        message: asAdmin ? '다른 사람이 쓴 글이에요. 글과 댓글 · 좋아요가 사라져요. 되돌릴 수 없어요.' : '이 글과 댓글 · 좋아요가 사라져요. 되돌릴 수 없어요.',
+        confirmLabel: asAdmin ? '관리자 삭제' : '삭제',
         dismissLabel: '취소',
         danger: true,
         onConfirm: function () {
@@ -2740,7 +2810,7 @@
             ui.community.posts = ui.community.posts.filter(function (p) { return p.id !== state.post.id; });
             closeModal(entry);
             refreshCommunityList();
-            showToast('글을 삭제했어요.');
+            showToast(asAdmin ? '관리자 권한으로 글을 삭제했어요.' : '글을 삭제했어요.');
           }, function (err) {
             state.busy = false;
             state.message = cloudFriendly(err);
@@ -2757,10 +2827,11 @@
       var action = a.dataset.action;
       if (action === 'post-close') { closeModal(entry); return; }
       if (action === 'post-like') { toggleLike(); return; }
-      if (action === 'post-delete') { confirmDeletePost(); return; }
+      if (action === 'post-delete') { confirmDeletePost(false); return; }
+      if (action === 'post-admin-delete') { confirmDeletePost(true); return; }
       if (action === 'post-event-toggle') { toggleEvent(); return; }
       if (action === 'comment-submit') { submitComment(); return; }
-      if (action === 'comment-delete') { deleteComment(a.dataset.commentId); return; }
+      if (action === 'comment-delete') { requestDeleteComment(a.dataset.commentId, a.dataset.own === '0'); return; }
     });
     card.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && e.target && e.target.id === 'postCommentInput') {
@@ -2995,6 +3066,101 @@
 
   // ------------------------------------------------ 내 공유 카드 동작
 
+  /** 아이디 / 비밀번호 찾기 모달 (v1.5.0) — 비밀번호 재설정 메일 + 아이디 찾기 안내 */
+  function findAccountInner() {
+    var help = L.FIND_USERNAME_HELP || '';
+    var mailto = 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent('[세카이 레코드] 아이디 · 비밀번호 찾기');
+    return '<div class="modal-head find-account-head">' +
+        '<h2 class="form-title">아이디 / 비밀번호 찾기</h2>' +
+        '<button type="button" class="icon-btn find-close" data-action="find-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+      '</div>' +
+      '<div class="modal-scroll form-body find-account-body">' +
+        '<div class="find-section">' +
+          '<div class="section-label find-section-title">비밀번호 재설정</div>' +
+          '<div class="caption find-caption">가입할 때 적은 이메일(또는 아이디)을 넣으면 비밀번호 재설정 메일을 보내 드려요.</div>' +
+          '<label class="field-label" for="findAccountInput">아이디 또는 이메일</label>' +
+          '<input class="input" id="findAccountInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디 또는 이메일" aria-label="아이디 또는 이메일">' +
+          '<button type="button" class="btn-primary btn-block find-reset-btn" id="findResetBtn" data-action="find-reset-submit">' + icon('mail', 16) + '<span>재설정 메일 보내기</span></button>' +
+          '<div class="friend-message find-account-message" id="findAccountMessage" role="status" hidden></div>' +
+        '</div>' +
+        '<div class="find-section">' +
+          '<div class="section-label find-section-title">아이디 찾기</div>' +
+          '<p class="find-help">' + esc(help) + '</p>' +
+          '<a class="btn-outline btn-sm find-mail-link" href="' + esc(mailto) + '">' + icon('mail', 15) + L.INQUIRY_EMAIL + ' 으로 문의하기</a>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-actions"><button type="button" class="btn-outline" data-action="find-close">닫기</button></div>';
+  }
+
+  function openFindAccountModal() {
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 아이디 / 비밀번호 찾기를 사용할 수 없어요.'); return null; }
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'find-account-card');
+    card.innerHTML = findAccountInner();
+    var entry = { el: layer, type: 'modal' };
+    var busy = false;
+
+    function setFindMessage(text, kind) {
+      var el = card.querySelector('#findAccountMessage');
+      if (!el) return;
+      el.hidden = !text;
+      el.className = 'friend-message find-account-message' + (text ? (kind === 'error' ? ' is-error' : (kind === 'ok' ? ' is-ok' : ' is-notice')) : '');
+      el.textContent = text || '';
+      el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    }
+    function setBusy(next) {
+      busy = next;
+      var btn = card.querySelector('#findResetBtn');
+      var inp = card.querySelector('#findAccountInput');
+      if (btn) {
+        btn.disabled = busy;
+        var label = btn.querySelector('span');
+        if (label) label.textContent = busy ? '보내는 중…' : '재설정 메일 보내기';
+      }
+      if (inp) inp.disabled = busy;
+    }
+    function submitReset() {
+      if (busy) return;
+      var input = card.querySelector('#findAccountInput');
+      var value = input ? input.value : '';
+      if (!String(value).trim()) {
+        setFindMessage('아이디 또는 이메일을 입력해 주세요.', 'error');
+        if (input) { try { input.focus(); } catch (e) { /* 무시 */ } }
+        return;
+      }
+      setBusy(true);
+      setFindMessage('');
+      window.SekaiCloud.requestPasswordReset(value).then(function (res) {
+        setBusy(false);
+        var msg = (res && res.message) || '';
+        if (res && res.sent) setFindMessage(msg, 'ok');
+        else if (res && res.legacy) setFindMessage(msg, 'notice');
+        else setFindMessage(msg || '재설정 메일을 보내지 못했어요.', 'error');
+      }, function (err) {
+        setBusy(false);
+        setFindMessage(cloudFriendly(err), 'error');
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      if (a.dataset.action === 'find-close') { closeModal(entry); return; }
+      if (a.dataset.action === 'find-reset-submit') { submitReset(); return; }
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.id === 'findAccountInput') {
+        e.preventDefault();
+        submitReset();
+      }
+    });
+    addModal(entry);
+    var first = card.querySelector('#findAccountInput');
+    if (first) { try { first.focus(); } catch (e) { /* 무시 */ } }
+    return entry;
+  }
+
   function switchAuthMode(mode) {
     var next = mode === 'signup' ? 'signup' : 'signin';
     if (ui.friends.authMode === next) return;
@@ -3009,35 +3175,53 @@
     if (!cloudAvailable()) { ui.friends.authMessage = '이 브라우저에서는 로그인 기능을 사용할 수 없어요.'; ui.friends.authError = true; refreshMyShareCard(); return; }
     var isSignup = ui.friends.authMode === 'signup';
     var usernameEl = $('authUsernameInput');
+    var emailEl = $('authEmailInput');
     var passwordEl = $('authPasswordInput');
     var password2El = $('authPassword2Input');
-    var username = L.normalizeUsername(usernameEl ? usernameEl.value : '');
+    var identifierRaw = usernameEl ? usernameEl.value : '';
     var password = passwordEl ? passwordEl.value : '';
     var password2 = password2El ? password2El.value : '';
-    ui.friends.authUsername = username;
     var fail = function (text) {
       ui.friends.authBusy = false;
       ui.friends.authMessage = text;
       ui.friends.authError = true;
       if (ui.tab === 'settings') refreshMyShareCard();
     };
-    var usernameProblem = L.usernameError(username);
-    if (usernameProblem) { fail(usernameProblem); return; }
-    if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
-    if (isSignup && password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
+    var call;
+    if (isSignup) {
+      var username = L.normalizeUsername(identifierRaw);
+      var email = L.normalizeEmail(emailEl ? emailEl.value : '');
+      ui.friends.authUsername = username;
+      ui.friends.authEmail = email;
+      var usernameProblem = L.usernameError(username);
+      if (usernameProblem) { fail(usernameProblem); return; }
+      var emailProblem = L.emailError(email);
+      if (emailProblem) { fail(emailProblem); return; }
+      if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
+      if (password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
+      call = window.SekaiCloud.signUp(username, email, password);
+    } else {
+      var identifier = String(identifierRaw == null ? '' : identifierRaw).trim();
+      ui.friends.authUsername = L.parseLoginIdentifier(identifier).value;
+      var idProblem = L.loginIdentifierError(identifier);
+      if (idProblem) { fail(idProblem); return; }
+      if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
+      call = window.SekaiCloud.signIn(identifier, password);
+    }
     ui.friends.authBusy = true;
     ui.friends.authMessage = '';
     ui.friends.authError = false;
     if (ui.tab === 'settings') refreshMyShareCard();
-    var call = isSignup ? window.SekaiCloud.signUp(username, password) : window.SekaiCloud.signIn(username, password);
     call.then(function (res) {
       ui.friends.authBusy = false;
       ui.friends.authUsername = '';
+      ui.friends.authEmail = '';
       ui.friends.authMessage = '';
       ui.friends.authError = false;
+      var uname = (res && res.username) || '';
       ui.friends.cardMessage = isSignup
-        ? '@' + res.username + ' 계정을 만들었어요. 이제 "내 기록 올리기 (동기화)"로 기록을 올려 보세요.'
-        : '@' + res.username + ' 로그인했어요.';
+        ? ((res && res.indexWarning) || ('@' + uname + ' 계정을 만들었어요. 이제 "내 기록 올리기 (동기화)"로 기록을 올려 보세요.'))
+        : (uname ? '@' + uname + ' 로그인했어요.' : '로그인했어요.');
       ui.friends.cardError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
     }, function (err) {
@@ -3058,6 +3242,7 @@
       ui.friends.busy = false;
       ui.friends.authMode = 'signin';
       ui.friends.authUsername = '';
+      ui.friends.authEmail = '';
       ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
       ui.friends.authError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
@@ -3388,6 +3573,8 @@
     var recordsHtml = filtered.length
       ? filtered.map(friendRecordRowHtml).join('')
       : '<p class="hint">조건에 맞는 기록이 없어요.</p>';
+    var me = currentAuthUser();
+    var canAdminDelete = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid);
     return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
@@ -3423,7 +3610,10 @@
         '<div class="chip-row" id="friendStatusChips">' + friendStatusChipsHtml(view.status) + '</div>' +
         '<div id="friendRecordList" class="friend-record-list">' + recordsHtml + '</div>' +
       '</div>' +
-      '<div class="modal-actions"><button type="button" class="btn-primary" data-action="friend-close">닫기</button></div>';
+      '<div class="modal-actions">' +
+        (canAdminDelete ? '<button type="button" class="btn-danger admin-profile-delete" data-action="friend-admin-delete">관리자: 프로필 삭제</button>' : '') +
+        '<button type="button" class="btn-primary" data-action="friend-close">닫기</button>' +
+      '</div>';
   }
 
   function openFriendProfile(profile) {
@@ -3454,6 +3644,27 @@
       var action = a.dataset.action;
       if (action === 'friend-close') {
         closeModal(entry);
+        return;
+      }
+      if (action === 'friend-admin-delete') {
+        if (!authUserIsAdmin()) return;
+        confirmDialog({
+          title: '관리자 권한으로 프로필을 삭제할까요?',
+          message: '「' + (profile.nickname || '이름 없는 친구') + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
+          confirmLabel: '관리자: 프로필 삭제',
+          dismissLabel: '취소',
+          danger: true,
+          onConfirm: function () {
+            window.SekaiCloud.adminDeleteProfile(profile.uid).then(function () {
+              ui.friends.list = (ui.friends.list || []).filter(function (x) { return x.uid !== profile.uid; });
+              closeModal(entry);
+              refreshPublicList();
+              showToast('관리자 권한으로 프로필을 삭제했어요.');
+            }, function (err) {
+              showToast(cloudFriendly(err));
+            });
+          }
+        });
         return;
       }
       if (action === 'friend-pick-diff') {
@@ -3611,6 +3822,8 @@
       case 'auth-guest': showToast('비회원으로 계속 사용해요.\n기록은 이 기기에 저장되고 모든 기능을 쓸 수 있어요.'); break;
       case 'auth-submit': submitAuth(); break;
       case 'auth-signout': signOutAccount(); break;
+      case 'toggle-password': togglePasswordVisibility(target); break;
+      case 'auth-find-open': openFindAccountModal(); break;
       case 'share-sync': syncMyShare(); break;
       case 'share-pull': pullMyShare(); break;
       case 'share-toggle-public': toggleMyPublic(); break;
