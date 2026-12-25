@@ -1,12 +1,12 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.5.0)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.5.1)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
-Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다.
+Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다. **v1.5.1** 에서는 **`설정 → 문의하기`** 가 외부 메일 대신 **앱 안의 문의하기 모달**로 열려 바로 접수(`inquiries/{inquiryId}` · 제목 1~60자 · 내용 1~1000자 · 회신처 선택 · 비회원 가능)되고, **관리자 계정(`pjs_0616`)으로 로그인했을 때만** 탭 막대 맨 오른쪽에 **`문의` 탭**이 생겨 전체 · 미처리 · 완료 필터, 완료 처리 ↔ 미처리로 되돌리기, 관리자 메모, 삭제를 할 수 있습니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
 - **빌드 도구가 필요 없습니다.** 순수 HTML · CSS · ES6 JavaScript 라서 저장소에 올리면 끝입니다.
-- **이벤트 순위 · 크리스탈/가챠 기능은 없습니다.** 탭은 **곡 기록 · 통계 · 커뮤 · 프로필 · 설정** 5개이며, **`설정` 탭이 맨 오른쪽 끝**, `프로필` 탭이 그 왼쪽(4번째)입니다. 모바일·앱은 하단 탭 바, PC(900px 이상)는 좌측 사이드바로 같은 순서를 보여 줍니다.
+- **이벤트 순위 · 크리스탈/가챠 기능은 없습니다.** 탭은 **곡 기록 · 통계 · 커뮤 · 프로필 · 설정** 5개이며, **`설정` 탭이 맨 오른쪽 끝**, `프로필` 탭이 그 왼쪽(4번째)입니다. 모바일·앱은 하단 탭 바, PC(900px 이상)는 좌측 사이드바로 같은 순서를 보여 줍니다. (v1.5.1: **관리자 `pjs_0616` 로그인 시에만** 맨 오른쪽에 **`문의`** 탭이 6번째로 추가됩니다)
 - 기록은 기본적으로 **이 브라우저(기기)의 localStorage** 에만 저장됩니다. 설정 탭의 계정 카드에서 아이디로 로그인한 뒤 **"내 기록 올리기 (동기화)"** 를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 **"내 공유 데이터 삭제"** 로 지울 수 있습니다.
 - 게임의 이미지 파일 · 음원은 앱에 넣지 않았습니다. 아이콘은 직접 그린 오리지널 그래픽이고, **곡 자켓**은 `data/jackets.json` 의 공식 CDN URL(`storage.sekai.best`)을 불러와 표시하며(오프라인 · 실패 시 유닛 색 그라디언트로 대체) 원하면 곡 상세에서 **YouTube 검색**으로 넘어갈 수 있습니다.
 
@@ -18,12 +18,12 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #0D1B2A · 상대 경로)
-├── sw.js                      Service Worker (정적 자산 + songs_kr.json · constants · jackets · song_meta 오프라인 캐시, v1.5.0)
+├── sw.js                      Service Worker (정적 자산 + songs_kr.json · constants · jackets · song_meta 오프라인 캐시, v1.5.1)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
-├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · 오프라인 폴백)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정)
+├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · inquiries · 오프라인 폴백)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 관리자 문의 탭)
 ├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
 ├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
 ├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
@@ -157,7 +157,7 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.5.0 · 2026-12-25 Firebase 콘솔에 게시된 규칙과 동일)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.5.1 · 2026-12-25 Firebase 콘솔에 게시된 규칙과 동일)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -193,6 +193,12 @@ rules_version = '2';
 //      · 삭제: 댓글 쓴이 본인 또는 관리자
 //   6) posts/{postId}/likes/{uid}
 //      · 읽기: 누구나 · 만들기/삭제: 로그인 + 문서 id(uid) == 본인 uid, 또는 관리자
+//   7) inquiries/{inquiryId}  (v1.5.1 앱 내 문의)
+//      { title(1~60자), body(1~1000자), status('open'|'done'), authorUid, authorName, contact,
+//        platform('web'|'android'), appVersion, createdAt(ISO), adminNote?, updatedAt? }
+//      · 읽기: 관리자 또는 본인(authorUid == uid)
+//      · 만들기: 누구나(비회원 포함) — 제목 1~60자 · 내용 1~1000자 · status == 'open' 일 때만
+//      · 수정 · 삭제: 관리자만
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -296,10 +302,24 @@ service cloud.firestore {
                               || isAdmin();
       }
     }
+
+    match /inquiries/{inquiryId} {
+      allow read: if isAdmin()
+                  || (request.auth != null && resource.data.authorUid == request.auth.uid);
+      allow create: if request.resource.data.body is string
+                    && request.resource.data.body.size() >= 1
+                    && request.resource.data.body.size() <= 1000
+                    && request.resource.data.title is string
+                    && request.resource.data.title.size() >= 1
+                    && request.resource.data.title.size() <= 60
+                    && request.resource.data.status == 'open';
+      allow update, delete: if isAdmin();
+    }
   }
 }
 ```
 
+- **v1.5.1 규칙**의 `inquiries/{inquiryId}` 블록은 2026-12-25 Firebase 콘솔에 게시되어 실서버 REST로 잠금을 확인했습니다. (목록 읽기 · 수정 · 삭제는 관리자만 · 만들기는 비회원 포함 누구나 `status == 'open'` 일 때만)
 - **v1.5.0 규칙**은 2026-12-25 Firebase 콘솔에 게시되어 실서버에서 확인했습니다. (`/posts?pageSize=1` 200 · `/accountIndex/probe-nonexistent-check` 404 · `/accountRecovery/...` 403 · `/profiles/...` 403)
 - 공개 목록과 친구 코드 검색은 모두 `where('isPublic', '==', true)` 조건을 붙인 쿼리라서 위 규칙과 정확히 맞물립니다. (복합 색인 불필요)
 - "전체 공개 목록에 표시"를 끄면 문서는 본인만 볼 수 있고, 목록·코드 검색에서도 보이지 않습니다.
@@ -338,9 +358,19 @@ service cloud.firestore {
   - 내보내기(`sekai-record-backup-YYYY-MM-DD.json`) · 클립보드 복사 · 파일에서 복원(검증 + 확인 대화상자)
   - Android 앱에서 내보낸 백업을 그대로 복원할 수 있고, 여기서 내보낸 백업을 Android 앱에서 복원할 수 있습니다.
 - **한섭 전곡 DB 다시 동기화** (빠진 곡 · 빈 레벨만 채워 넣기, 내 기록은 유지)
-- **문의하기**: `mailto:pjs.852412@gmail.com` — 제목 `[세카이 레코드 문의] {닉네임}`, 본문에 앱·브라우저 버전 정보 자동 입력
+- **문의하기 (v1.5.1)**: 버튼을 누르면 외부 메일 앱 대신 **앱 안의 문의하기 모달**이 열립니다.
+  - 입력: **제목**(필수 · 1~60자 · 글자 수 표시) · **내용**(필수 · 1~1000자 · 글자 수 표시) · **회신받을 이메일/아이디**(선택 · 로그인 중이면 실제 이메일 또는 `@아이디` 자동 채움)
+  - 전송하면 Firestore `inquiries/{inquiryId}` 에 `{ title, body, status: 'open', authorUid, authorName, contact, platform: 'web', appVersion: '1.5.1', createdAt }` 를 만듭니다. **비회원도 보낼 수 있고**(`authorUid: 'guest'`), 성공하면 "문의가 접수됐어요!" 토스트와 함께 모달이 닫힙니다.
+  - 전송에 실패하면 안내 문구와 함께 맨 아래 작은 보조 링크 **`이메일(pjs.852412@gmail.com)로 직접 보내기`**(`mailto:` · 제목 · 본문 · 버전 정보 자동 입력)가 나타납니다.
 - **홈 화면에 추가** 안내(아이폰 Safari · 안드로이드 Chrome · PC), 그리고 "모든 기록은 이 브라우저(기기)에만 저장돼요." 안내
   (설정 탭에서 공개를 켠 경우에만 클라우드에 올라간다는 설명 포함)
+
+### 3-2. 관리자 전용 `문의` 탭 (v1.5.1 · `pjs_0616` 로그인 시에만)
+- 일반 유저 · 비로그인: 기존 5탭(**곡 기록 · 통계 · 커뮤 · 프로필 · 설정**) 그대로 — `문의` 탭은 DOM 에도 없습니다.
+- **관리자(`pjs_0616`, 이메일 `pjs_0616@sekai-record.app`) 로그인 시에만** 모바일 하단 바 / PC 좌측 사이드바 **맨 오른쪽(맨 아래)** 에 **`문의`** 탭(6번째)이 추가됩니다. 로그아웃하거나 비관리자로 바뀌면 즉시 숨겨지고, `문의` 탭에 있었으면 `곡 기록`으로 자동 이동합니다.
+- 화면: 필터 칩 **`전체 · 미처리 · 완료`**(건수 표시) + 새로고침 버튼 · 최신순 목록 카드(제목 · 상태 배지 `미처리`/`완료` · 작성자 · 플랫폼 `웹`/`앱` · 날짜 · 내용 미리보기) — PC(900px 이상)에서는 2열 그리드.
+- 상세 모달: 제목 · 전체 내용 · 작성자 · 회신처 · 플랫폼 · 버전 · 접수/처리 시간 · **`완료 처리` ↔ `미처리로 되돌리기`**(`status` · `updatedAt` 저장) · **관리자 메모**(`adminNote` 저장) · 빨간 **삭제** 버튼(확인 후 `deleteDoc`).
+- 모바일 6탭일 때도 390px 너비에서 라벨이 잘리거나 넘치지 않게 폰트 · 패딩을 살짝 조정합니다(`.tabbar.has-admin-tab`).
 
 ### 3-1. 프로필 탭 — 프로필 배너 · 사진 · 편집 · 테마 (v1.4.2)
 - **프로필 배너**: 최애 유닛 그라디언트 위에 아바타 · 닉네임 · 랭크 · 유닛 · 최애 캐릭터 · 한 줄 메모 미리보기
@@ -393,7 +423,7 @@ python3 -m http.server 8000
 
 1. `data/songs_kr.json` 을 새 한섭 전곡 DB로 교체합니다. (형식: `[{ "id", "title", "altTitle", "artist", "unit", "difficulties": { "EASY": 8, ... } }, ...]`)
 2. `js/logic.js` 의 `CATALOG_VERSION` 을 올립니다. (예: `1` → `2`) → 사용자 앱이 열릴 때 비파괴 병합을 다시 수행합니다.
-3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.4.2` → `v1.5.0`) → 새 파일을 캐시로 내려받습니다.
+3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.5.0` → `v1.5.1`) → 새 파일을 캐시로 내려받습니다.
    `data/constants.json` · `data/jackets.json` · `data/song_meta.json` 도 바꿨다면 함께 버전을 올려야 새 파일이 캐시에 반영됩니다.
 4. 커밋 · 푸시하면 끝. (앱을 두 번 열면 새 버전으로 바뀝니다)
 
@@ -408,4 +438,4 @@ python3 -m http.server 8000
 - `data/jackets.json`: [Sekai-World/sekai-master-db-kr-diff](https://github.com/Sekai-World/sekai-master-db-kr-diff) `musics.json` 의 `assetbundleName` 에서 만든 공식 자켓 이미지 URL (`https://storage.sekai.best/<bucket>/music/jacket/<assetbundleName>/<assetbundleName>.webp`).
 - `data/song_meta.json`: 곡 분류 — 하코: JP 공식 `sekai-master-db-diff` `musics.json` `isNewlyWrittenMusic` / 공모전: rilakbest.com 분류 / 원곡: 기존곡 · 커버곡 (Android v1.4 와 동일) · 일섭 공식 `+`: JP `musicDifficulties.json` `isPlus`.
 - 이 앱은 비공식 팬메이드 기록장이며 **프로젝트 세카이** 및 그 권리자는 각 소유자에게 있습니다.
-- Android 앱 `세카이 레코드` 와 같은 JSON 데이터 구조(`schema: 1`) · 같은 Firestore 스키마(`profiles/{uid}`, `posts/{postId}`, `posts/{postId}/comments`, `posts/{postId}/likes`)를 사용합니다.
+- Android 앱 `세카이 레코드` 와 같은 JSON 데이터 구조(`schema: 1`) · 같은 Firestore 스키마(`profiles/{uid}`, `posts/{postId}`, `posts/{postId}/comments`, `posts/{postId}/likes`, `inquiries/{inquiryId}`)를 사용합니다.

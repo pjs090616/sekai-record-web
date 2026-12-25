@@ -1973,3 +1973,101 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .find-account-message.is-notice { background: var(--hi-soft); }
 .find-help { font-size: 12.5px; line-height: 1.6; color: var(--sub); margin: 2px 0 10px; white-space: pre-line; }
 .find-mail-link { align-self: flex-start; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 9px 12px; }
+
+/* ================================================================ v1.5.1 앱 내 문의 · 관리자 문의 탭 */
+
+/* 모바일 6탭(관리자 문의 탭 포함)일 때도 글자가 잘리지·넘치지 않게 폰트·여백을 살짝 조정한다 */
+@media (max-width: 899px) {
+  .tabbar.has-admin-tab { gap: 1px; padding-left: 4px; padding-right: 4px; }
+  .tabbar.has-admin-tab .tab { font-size: 10.5px; padding-left: 0; padding-right: 0; letter-spacing: -0.02em; }
+  .tabbar.has-admin-tab .tab-icon { width: 46px; height: 29px; }
+}
+@media (max-width: 359px) {
+  .tabbar.has-admin-tab .tab { font-size: 9.5px; }
+  .tabbar.has-admin-tab .tab-icon { width: 40px; height: 27px; }
+}
+
+/* 설정 탭 문의하기 카드 · 문의 모달 */
+.inquiry-open-btn { margin-top: 10px; gap: 6px; }
+.inquiry-form-card { max-width: 520px; }
+.inquiry-form-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding-bottom: 4px; }
+.inquiry-form-head .form-title { flex: 1; min-width: 0; }
+.inquiry-form-close { flex: 0 0 auto; }
+.inquiry-form-body { gap: 2px; padding-top: 6px; }
+.inquiry-label { display: flex; align-items: baseline; gap: 4px; }
+.inquiry-label .char-count { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--sub); font-variant-numeric: tabular-nums; }
+.field-required { color: var(--danger); font-weight: 800; }
+.inquiry-body-input { min-height: 150px; line-height: 1.55; }
+.inquiry-contact-caption { margin-top: 5px; }
+.inquiry-form-message { margin-top: 10px; white-space: pre-line; }
+.inquiry-form-message.is-ok { background: var(--st-clear-bg); }
+.inquiry-fallback-wrap { padding: 0 16px 14px; text-align: center; }
+.inquiry-fallback-wrap:has(.inquiry-mail-fallback[hidden]) { display: none; }
+.inquiry-mail-fallback { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--sub); text-decoration: underline; text-underline-offset: 2px; padding: 4px 2px; }
+.inquiry-mail-fallback:hover { color: var(--hi); }
+
+/* 관리자 전용 문의 탭 화면 */
+.inquiries-toolbar { margin-top: 8px; padding-bottom: 2px; }
+.inquiries-chips { gap: 6px; }
+.inquiries-chips .chip-count { font-size: 11px; font-weight: 700; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.inquiries-refresh-btn:disabled { opacity: 0.5; }
+.inquiries-refresh-btn:disabled .ic { animation: spin 0.8s linear infinite; }
+.inquiries-pad { padding-top: 10px; }
+#inquiryMessage:not(:empty) { margin-bottom: 10px; }
+.inquiry-list { display: flex; flex-direction: column; gap: 10px; }
+.inquiry-state { margin: 8px 0; }
+.inquiry-error-text { white-space: pre-line; text-align: center; }
+.inquiry-empty { padding: 16px 4px; text-align: center; }
+.inquiry-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 13px 13px 11px;
+  color: var(--ink);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.12s;
+}
+.inquiry-card:active { transform: scale(0.994); background: var(--track); }
+.inquiry-card.is-done { opacity: 0.86; }
+.inquiry-card-top { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.inquiry-card-title { flex: 1; min-width: 0; font-size: 15px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.inquiry-badge { flex: 0 0 auto; display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; white-space: nowrap; line-height: 1.35; }
+.inquiry-badge.is-open { background: var(--hi-soft); color: var(--hi); }
+.inquiry-badge.is-done { background: var(--st-clear-bg); color: var(--st-clear); }
+.inquiry-card-preview { font-size: 12.5px; color: var(--sub); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.inquiry-card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 11px; color: var(--sub); }
+.inquiry-meta-author { font-weight: 700; color: var(--ink); max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inquiry-meta-sep { opacity: 0.6; }
+
+/* 문의 상세 모달 */
+.inquiry-detail-card { max-width: 560px; }
+.inquiry-detail-head { padding: 14px 14px 10px; border-bottom: 1px solid var(--line); }
+.inquiry-detail-head-row { display: flex; align-items: center; gap: 8px; }
+.inquiry-detail-head-row .form-title { flex: 1; min-width: 0; padding: 0; }
+.inquiry-detail-scroll { display: flex; flex-direction: column; gap: 10px; }
+.inquiry-detail-scroll > * { flex-shrink: 0; }
+.inquiry-detail-title { font-size: 18px; font-weight: 800; line-height: 1.35; overflow-wrap: anywhere; }
+.inquiry-detail-meta { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.inquiry-meta-row { display: flex; gap: 8px; font-size: 12px; line-height: 1.5; }
+.inquiry-meta-label { flex: 0 0 62px; color: var(--sub); font-weight: 600; }
+.inquiry-meta-value { flex: 1; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.inquiry-detail-body { font-size: 14px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inquiry-note-box { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.inquiry-note-box .inquiry-label { margin-top: 0; }
+.inquiry-note-input { min-height: 76px; font-size: 15px; }
+.inquiry-note-save { align-self: flex-start; gap: 5px; }
+.inquiry-detail-actions .btn-danger { flex: 0 0 auto; padding-left: 14px; padding-right: 14px; }
+.inquiry-detail-actions .inquiry-toggle-btn { flex: 1.4; }
+
+@media (min-width: 900px) {
+  .page-pad.inquiries-pad { padding-top: 12px; }
+  .inquiry-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .inquiry-list > .inquiry-state,
+  .inquiry-list > .inquiry-empty { grid-column: 1 / -1; }
+  .inquiry-detail-card { max-width: 600px; }
+}

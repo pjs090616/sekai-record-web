@@ -32,6 +32,7 @@
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
     refresh: '<path d="M20 12a8 8 0 1 1-2.35-5.65M20 4v4h-4"/>',
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
+    inbox: '<path d="M4 13l2.4-7.2A2 2 0 0 1 8.3 4.4h7.4a2 2 0 0 1 1.9 1.4L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/><path d="M4 13h4.6l1.1 2.4h4.6l1.1-2.4H20"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
     install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     cloud: '<path d="M7 18h10.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7.6 9.02 4.5 4.5 0 0 0 7 18z"/>',
@@ -143,7 +144,7 @@
     renderedTab: null,
     settingsMessage: '',
     installPrompt: null,
-    scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0 },
+    scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
     friends: {
       listLoaded: false,
       listLoading: false,
@@ -171,6 +172,14 @@
       posts: [],
       category: null,
       segment: 'board'
+    },
+    // v1.5.1 관리자 전용 문의 탭 (isAdmin 일 때만)
+    inquiries: {
+      loaded: false,
+      loading: false,
+      error: '',
+      list: [],
+      filter: 'all'
     },
     songs: {
       query: '',
@@ -1568,22 +1577,149 @@
       '<p class="hint">복원하면 지금 기기의 기록을 백업 내용으로 덮어씁니다.</p>';
   }
 
-  function inquiryMailto() {
+  /** 문의 메일 보조 링크(mailto:) — 앱에서 보내지 못했을 때만 쓰는 맨 아래 작은 링크 */
+  function inquiryMailto(title, body, contact) {
     var p = data.profile;
     var sender = String(p.nickname || '').trim() || '사용자';
     var subject = '[세카이 레코드 문의] ' + sender;
-    var body = '\n\n\n---\n' +
+    var text = (title ? String(title) : '') + '\n\n' + (body ? String(body) : '') + '\n\n' +
+      (contact ? '회신처: ' + contact + '\n' : '') + '---\n' +
       '앱 버전: ' + L.APP_VERSION + ' (웹앱 PWA)\n' +
       '브라우저: ' + (navigator.userAgent || '알 수 없음') + '\n' +
       '즐겨찾는 유닛: ' + (L.unitOf(p.favoriteUnit).label || '선택 안 함') + '\n';
-    return 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+    return 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
   }
 
+  /** 설정 탭 문의하기 카드 (v1.5.1 — mailto 대신 앱 안 모달을 바로 연다) */
   function inquirySectionInner() {
     return '<div class="card-title">문의하기</div>' +
-      '<p class="hint">불편한 점이나 건의할 내용을 메일로 보내 주세요. 제목과 앱·브라우저 버전 정보가 함께 채워져요.</p>' +
-      '<a class="btn-primary btn-block" href="' + inquiryMailto().replace(/&/g, '&amp;') + '">' + icon('mail', 17) + '메일로 문의하기</a>' +
-      '<p class="hint">받는 곳: ' + esc(L.INQUIRY_EMAIL) + '</p>';
+      '<p class="hint">불편한 점이나 건의할 내용을 앱에서 바로 보내 주세요. 확인 후 회신처(또는 가입 이메일)로 안내해 드려요.</p>' +
+      '<button type="button" class="btn-primary btn-block inquiry-open-btn" data-action="inquiry-open">' + icon('mail', 17) + '문의하기</button>' +
+      '<p class="hint">앱에서 보내기 어려우면 이메일(' + esc(L.INQUIRY_EMAIL) + ')로도 받아요.</p>';
+  }
+
+  /** v1.5.1 앱 내 문의하기 모달 — 제목(1~60) · 내용(1~1000) · 회신처(선택) → Firestore inquiries/{id} */
+  function inquiryFormInner() {
+    var user = currentAuthUser();
+    var contact = L.inquiryDefaultContact(user);
+    return '<div class="modal-head inquiry-form-head">' +
+        '<h2 class="form-title">문의하기</h2>' +
+        '<button type="button" class="icon-btn inquiry-form-close" data-action="inquiry-form-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+      '</div>' +
+      '<div class="modal-scroll form-body inquiry-form-body">' +
+        '<label class="field-label inquiry-label" for="inquiryTitleInput">제목 <span class="field-required">*</span><span class="char-count" id="inquiryTitleCount">0/' + L.INQUIRY_TITLE_MAX + '</span></label>' +
+        '<input class="input" id="inquiryTitleInput" type="text" maxlength="' + L.INQUIRY_TITLE_MAX + '" autocomplete="off" placeholder="예: 곡 검색이 안 돼요" aria-label="문의 제목">' +
+        '<label class="field-label inquiry-label" for="inquiryBodyInput">내용 <span class="field-required">*</span><span class="char-count" id="inquiryBodyCount">0/' + L.INQUIRY_BODY_MAX + '</span></label>' +
+        '<textarea class="textarea inquiry-body-input" id="inquiryBodyInput" rows="7" maxlength="' + L.INQUIRY_BODY_MAX + '" placeholder="불편한 점이나 건의할 내용을 적어 주세요. (최대 ' + L.INQUIRY_BODY_MAX + '자)" aria-label="문의 내용"></textarea>' +
+        '<label class="field-label inquiry-label" for="inquiryContactInput">회신받을 이메일/아이디 <span class="field-optional">(선택)</span></label>' +
+        '<input class="input" id="inquiryContactInput" type="text" maxlength="' + L.INQUIRY_CONTACT_MAX + '" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="예: name@example.com 또는 @아이디" aria-label="회신받을 이메일 또는 아이디" value="' + esc(contact) + '">' +
+        '<div class="caption inquiry-contact-caption">' + (user ? '로그인 중이면 가입한 이메일 또는 @아이디가 자동으로 채워져요. 비워 두어도 문의는 접수돼요.' : '답변을 받을 이메일이나 @아이디를 적어 주세요(선택). 비워 두어도 문의는 접수돼요.') + '</div>' +
+        '<div class="friend-message inquiry-form-message" id="inquiryFormMessage" role="status" hidden></div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-outline" data-action="inquiry-form-close">취소</button>' +
+        '<button type="button" class="btn-primary" id="inquirySubmitBtn" data-action="inquiry-submit">' + icon('mail', 16) + '<span>보내기</span></button>' +
+      '</div>' +
+      '<div class="inquiry-fallback-wrap"><a class="inquiry-mail-fallback" id="inquiryMailFallback" href="' + esc(inquiryMailto('', '', contact)) + '" hidden>이메일(' + esc(L.INQUIRY_EMAIL) + ')로 직접 보내기</a></div>';
+  }
+
+  function openInquiryModal() {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'inquiry-form-card');
+    card.innerHTML = inquiryFormInner();
+    var entry = { el: layer, type: 'modal' };
+    var busy = false;
+
+    function field(id) { return card.querySelector('#' + id); }
+    function updateCounts() {
+      var t = field('inquiryTitleInput'), b = field('inquiryBodyInput');
+      var tc = card.querySelector('#inquiryTitleCount'), bc = card.querySelector('#inquiryBodyCount');
+      if (t && tc) tc.textContent = t.value.length + '/' + L.INQUIRY_TITLE_MAX;
+      if (b && bc) bc.textContent = b.value.length + '/' + L.INQUIRY_BODY_MAX;
+    }
+    /** 안내 메시지. 오류로 전송에 실패했을 때(showFallback)만 맨 아래 이메일 보조 링크를 보여 준다. */
+    function setMessage(text, kind, showFallback) {
+      var el = card.querySelector('#inquiryFormMessage');
+      if (el) {
+        el.hidden = !text;
+        el.className = 'friend-message inquiry-form-message' + (text ? (kind === 'error' ? ' is-error' : (kind === 'ok' ? ' is-ok' : '')) : '');
+        el.textContent = text || '';
+        el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+      }
+      var fb = card.querySelector('#inquiryMailFallback');
+      if (fb) {
+        if (text && kind === 'error' && showFallback) {
+          var t = field('inquiryTitleInput'), b = field('inquiryBodyInput'), c = field('inquiryContactInput');
+          fb.setAttribute('href', inquiryMailto(t ? t.value : '', b ? b.value : '', c ? c.value : ''));
+          fb.hidden = false;
+        } else {
+          fb.hidden = true;
+        }
+      }
+    }
+    function setBusy(next) {
+      busy = next;
+      var btn = card.querySelector('#inquirySubmitBtn');
+      var label = btn ? btn.querySelector('span') : null;
+      if (btn) btn.disabled = busy;
+      if (label) label.textContent = busy ? '보내는 중…' : '보내기';
+      ['inquiryTitleInput', 'inquiryBodyInput', 'inquiryContactInput'].forEach(function (id) {
+        var el = field(id);
+        if (el) el.disabled = busy;
+      });
+    }
+    function submitInquiry() {
+      if (busy) return;
+      var titleEl = field('inquiryTitleInput'), bodyEl = field('inquiryBodyInput'), contactEl = field('inquiryContactInput');
+      var title = titleEl ? titleEl.value : '';
+      var body = bodyEl ? bodyEl.value : '';
+      var contact = contactEl ? contactEl.value : '';
+      var user = currentAuthUser();
+      var built = L.buildInquiryDoc({ title: title, body: body, contact: contact }, {
+        uid: user ? user.uid : 'guest',
+        username: user ? user.username : '',
+        email: user ? user.email : '',
+        nickname: data.profile.nickname
+      });
+      if (!built.ok) {
+        setMessage(built.error, 'error', false);
+        var focusEl = L.inquiryTitleError(title) ? titleEl : bodyEl;
+        if (focusEl) { try { focusEl.focus(); } catch (e) { /* 무시 */ } }
+        return;
+      }
+      if (!cloudAvailable()) {
+        setMessage('지금은 문의를 보낼 수 없어요. 잠시 뒤 다시 시도하거나 이메일로 보내 주세요.', 'error', true);
+        return;
+      }
+      setMessage('', '', false);
+      setBusy(true);
+      window.SekaiCloud.createInquiry(built.doc).then(function () {
+        setBusy(false);
+        closeModal(entry);
+        showToast('문의가 접수됐어요!');
+      }, function (err) {
+        setBusy(false);
+        setMessage('문의를 보내지 못했어요.\n' + cloudFriendly(err), 'error', true);
+      });
+    }
+
+    card.addEventListener('input', function (e) {
+      if (e.target && (e.target.id === 'inquiryTitleInput' || e.target.id === 'inquiryBodyInput')) updateCounts();
+      var msgEl = card.querySelector('#inquiryFormMessage');
+      if (msgEl && !msgEl.hidden) setMessage('', '', false);
+    });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      if (a.dataset.action === 'inquiry-form-close') { closeModal(entry); return; }
+      if (a.dataset.action === 'inquiry-submit') { submitInquiry(); return; }
+    });
+    addModal(entry);
+    updateCounts();
+    var first = card.querySelector('#inquiryTitleInput');
+    if (first) { try { first.focus(); } catch (e) { /* 무시 */ } }
+    return entry;
   }
 
   function aboutSectionInner() {
@@ -1687,9 +1823,6 @@
     if (ch) ch.value = data.profile.favoriteCharacter;
     if (bio) bio.value = data.profile.bio;
     updateHero();
-    // 문의하기 메일 링크의 제목·본문도 새 프로필(닉네임·즐겨찾는 유닛)로 다시 만든다
-    var mailLink = document.querySelector('#inquirySection a');
-    if (mailLink) mailLink.setAttribute('href', inquiryMailto());
     setSettingsMessage('프로필을 저장했어요.');
     scheduleCloudSync();
   }
@@ -2280,6 +2413,7 @@
   }
 
   function refreshMyShareCard() {
+    ensureAdminTabButton();
     var a = $('accountSection');
     if (a) a.innerHTML = accountCardInner();
     var el = $('myShareCard');
@@ -3037,6 +3171,7 @@
     var meta = cloudMeta();
     if (!meta.uid && !meta.username) return;
     window.SekaiCloud.refreshAuthState().then(function () {
+      onAuthChanged();
       if (ui.tab === 'settings') refreshMyShareCard();
     }, function () {});
   }
@@ -3224,6 +3359,7 @@
         : (uname ? '@' + uname + ' 로그인했어요.' : '로그인했어요.');
       ui.friends.cardError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
+      onAuthChanged();
     }, function (err) {
       fail(cloudFriendly(err));
     });
@@ -3246,6 +3382,7 @@
       ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
       ui.friends.authError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
+      onAuthChanged();
     }, function (err) {
       ui.friends.busy = false;
       ui.friends.cardMessage = cloudFriendly(err);
@@ -3738,6 +3875,317 @@
     return '';
   }
 
+  // ------------------------------------------------ 관리자 전용 문의 탭 (v1.5.1 · isAdmin 일 때만)
+
+  /** 탭 막대에 관리자 전용 `문의` 탭(맨 오른쪽)을 붙이거나 뗀다. 일반 유저 · 비로그인은 기존 5탭 그대로. */
+  function ensureAdminTabButton() {
+    var tabbar = $('tabbar');
+    if (!tabbar) return;
+    var admin = authUserIsAdmin();
+    var existing = tabbar.querySelector('[data-tab="inquiries"]');
+    if (admin && !existing) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tab';
+      btn.dataset.tab = 'inquiries';
+      btn.setAttribute('aria-selected', ui.tab === 'inquiries' ? 'true' : 'false');
+      btn.innerHTML = '<span class="tab-icon">' + icon('inbox', 21) + '</span><span class="tab-label">문의</span>';
+      tabbar.appendChild(btn);
+    } else if (!admin && existing) {
+      existing.parentNode.removeChild(existing);
+    }
+    if (tabbar.classList) tabbar.classList.toggle('has-admin-tab', admin);
+  }
+
+  /** 로그인 · 로그아웃으로 관리자 여부가 바뀌었을 때: 탭을 숨기고, `문의` 탭에 있었으면 `곡 기록`으로 옮긴다. */
+  function onAuthChanged() {
+    ensureAdminTabButton();
+    var admin = authUserIsAdmin();
+    if (!admin && (ui.inquiries.list.length || ui.inquiries.loaded || ui.inquiries.error || ui.inquiries.filter !== 'all')) {
+      // 관리자 권한이 사라지면 문의 목록 · 관리자 메모를 메모리에서도 비운다
+      ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+    }
+    if (ui.tab === 'inquiries' && !admin) {
+      ui.tab = 'songs';
+      if ($('screen') && ui.renderedTab === 'inquiries') renderTab();
+    } else {
+      updateTabbar();
+    }
+  }
+
+  function inquiryChipsHtml() {
+    var c = L.inquiryCounts(ui.inquiries.list);
+    var f = ui.inquiries.filter || 'all';
+    var defs = [
+      { id: 'all', label: '전체', count: c.all },
+      { id: 'open', label: '미처리', count: c.open },
+      { id: 'done', label: '완료', count: c.done }
+    ];
+    return defs.map(function (d) {
+      var on = f === d.id;
+      return '<button type="button" class="chip' + (on ? ' selected' : '') + '" data-action="inquiries-filter" data-filter="' + d.id + '" aria-pressed="' + on + '">' + d.label + ' <span class="chip-count">' + d.count + '</span></button>';
+    }).join('');
+  }
+
+  function inquiryCardHtml(it) {
+    var done = it.status === L.INQUIRY_STATUS_DONE;
+    var preview = String(it.body || '').replace(/\s+/g, ' ').trim();
+    return '<button type="button" class="inquiry-card' + (done ? ' is-done' : '') + '" data-action="inquiry-card-open" data-inquiry-id="' + esc(it.id) + '" aria-label="' + esc(it.title) + ' 문의 상세 보기">' +
+        '<span class="inquiry-card-top">' +
+          '<span class="inquiry-card-title">' + esc(it.title) + '</span>' +
+          '<span class="inquiry-badge ' + (done ? 'is-done' : 'is-open') + '">' + esc(L.inquiryStatusLabel(it.status)) + '</span>' +
+        '</span>' +
+        '<span class="inquiry-card-preview">' + esc(preview) + '</span>' +
+        '<span class="inquiry-card-meta">' +
+          '<span class="inquiry-meta-author">' + esc(it.authorName) + '</span>' +
+          '<span class="inquiry-meta-sep">·</span>' +
+          '<span class="inquiry-meta-platform">' + esc(L.inquiryPlatformLabel(it.platform)) + '</span>' +
+          '<span class="inquiry-meta-sep">·</span>' +
+          '<span class="inquiry-meta-date">' + esc(L.formatDate(it.createdAt)) + '</span>' +
+        '</span>' +
+      '</button>';
+  }
+
+  function inquiryListInner() {
+    var st = ui.inquiries;
+    if (st.loading && !st.list.length) {
+      return '<div class="state-panel inquiry-state"><div class="spinner" aria-hidden="true"></div><span class="hint">문의를 불러오는 중이에요…</span></div>';
+    }
+    if (st.error && !st.list.length) {
+      return '<div class="state-panel inquiry-state"><p class="hint inquiry-error-text">' + esc(st.error) + '</p>' +
+        '<button type="button" class="btn-outline btn-sm" data-action="inquiries-refresh">' + icon('refresh', 15) + '다시 시도</button></div>';
+    }
+    var items = L.filterInquiries(st.list, st.filter);
+    if (!items.length) {
+      var msg = st.filter === 'open' ? '미처리 문의가 없어요.' : (st.filter === 'done' ? '완료된 문의가 없어요.' : '아직 접수된 문의가 없어요.');
+      return '<div class="empty-hint inquiry-empty">' + esc(msg) + '</div>';
+    }
+    return items.map(inquiryCardHtml).join('');
+  }
+
+  function refreshInquiriesView() {
+    var chips = $('inquiryChips');
+    if (chips) chips.innerHTML = inquiryChipsHtml();
+    var list = $('inquiryList');
+    if (list) list.innerHTML = inquiryListInner();
+    var btn = $('inquiriesRefreshBtn');
+    if (btn) btn.disabled = !!ui.inquiries.loading;
+    var msg = $('inquiryMessage');
+    if (msg) {
+      msg.innerHTML = (ui.inquiries.error && ui.inquiries.list.length)
+        ? '<div class="friend-message is-error" role="alert">' + esc(ui.inquiries.error) + '</div>'
+        : '';
+    }
+  }
+
+  function loadInquiries() {
+    var st = ui.inquiries;
+    if (st.loading) return;
+    if (!cloudAvailable()) {
+      st.error = '이 브라우저에서는 문의를 불러올 수 없어요.';
+      refreshInquiriesView();
+      return;
+    }
+    st.loading = true;
+    st.error = '';
+    refreshInquiriesView();
+    window.SekaiCloud.fetchInquiries().then(function (list) {
+      st.loading = false;
+      st.loaded = true;
+      st.list = list || [];
+      st.error = '';
+      if (ui.tab === 'inquiries') refreshInquiriesView();
+    }, function (err) {
+      st.loading = false;
+      st.error = cloudFriendly(err);
+      if (ui.tab === 'inquiries') refreshInquiriesView();
+    });
+  }
+
+  /** 관리자 전용 `문의` 탭 화면 (v1.5.1) — 필터 칩 · 새로고침 · 최신순 카드 목록(PC 2열) */
+  function renderInquiriesScreen() {
+    $('screen').innerHTML =
+      '<div class="screen-col">' +
+        '<header class="topbar inquiries-top">' +
+          '<div class="title-row">' +
+            '<div class="title-text"><h1 class="page-title">문의</h1><p class="page-sub">사용자가 보낸 문의를 확인하고 처리해요</p></div>' +
+            '<button type="button" class="icon-btn inquiries-refresh-btn" id="inquiriesRefreshBtn" data-action="inquiries-refresh" aria-label="문의 새로고침">' + icon('refresh', 19) + '</button>' +
+          '</div>' +
+          '<div class="inquiries-toolbar"><div class="chip-row inquiries-chips" id="inquiryChips" role="group" aria-label="문의 상태 필터">' + inquiryChipsHtml() + '</div></div>' +
+        '</header>' +
+        '<div class="scroll-area" id="pageScroll"><div class="page-pad inquiries-pad">' +
+          '<div id="inquiryMessage"></div>' +
+          '<div id="inquiryList" class="inquiry-list">' + inquiryListInner() + '</div>' +
+        '</div></div>' +
+      '</div>';
+    refreshInquiriesView();
+    loadInquiries();
+  }
+
+  function findInquiry(id) {
+    for (var i = 0; i < ui.inquiries.list.length; i++) if (ui.inquiries.list[i].id === id) return ui.inquiries.list[i];
+    return null;
+  }
+
+  function syncInquiryInList(item) {
+    for (var i = 0; i < ui.inquiries.list.length; i++) {
+      if (ui.inquiries.list[i].id === item.id) { ui.inquiries.list[i] = Object.assign({}, item); return; }
+    }
+  }
+
+  /** 문의 상세 모달 (v1.5.1 관리자) — 전체 내용 · 회신처 · 완료/미처리 전환 · 관리자 메모 · 삭제 */
+  function openInquiryDetail(inquiryId) {
+    var found = findInquiry(inquiryId);
+    if (!found) return null;
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('inquiry-detail-card');
+    var entry = { el: layer, type: 'modal' };
+    var state = { item: Object.assign({}, found), busy: false, message: '', messageError: false, noteDraft: found.adminNote || '' };
+
+    function metaRow(label, valueHtml) {
+      return '<div class="inquiry-meta-row"><span class="inquiry-meta-label">' + label + '</span><span class="inquiry-meta-value">' + valueHtml + '</span></div>';
+    }
+    function detailInner() {
+      var it = state.item;
+      var done = it.status === L.INQUIRY_STATUS_DONE;
+      var updated = (it.updatedAt && it.updatedAt !== it.createdAt) ? L.formatDateTime(it.updatedAt) : '';
+      return '<div class="modal-head inquiry-detail-head">' +
+          '<div class="inquiry-detail-head-row">' +
+            '<h2 class="form-title">문의 상세</h2>' +
+            '<span class="inquiry-badge ' + (done ? 'is-done' : 'is-open') + '" id="inquiryDetailBadge">' + esc(L.inquiryStatusLabel(it.status)) + '</span>' +
+            '<button type="button" class="icon-btn inquiry-detail-close" data-action="inquiry-detail-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-scroll inquiry-detail-scroll">' +
+          '<h3 class="inquiry-detail-title">' + esc(it.title) + '</h3>' +
+          '<div class="inquiry-detail-meta">' +
+            metaRow('작성자', esc(it.authorName)) +
+            metaRow('회신처', esc(it.contact || '—')) +
+            metaRow('플랫폼', esc(L.inquiryPlatformLabel(it.platform))) +
+            metaRow('버전', esc(it.appVersion ? 'v' + it.appVersion : '—')) +
+            metaRow('접수 시간', esc(L.formatDateTime(it.createdAt))) +
+            (updated ? metaRow('처리 시간', esc(updated)) : '') +
+          '</div>' +
+          '<div class="inquiry-detail-body">' + esc(it.body) + '</div>' +
+          '<div class="inquiry-note-box">' +
+            '<label class="field-label inquiry-label" for="inquiryAdminNote">관리자 메모 <span class="field-optional">(선택)</span><span class="char-count" id="inquiryNoteCount">' + state.noteDraft.length + '/' + L.INQUIRY_NOTE_MAX + '</span></label>' +
+            '<textarea class="textarea inquiry-note-input" id="inquiryAdminNote" rows="3" maxlength="' + L.INQUIRY_NOTE_MAX + '" placeholder="예: 다음 버전에서 고칠 예정" aria-label="관리자 메모">' + esc(state.noteDraft) + '</textarea>' +
+            '<button type="button" class="btn-outline btn-sm inquiry-note-save" data-action="inquiry-note-save"' + (state.busy ? ' disabled' : '') + '>' + (state.busy ? '처리 중…' : '메모 저장') + '</button>' +
+            '<div class="caption">메모는 관리자만 볼 수 있어요.</div>' +
+          '</div>' +
+          (state.message ? '<div class="friend-message' + (state.messageError ? ' is-error' : '') + '" role="' + (state.messageError ? 'alert' : 'status') + '">' + esc(state.message) + '</div>' : '') +
+        '</div>' +
+        '<div class="modal-actions inquiry-detail-actions">' +
+          '<button type="button" class="btn-danger inquiry-delete-btn" data-action="inquiry-delete"' + (state.busy ? ' disabled' : '') + '>삭제</button>' +
+          '<button type="button" class="btn-outline" data-action="inquiry-detail-close">닫기</button>' +
+          '<button type="button" class="btn-primary inquiry-toggle-btn" data-action="inquiry-toggle-status"' + (state.busy ? ' disabled' : '') + '>' + (done ? '미처리로 되돌리기' : '완료 처리') + '</button>' +
+        '</div>';
+    }
+    function refresh() { card.innerHTML = detailInner(); }
+    function setMessage(text, isError) { state.message = text || ''; state.messageError = !!isError; }
+
+    function toggleStatus() {
+      if (state.busy) return;
+      var next = state.item.status === L.INQUIRY_STATUS_DONE ? L.INQUIRY_STATUS_OPEN : L.INQUIRY_STATUS_DONE;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      var iso = new Date().toISOString();
+      window.SekaiCloud.updateInquiry(state.item.id, { status: next, updatedAt: iso }).then(function () {
+        state.busy = false;
+        state.item.status = next;
+        state.item.updatedAt = Date.parse(iso) || Date.now();
+        syncInquiryInList(state.item);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        refresh();
+        showToast(next === L.INQUIRY_STATUS_DONE ? '완료로 처리했어요.' : '미처리로 되돌렸어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function saveNote() {
+      if (state.busy) return;
+      var ta = card.querySelector('#inquiryAdminNote');
+      var note = ta ? ta.value : state.noteDraft;
+      var problem = L.inquiryNoteError(note);
+      if (problem) {
+        setMessage(problem, true);
+        refresh();
+        return;
+      }
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      var iso = new Date().toISOString();
+      var trimmed = String(note == null ? '' : note).trim();
+      window.SekaiCloud.updateInquiry(state.item.id, { adminNote: trimmed, updatedAt: iso }).then(function () {
+        state.busy = false;
+        state.item.adminNote = trimmed;
+        state.noteDraft = trimmed;
+        state.item.updatedAt = Date.parse(iso) || Date.now();
+        syncInquiryInList(state.item);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        refresh();
+        showToast('관리자 메모를 저장했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function doDelete() {
+      if (state.busy) return;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      window.SekaiCloud.deleteInquiry(state.item.id).then(function () {
+        state.busy = false;
+        ui.inquiries.list = ui.inquiries.list.filter(function (x) { return !x || x.id !== state.item.id; });
+        closeModal(entry);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        showToast('문의를 삭제했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'inquiry-detail-close') { closeModal(entry); return; }
+      if (action === 'inquiry-toggle-status') { toggleStatus(); return; }
+      if (action === 'inquiry-note-save') { saveNote(); return; }
+      if (action === 'inquiry-delete') {
+        confirmDialog({
+          title: '문의를 삭제할까요?',
+          message: '삭제한 문의는 되돌릴 수 없어요.',
+          confirmLabel: '삭제',
+          danger: true,
+          onConfirm: doDelete
+        });
+        return;
+      }
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'inquiryAdminNote') {
+        state.noteDraft = e.target.value;
+        var cnt = card.querySelector('#inquiryNoteCount');
+        if (cnt) cnt.textContent = state.noteDraft.length + '/' + L.INQUIRY_NOTE_MAX;
+      }
+    });
+    refresh();
+    addModal(entry);
+    return entry;
+  }
+
   // ---------------------------------------------------------------- 탭 · 이벤트
 
   function updateTabbar() {
@@ -3749,12 +4197,18 @@
   }
 
   function renderTab() {
+    ensureAdminTabButton();
+    if (ui.tab === 'inquiries' && !authUserIsAdmin()) {
+      ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+      ui.tab = 'songs';
+    }
     disconnectObserver();
     ui.renderedTab = ui.tab;
     if (ui.tab === 'songs') renderSongsScreen();
     else if (ui.tab === 'stats') renderStatsScreen();
     else if (ui.tab === 'community') renderCommunityScreen();
     else if (ui.tab === 'settings') renderSettingsScreen();
+    else if (ui.tab === 'inquiries') renderInquiriesScreen();
     else renderAccountScreen();
     updateTabbar();
     var el = document.querySelector('#screen .scroll-area');
@@ -3762,7 +4216,8 @@
   }
 
   function switchTab(tab) {
-    if (tab !== 'songs' && tab !== 'stats' && tab !== 'community' && tab !== 'settings' && tab !== 'account') return;
+    if (tab === 'inquiries' && !authUserIsAdmin()) return;
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'community' && tab !== 'settings' && tab !== 'account' && tab !== 'inquiries') return;
     if (tab === ui.tab) return;
     var prev = document.querySelector('#screen .scroll-area');
     if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
@@ -3797,6 +4252,10 @@
       }
       // ---- 설정
       case 'settings-banner-close': setSettingsMessage(''); break;
+      case 'inquiry-open': openInquiryModal(); break;
+      case 'inquiries-filter': ui.inquiries.filter = target.dataset.filter || 'all'; refreshInquiriesView(); break;
+      case 'inquiries-refresh': loadInquiries(); break;
+      case 'inquiry-card-open': openInquiryDetail(target.dataset.inquiryId); break;
       case 'save-profile': saveProfileFromForm(); break;
       case 'photo-remove': removeProfilePhoto(); break;
       case 'pick-fav-unit': {
@@ -4053,6 +4512,10 @@
 
   function init() {
     registerServiceWorker();
+    // v1.5.1: 로그인 · 로그아웃 · 세션 변화가 생기면 관리자 `문의` 탭 노출을 즉시 맞춘다
+    if (cloudAvailable() && typeof window.SekaiCloud.onAuthChange === 'function') {
+      window.SekaiCloud.onAuthChange(onAuthChanged);
+    }
     bindGlobalEvents();
     boot();
   }

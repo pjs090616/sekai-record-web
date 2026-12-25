@@ -12,6 +12,11 @@
  *   · 로그인 입력란: '@'가 있으면 이메일 그대로, 없으면 accountIndex 조회 → 없으면 구계정 합성 이메일로 로그인.
  * - v1.5.0 관리자: 이메일이 pjs_0616@sekai-record.app 인 계정 (실제 권한은 Firestore 규칙 isAdmin() 이 서버에서 막는다)
  *   · 다른 사람 글 · 댓글 · 공개 프로필 삭제 (UI 는 isAdmin 일 때만 버튼을 보여 준다)
+ * - v1.5.1 앱 내 문의: inquiries/{inquiryId}
+ *   { title(1~60), body(1~1000), status('open'|'done'), authorUid(비회원 'guest'), authorName, contact,
+ *     platform('web'|'android'), appVersion, createdAt(ISO), adminNote?, updatedAt? }
+ *   · 만들기: 누구나(비회원 포함 · status == 'open' 필수)  · 읽기: 관리자 또는 본인(authorUid == uid)
+ *   · 수정 · 삭제: 관리자만
  * - Firestore 컬렉션: profiles/{uid}
  *   { uid, shareCode, nickname, rank, favoriteUnit, favoriteCharacter, bio, isPublic,
  *     stats { totalSongs, recordedCharts, clearCount, fcCount, apCount },
@@ -61,8 +66,22 @@
   var ADMIN_EMAIL = 'pjs_0616@sekai-record.app';
   var ACCOUNT_INDEX_COLLECTION = 'accountIndex';
   var ACCOUNT_RECOVERY_COLLECTION = 'accountRecovery';
+  var INQUIRIES_COLLECTION = 'inquiries';
+  var INQUIRY_FETCH_LIMIT = 200;
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
+  var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
+
+  /** 로그인 상태가 바뀔 때 부를 콜백을 등록한다. */
+  function onAuthChange(cb) {
+    if (typeof cb === 'function' && authChangeListeners.indexOf(cb) < 0) authChangeListeners.push(cb);
+  }
+
+  function notifyAuthChange() {
+    for (var i = 0; i < authChangeListeners.length; i++) {
+      try { authChangeListeners[i](); } catch (e) { /* 무시 */ }
+    }
+  }
 
   // ---------------------------------------------------------------- 오류
 
@@ -243,6 +262,11 @@
         try { auth.languageCode = 'ko'; } catch (e) { /* 무시 */ }
         var db = g.firestore(app);
         fb = { app: app, auth: auth, db: db, fv: g.firestore.FieldValue || null };
+        try {
+          if (typeof auth.onAuthStateChanged === 'function') {
+            auth.onAuthStateChanged(function () { notifyAuthChange(); });
+          }
+        } catch (e) { /* 무시 */ }
         return fb;
       });
     })().catch(function (err) {
@@ -469,7 +493,7 @@
           var acc = applyAccountMeta(user, uname);
           acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
           return acc;
-        });
+        }).then(function (res) { notifyAuthChange(); return res; });
       });
     }).catch(function (err) {
       throw normalizeError(err);
@@ -514,7 +538,7 @@
           return resolveUsernameForRealEmail(f, user, p.kind === 'username' ? p.value : '').then(function (uname) {
             return applyAccountMeta(user, uname);
           });
-        });
+        }).then(function (res) { notifyAuthChange(); return res; });
       });
     }).catch(function (err) {
       throw normalizeError(err);
@@ -579,6 +603,7 @@
       return f.auth.signOut();
     }).then(function () {
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      notifyAuthChange();
       return true;
     }).catch(function (err) {
       throw normalizeError(err);
@@ -593,6 +618,7 @@
       var u = f.auth.currentUser;
       if (u) return applyAccountMeta(u, m.username);
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      notifyAuthChange();
       return null;
     }).catch(function () {
       return currentUser();
@@ -922,6 +948,70 @@
     });
   }
 
+  // ---------------------------------------------------------------- 앱 내 문의 (v1.5.1 · inquiries)
+
+  /**
+   * 문의를 보낸다 (비회원도 가능 — 로그인하지 않아도 create 규칙이 허용).
+   * doc 은 SekaiLogic.buildInquiryDoc() 이 만든 문서 그대로다.
+   */
+  function createInquiry(doc) {
+    return loadSdk().then(function (f) {
+      return f.db.collection(INQUIRIES_COLLECTION).add(doc).then(function (ref) {
+        var id = (ref && ref.id) ? String(ref.id) : '';
+        return Object.assign({}, doc, { id: id });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 문의 목록을 최신순으로 읽는다 (규칙상 isAdmin() 만 list 읽기 가능 · 색인 없이 클라이언트 정렬). */
+  function fetchInquiries() {
+    var L = global.SekaiLogic;
+    return loadSdk().then(function (f) {
+      return f.db.collection(INQUIRIES_COLLECTION).limit(INQUIRY_FETCH_LIMIT).get().then(function (snap) {
+        var out = [];
+        if (snap && !snap.empty) {
+          snap.forEach(function (doc) {
+            var raw = (doc.data && doc.data()) || {};
+            var it = (L && typeof L.parseInquiry === 'function') ? L.parseInquiry(raw, doc.id) : null;
+            if (it) out.push(it);
+          });
+        }
+        out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        return out;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 문의 문서의 일부 필드(status · adminNote · updatedAt)를 바꾼다. */
+  function updateInquiry(inquiryId, patch) {
+    var id = String(inquiryId == null ? '' : inquiryId).trim();
+    if (!id) return Promise.reject(makeError('invalid-argument', '문의를 찾지 못했어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(INQUIRIES_COLLECTION).doc(id).update(patch || {}).then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 문의 문서를 지운다. */
+  function deleteInquiry(inquiryId) {
+    var id = String(inquiryId == null ? '' : inquiryId).trim();
+    if (!id) return Promise.reject(makeError('invalid-argument', '문의를 찾지 못했어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(INQUIRIES_COLLECTION).doc(id).delete().then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   /** 로그인한 내가 이 글에 좋아요를 눌렀는지 (likes/{uid} 문서 존재 여부). */
   function fetchMyLike(postId) {
     var user = currentUser();
@@ -1037,9 +1127,11 @@
     ADMIN_EMAIL: ADMIN_EMAIL,
     ACCOUNT_INDEX_COLLECTION: ACCOUNT_INDEX_COLLECTION,
     ACCOUNT_RECOVERY_COLLECTION: ACCOUNT_RECOVERY_COLLECTION,
+    INQUIRIES_COLLECTION: INQUIRIES_COLLECTION,
     loadSdk: loadSdk,
     currentUser: currentUser,
     isAdmin: isAdmin,
+    onAuthChange: onAuthChange,
     lookupAccountIndex: lookupAccountIndex,
     signUp: signUp,
     signIn: signIn,
@@ -1059,6 +1151,10 @@
     updatePost: updatePost,
     deletePost: deletePost,
     adminDeleteProfile: adminDeleteProfile,
+    createInquiry: createInquiry,
+    fetchInquiries: fetchInquiries,
+    updateInquiry: updateInquiry,
+    deleteInquiry: deleteInquiry,
     fetchMyLike: fetchMyLike,
     togglePostLike: togglePostLike,
     fetchComments: fetchComments,

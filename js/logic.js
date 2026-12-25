@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.0';
+  var APP_VERSION = '1.5.1';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -40,6 +40,16 @@
   var MAX_POST_TITLE = 60;
   var MAX_POST_BODY = 1000;
   var MAX_POST_COMMENT = 400;
+
+  // v1.5.1 앱 내 문의 (Firestore inquiries/{inquiryId}) — 규칙: title 1~60자 · body 1~1000자 · status == 'open'
+  var INQUIRY_TITLE_MAX = 60;
+  var INQUIRY_BODY_MAX = 1000;
+  var INQUIRY_CONTACT_MAX = 254;
+  var INQUIRY_NOTE_MAX = 500;
+  var INQUIRY_STATUS_OPEN = 'open';
+  var INQUIRY_STATUS_DONE = 'done';
+  var INQUIRY_PLATFORM_WEB = 'web';
+  var MAX_INQUIRY_FETCH = 200;
   /** posts 컬렉션은 limit(50) 으로만 읽고 카테고리 필터·정렬은 클라이언트에서 한다 (복합 색인 불필요) */
   var MAX_POST_FETCH = 50;
   var MAX_EVENT_TARGET = 40;
@@ -2292,6 +2302,145 @@
     return parts.join(' · ');
   }
 
+  // ---------------------------------------------------------------- 앱 내 문의 (v1.5.1 · inquiries/{inquiryId})
+
+  /** 문의 제목 검증 (필수 · 1~60자). 문제가 있으면 안내 문구, 없으면 null. */
+  function inquiryTitleError(title) {
+    var t = String(title == null ? '' : title).trim();
+    if (!t) return '제목을 입력해 주세요.';
+    if (t.length > INQUIRY_TITLE_MAX) return '제목은 ' + INQUIRY_TITLE_MAX + '자 이하로 입력해 주세요.';
+    return null;
+  }
+
+  /** 문의 내용 검증 (필수 · 1~1000자). 문제가 있으면 안내 문구, 없으면 null. */
+  function inquiryBodyError(body) {
+    var b = String(body == null ? '' : body).trim();
+    if (!b) return '내용을 입력해 주세요.';
+    if (b.length > INQUIRY_BODY_MAX) return '내용은 ' + INQUIRY_BODY_MAX + '자 이하로 입력해 주세요.';
+    return null;
+  }
+
+  /** 문의 입력 검증 (제목 → 내용 순). 문제가 있으면 안내 문구, 없으면 null. */
+  function validateInquiryInput(fields) {
+    fields = fields || {};
+    return inquiryTitleError(fields.title) || inquiryBodyError(fields.body);
+  }
+
+  /** 문의 작성자 표시 이름: 프로필 닉네임 → @아이디 → 비회원 */
+  function inquiryAuthorName(nickname, username) {
+    var nick = String(nickname == null ? '' : nickname).trim();
+    if (nick) return nick.slice(0, MAX_AUTHOR_NICKNAME);
+    var uname = normalizeUsername(username || '');
+    return uname ? '@' + uname : '비회원';
+  }
+
+  /**
+   * 문의 회신처 기본값 (로그인 중일 때만): 실제 이메일 → @아이디.
+   * 구계정의 합성 이메일(@sekai-record.app)은 화면에 내보내지 않고 @아이디를 쓴다.
+   */
+  function inquiryDefaultContact(user) {
+    if (!user) return '';
+    var email = normalizeEmail(user.email || '');
+    if (email && !isLegacyEmail(email)) return email;
+    var uname = normalizeUsername(user.username || '');
+    return uname ? '@' + uname : '';
+  }
+
+  /**
+   * Firestore inquiries/{inquiryId} 문서를 만든다. (규칙: title 1~60자 · body 1~1000자 · status == 'open')
+   * 비회원도 보낼 수 있고(authorUid = 'guest'), authorUid · contact · platform · appVersion · createdAt 을 함께 남긴다.
+   */
+  function buildInquiryDoc(fields, author, nowIso) {
+    fields = fields || {};
+    author = author || {};
+    var error = validateInquiryInput(fields);
+    if (error) return { ok: false, doc: null, error: error };
+    var uid = String(author.uid == null ? '' : author.uid).trim().slice(0, 128) || 'guest';
+    var doc = {
+      title: String(fields.title).trim().slice(0, INQUIRY_TITLE_MAX),
+      body: String(fields.body).trim().slice(0, INQUIRY_BODY_MAX),
+      status: INQUIRY_STATUS_OPEN,
+      authorUid: uid,
+      authorName: inquiryAuthorName(author.nickname, author.username),
+      contact: String(fields.contact == null ? '' : fields.contact).trim().slice(0, INQUIRY_CONTACT_MAX),
+      platform: INQUIRY_PLATFORM_WEB,
+      appVersion: APP_VERSION,
+      createdAt: nowIso || new Date().toISOString()
+    };
+    return { ok: true, doc: doc, error: null };
+  }
+
+  /** 관리자 메모 검증 (선택 · 최대 500자). 문제가 있으면 안내 문구, 없으면 null. */
+  function inquiryNoteError(note) {
+    var n = String(note == null ? '' : note).trim();
+    if (n.length > INQUIRY_NOTE_MAX) return '관리자 메모는 ' + INQUIRY_NOTE_MAX + '자 이하로 입력해 주세요.';
+    return null;
+  }
+
+  /** 문의 문서를 화면용으로 다듬는다. 잘못된 문서면 null. */
+  function parseInquiry(o, id) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
+    var status = optString(o, 'status').trim().toLowerCase() === INQUIRY_STATUS_DONE ? INQUIRY_STATUS_DONE : INQUIRY_STATUS_OPEN;
+    var createdAt = parseSharedTime(o.createdAt);
+    return {
+      id: docId,
+      title: optString(o, 'title').trim().slice(0, INQUIRY_TITLE_MAX) || '(제목 없음)',
+      body: optString(o, 'body').slice(0, INQUIRY_BODY_MAX),
+      status: status,
+      authorUid: optString(o, 'authorUid').slice(0, 128),
+      authorName: optString(o, 'authorName').trim().slice(0, MAX_AUTHOR_NICKNAME + 32) || '비회원',
+      contact: optString(o, 'contact').trim().slice(0, INQUIRY_CONTACT_MAX),
+      platform: optString(o, 'platform').trim().toLowerCase() || INQUIRY_PLATFORM_WEB,
+      appVersion: optString(o, 'appVersion').trim().slice(0, 20),
+      adminNote: optString(o, 'adminNote').trim().slice(0, INQUIRY_NOTE_MAX),
+      createdAt: createdAt,
+      updatedAt: parseSharedTime(o.updatedAt) || createdAt
+    };
+  }
+
+  /** 상태 배지 글자: 미처리(open) / 완료(done) */
+  function inquiryStatusLabel(status) {
+    return status === INQUIRY_STATUS_DONE ? '완료' : '미처리';
+  }
+
+  /** 플랫폼 표시: 웹(web) / 앱(android · app) */
+  function inquiryPlatformLabel(platform) {
+    var p = String(platform == null ? '' : platform).trim().toLowerCase();
+    return (p === 'android' || p === 'app') ? '앱' : '웹';
+  }
+
+  /** 필터(all · open · done) + 최신순 정렬 (색인 없이 클라이언트에서 처리) */
+  function filterInquiries(list, opts) {
+    var filter = typeof opts === 'string' ? opts : ((opts && opts.filter) || 'all');
+    var arr = Array.isArray(list) ? list : [];
+    var out = [];
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i];
+      if (!it) continue;
+      if (filter === 'open' && it.status === INQUIRY_STATUS_DONE) continue;
+      if (filter === 'done' && it.status !== INQUIRY_STATUS_DONE) continue;
+      out.push(it);
+    }
+    out.sort(function (a, b) {
+      var diff = (b.createdAt || 0) - (a.createdAt || 0);
+      if (diff !== 0) return diff;
+      return String(b.id || '') < String(a.id || '') ? -1 : (String(b.id || '') > String(a.id || '') ? 1 : 0);
+    });
+    return out;
+  }
+
+  /** 필터 칩 카운트 { all, open, done } */
+  function inquiryCounts(list) {
+    var arr = Array.isArray(list) ? list : [];
+    var open = 0, done = 0;
+    for (var i = 0; i < arr.length; i++) {
+      if (!arr[i]) continue;
+      if (arr[i].status === INQUIRY_STATUS_DONE) done++; else open++;
+    }
+    return { all: open + done, open: open, done: done };
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -2326,6 +2475,14 @@
     MAX_POST_BODY: MAX_POST_BODY,
     MAX_POST_COMMENT: MAX_POST_COMMENT,
     MAX_POST_FETCH: MAX_POST_FETCH,
+    INQUIRY_TITLE_MAX: INQUIRY_TITLE_MAX,
+    INQUIRY_BODY_MAX: INQUIRY_BODY_MAX,
+    INQUIRY_CONTACT_MAX: INQUIRY_CONTACT_MAX,
+    INQUIRY_NOTE_MAX: INQUIRY_NOTE_MAX,
+    INQUIRY_STATUS_OPEN: INQUIRY_STATUS_OPEN,
+    INQUIRY_STATUS_DONE: INQUIRY_STATUS_DONE,
+    INQUIRY_PLATFORM_WEB: INQUIRY_PLATFORM_WEB,
+    MAX_INQUIRY_FETCH: MAX_INQUIRY_FETCH,
     MAX_EVENT_TARGET: MAX_EVENT_TARGET,
     MAX_EVENT_SLOTS: MAX_EVENT_SLOTS,
     MAX_EVENT_CONTACT: MAX_EVENT_CONTACT,
@@ -2499,7 +2656,20 @@
     parseComment: parseComment,
     filterPosts: filterPosts,
     attachableRecords: attachableRecords,
-    attachedRecordLabel: attachedRecordLabel
+    attachedRecordLabel: attachedRecordLabel,
+
+    inquiryTitleError: inquiryTitleError,
+    inquiryBodyError: inquiryBodyError,
+    validateInquiryInput: validateInquiryInput,
+    inquiryAuthorName: inquiryAuthorName,
+    inquiryDefaultContact: inquiryDefaultContact,
+    buildInquiryDoc: buildInquiryDoc,
+    inquiryNoteError: inquiryNoteError,
+    parseInquiry: parseInquiry,
+    inquiryStatusLabel: inquiryStatusLabel,
+    inquiryPlatformLabel: inquiryPlatformLabel,
+    filterInquiries: filterInquiries,
+    inquiryCounts: inquiryCounts
   };
 
   global.SekaiLogic = SekaiLogic;
