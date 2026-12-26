@@ -1745,7 +1745,7 @@
       '<div class="hero-content">' +
         avatarHtml(p.photoData, p.favoriteUnit, 54, 'hero-avatar') +
         '<div class="hero-text">' +
-          '<div class="hero-name">' + esc(p.nickname || '이치카 팬') + adminTitleBadgeHtml(authUserIsAdmin()) + '</div>' +
+          '<div class="hero-name">' + adminDisplayNameHtml(p.nickname || '이치카 팬', authUserIsAdmin()) + '</div>' +
           '<div class="hero-line">Lv. ' + p.playerRank + ' · ' + esc(L.unitOf(p.favoriteUnit).label) + '</div>' +
           '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter || '호시노 이치카') + '</div>' +
           (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
@@ -2318,6 +2318,11 @@
     return isAdmin ? '<span class="admin-title-badge" title="관리자">관리자</span>' : '';
   }
 
+  /** v1.1 관리자 계정은 닉네임 없이 '관리자' 하나만 표시한다 (저장된 nickname 은 그대로 두고 화면에만 치환) */
+  function adminDisplayNameHtml(nickname, isAdmin) {
+    return isAdmin ? adminTitleBadgeHtml(true) : esc(nickname);
+  }
+
   function categoryClass(cat) {
     switch (cat) {
       case '공지': return 'cat-notice';
@@ -2385,8 +2390,7 @@
     return '<div class="comment-item" data-comment-id="' + esc(c.id) + '">' +
         avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') +
         '<div class="comment-body">' +
-          '<div class="comment-head"><span class="comment-name">' + esc(c.authorNickname) + '</span>' +
-            adminTitleBadgeHtml(c.authorIsAdmin) +
+          '<div class="comment-head"><span class="comment-name">' + adminDisplayNameHtml(c.authorNickname, L.isAdminAuthor(c)) + '</span>' +
             '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
             (canDelete ? '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>' : '') +
           '</div>' +
@@ -2562,7 +2566,7 @@
     return '<div class="share-profile-preview">' +
         avatarHtml(p.photoData, p.favoriteUnit, 44) +
         '<div class="share-profile-preview-text">' +
-          '<div class="share-profile-preview-name">' + esc(p.nickname || '이치카 팬') + '</div>' +
+          '<div class="share-profile-preview-name">' + adminDisplayNameHtml(p.nickname || '이치카 팬', !!(user && user.isAdmin === true)) + '</div>' +
           '<div class="share-profile-preview-sub">Lv. ' + p.playerRank + ' · ' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</div>' +
         '</div>' +
       '</div>';
@@ -2636,10 +2640,10 @@
     var u = L.unitOf(p.favoriteUnit);
     var updated = p.updatedAt ? L.relativeTime(p.updatedAt) + ' 업데이트' : '업데이트 시각 없음';
     var pr = profileRating(p);
-    return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname) + ' 프로필 보기">' +
+    return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(L.adminDisplayName(p.nickname, L.isAdminProfile(p))) + ' 프로필 보기">' +
         friendAvatarHtml(p.photoData, p.favoriteUnit, 40) +
         '<span class="profile-card-body">' +
-          '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span>' + adminTitleBadgeHtml(p.isAdmin) + '<span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
+          '<span class="profile-card-top"><span class="profile-name">' + adminDisplayNameHtml(p.nickname, L.isAdminProfile(p)) + '</span><span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
           '<span class="profile-card-sub"><span class="unit-dot" style="background:' + u.color + '"></span>' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</span>' +
           '<span class="profile-card-stats">AP ' + p.stats.apCount + ' · FC ' + p.stats.fcCount + ' · 클리어 ' + p.stats.clearCount + ' <span class="profile-card-sep">·</span> 기록 ' + p.records.length + '채보</span>' +
           '<span class="profile-card-rating">거병 ' + L.formatNumber(pr.geo) + ' · 문어 ' + L.formatNumber(pr.muneo) + '</span>' +
@@ -2918,7 +2922,7 @@
         '<div class="post-card-top">' +
           avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
           '<div class="post-card-author">' +
-            '<div class="post-card-name-row"><span class="post-author-name">' + esc(post.authorNickname) + '</span>' + adminTitleBadgeHtml(post.authorIsAdmin) + '</div>' +
+            '<div class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span></div>' +
             '<div class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
               '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></div>' +
           '</div>' +
@@ -3047,7 +3051,7 @@
           '<div class="post-card-top">' +
             avatarHtml(p.authorPhoto, p.authorUnit, 38, 'post-avatar') +
             '<div class="post-card-author">' +
-              '<div class="post-card-name-row"><span class="post-author-name">' + esc(p.authorNickname) + '</span>' + adminTitleBadgeHtml(p.authorIsAdmin) + '</div>' +
+              '<div class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(p.authorNickname, L.isAdminAuthor(p)) + '</span></div>' +
               '<div class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
                 '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></div>' +
             '</div>' +
@@ -3326,7 +3330,7 @@
       var p = opts.profile || {};
       return '<div class="report-target-card">' +
           '<div class="report-target-label">신고 대상 · 프로필</div>' +
-          '<div class="report-target-title">' + esc(p.nickname || '이름 없는 친구') + '</div>' +
+          '<div class="report-target-title">' + adminDisplayNameHtml(p.nickname || '이름 없는 친구', L.isAdminProfile(p)) + '</div>' +
           '<div class="report-target-sub">공개 프로필</div>' +
         '</div>';
     }
@@ -3334,7 +3338,7 @@
     return '<div class="report-target-card">' +
         '<div class="report-target-label">신고 대상 · 게시물</div>' +
         '<div class="report-target-title"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category || '') + '</span> ' + esc(post.title || '') + '</div>' +
-        '<div class="report-target-sub">' + esc(post.authorNickname || '이름 없는 유저') + '</div>' +
+        '<div class="report-target-sub">' + adminDisplayNameHtml(post.authorNickname || '이름 없는 유저', L.isAdminAuthor(post)) + '</div>' +
       '</div>';
   }
 
@@ -3410,7 +3414,7 @@
       var fields = { targetType: targetType, reasons: selected.slice(), detail: state.detail };
       if (targetType === L.REPORT_TARGET_PROFILE) fields.profile = opts.profile;
       else fields.post = opts.post;
-      var built = L.buildReportDoc(fields, user ? { uid: user.uid, nickname: data.profile.nickname } : {}, new Date().toISOString());
+      var built = L.buildReportDoc(fields, user ? { uid: user.uid, nickname: data.profile.nickname, isAdmin: user.isAdmin === true } : {}, new Date().toISOString());
       if (!built.ok) {
         setMessage(built.error, true);
         return;
@@ -3602,7 +3606,7 @@
       var rec = form.attachedRecord;
       return '<div class="modal-scroll form-body compose-scroll">' +
           '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
-          '<div class="caption">' + esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.</div>' +
+          '<div class="caption">' + (adminNow ? L.ADMIN_DISPLAY_NAME + '로 올라가요.' : esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.') + '</div>' +
           '<div class="field-label">카테고리</div>' +
           '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
           (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
@@ -4488,7 +4492,7 @@
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
           '<div class="hero-text">' +
-            '<div class="hero-name friend-hero-name">' + esc(p.nickname) + adminTitleBadgeHtml(p.isAdmin) + '</div>' +
+            '<div class="hero-name friend-hero-name">' + adminDisplayNameHtml(p.nickname, L.isAdminProfile(p)) + '</div>' +
             '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
             (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
             (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
@@ -4564,7 +4568,7 @@
         if (!authUserIsAdmin()) return;
         confirmDialog({
           title: '관리자 권한으로 프로필을 삭제할까요?',
-          message: '「' + (profile.nickname || '이름 없는 친구') + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
+          message: '「' + L.adminDisplayName(profile.nickname || '이름 없는 친구', L.isAdminProfile(profile)) + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
           confirmLabel: '관리자: 프로필 삭제',
           dismissLabel: '취소',
           danger: true,
@@ -4712,6 +4716,13 @@
     }).join('');
   }
 
+  /** v1.1 문의 작성자 표시 이름 — 관리자 본인이 보낸 문의는 닉네임 대신 '관리자' (문의 탭은 관리자만 본다) */
+  function inquiryAuthorName(it) {
+    var u = currentAuthUser();
+    var isAdmin = !!(it && u && u.isAdmin === true && it.authorUid && it.authorUid === u.uid);
+    return L.adminDisplayName(it && it.authorName, isAdmin);
+  }
+
   function inquiryCardHtml(it) {
     var done = it.status === L.INQUIRY_STATUS_DONE;
     var preview = String(it.body || '').replace(/\s+/g, ' ').trim();
@@ -4722,7 +4733,7 @@
         '</span>' +
         '<span class="inquiry-card-preview">' + esc(preview) + '</span>' +
         '<span class="inquiry-card-meta">' +
-          '<span class="inquiry-meta-author">' + esc(it.authorName) + '</span>' +
+          '<span class="inquiry-meta-author">' + esc(inquiryAuthorName(it)) + '</span>' +
           '<span class="inquiry-meta-sep">·</span>' +
           '<span class="inquiry-meta-platform">' + esc(L.inquiryPlatformLabel(it.platform)) + '</span>' +
           '<span class="inquiry-meta-sep">·</span>' +
@@ -4784,6 +4795,44 @@
     }).join('');
   }
 
+  /** v1.1 신고 대상 작성자가 관리자인지 — 새 문서의 postAuthorIsAdmin, 옛 문서는 불러 둔 글 · 공개 프로필에서 찾아 판정 */
+  function reportTargetAuthorIsAdmin(it) {
+    if (!it) return false;
+    if (it.postAuthorIsAdmin === true) return true;
+    if (it.targetType === L.REPORT_TARGET_PROFILE) {
+      var list = ui.friends.list || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].uid === it.postAuthorUid) return L.isAdminProfile(list[i]);
+      }
+      return false;
+    }
+    return L.isAdminAuthor(findCommunityPost(it.postId));
+  }
+
+  /** v1.1 신고자가 관리자인지 — 새 문서의 reporterIsAdmin, 옛 문서는 지금 로그인한 관리자 · 불러 둔 프로필 · 글에서 판정 */
+  function reportReporterIsAdmin(it) {
+    if (!it) return false;
+    if (it.reporterIsAdmin === true) return true;
+    if (!it.reporterUid) return false;
+    var u = currentAuthUser();
+    if (u && u.uid === it.reporterUid) return u.isAdmin === true;
+    var list = ui.friends.list || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].uid === it.reporterUid) return L.isAdminProfile(list[i]);
+    }
+    var posts = ui.community.posts || [];
+    for (var j = 0; j < posts.length; j++) {
+      if (posts[j] && posts[j].authorUid === it.reporterUid) return L.isAdminAuthor(posts[j]);
+    }
+    return false;
+  }
+
+  /** v1.1 신고자 표시 이름 — 관리자는 '관리자', 비회원은 '비회원' */
+  function reportReporterNameHtml(it) {
+    if (reportReporterIsAdmin(it)) return adminTitleBadgeHtml(true);
+    return esc(it && it.reporterName ? it.reporterName : '비회원');
+  }
+
   function reportCardHtml(it) {
     var done = it.status === L.REPORT_STATUS_DONE;
     var reasonChips = (it.reasons || []).map(function (r) { return '<span class="report-reason-chip">' + esc(r) + '</span>'; }).join('');
@@ -4799,11 +4848,11 @@
         (it.detail ? '<span class="inquiry-card-preview report-detail-preview">' + esc(it.detail) + '</span>' : '') +
         '<span class="report-target-line">' +
           '<span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span>' +
-          '<span class="report-target-author">' + esc(it.postAuthorName) + '</span>' +
+          '<span class="report-target-author">' + adminDisplayNameHtml(it.postAuthorName, reportTargetAuthorIsAdmin(it)) + '</span>' +
         '</span>' +
         (it.postExcerpt ? '<span class="inquiry-card-preview">' + esc(it.postExcerpt) + '</span>' : '') +
         '<span class="inquiry-card-meta">' +
-          '<span class="inquiry-meta-author">' + (it.reporterName ? esc(it.reporterName) : '비회원') + '</span>' +
+          '<span class="inquiry-meta-author">' + reportReporterNameHtml(it) + '</span>' +
           '<span class="inquiry-meta-sep">·</span>' +
           '<span class="inquiry-meta-platform">' + esc(L.inquiryPlatformLabel(it.platform)) + '</span>' +
           '<span class="inquiry-meta-sep">·</span>' +
@@ -4969,7 +5018,7 @@
         '<div class="modal-scroll inquiry-detail-scroll">' +
           '<h3 class="inquiry-detail-title">' + esc(it.title) + '</h3>' +
           '<div class="inquiry-detail-meta">' +
-            metaRow('작성자', esc(it.authorName)) +
+            metaRow('작성자', esc(inquiryAuthorName(it))) +
             metaRow('회신처', esc(it.contact || '—')) +
             metaRow('플랫폼', esc(L.inquiryPlatformLabel(it.platform))) +
             metaRow('버전', esc(it.appVersion ? 'v' + it.appVersion : '—')) +
@@ -5138,7 +5187,7 @@
           '<div class="report-target-card">' +
             '<div class="report-target-label">' + (isProfile ? '신고 대상 · 프로필' : '신고 대상 · 게시물') + '</div>' +
             '<div class="report-target-title"><span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span> ' + esc(it.postTitle) + '</div>' +
-            '<div class="report-target-sub">' + (isProfile ? '공개 프로필' : '작성자') + ' · ' + esc(it.postAuthorName) + '</div>' +
+            '<div class="report-target-sub">' + (isProfile ? '공개 프로필' : '작성자') + ' · ' + adminDisplayNameHtml(it.postAuthorName, reportTargetAuthorIsAdmin(it)) + '</div>' +
             (it.postExcerpt ? '<div class="report-target-excerpt">' + esc(it.postExcerpt) + '</div>' : '') +
             (targetPost && targetPost.imageData ? '<div class="report-target-image"><img class="post-image-thumb" src="' + esc(targetPost.imageData) + '" alt="신고 대상 게시글 사진"></div>' : '') +
           '</div>' +
@@ -5146,7 +5195,7 @@
           '<div class="report-reason-chips">' + reasonChips + '</div>' +
           (it.detail ? '<div class="inquiry-detail-body report-detail-body">' + esc(it.detail) + '</div>' : '') +
           '<div class="inquiry-detail-meta">' +
-            metaRow('신고자', esc(it.reporterName || '비회원')) +
+            metaRow('신고자', reportReporterNameHtml(it)) +
             metaRow('플랫폼', esc(L.inquiryPlatformLabel(it.platform))) +
             metaRow('버전', esc(it.appVersion ? 'v' + it.appVersion : '—')) +
             metaRow('신고 시간', esc(L.formatDateTime(it.createdAt))) +
@@ -5334,7 +5383,7 @@
       if (action === 'report-delete-profile') {
         confirmDialog({
           title: '신고 대상 프로필을 삭제할까요?',
-          message: '「' + (state.item.postAuthorName || '이름 없는 친구') + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
+          message: '「' + L.adminDisplayName(state.item.postAuthorName || '이름 없는 친구', reportTargetAuthorIsAdmin(state.item)) + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
           confirmLabel: '프로필 삭제',
           dismissLabel: '취소',
           danger: true,

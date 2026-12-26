@@ -2166,6 +2166,26 @@
     return normalizeEmail(email) === ADMIN_EMAIL;
   }
 
+  // ---- v1.1 관리자 표시 이름 — 관리자 계정은 닉네임 없이 '관리자' 로만 보여 준다 (저장된 nickname 은 그대로 둔다)
+
+  /** v1.1 관리자 계정 표시 이름 */
+  var ADMIN_DISPLAY_NAME = '관리자';
+
+  /** v1.1 관리자 프로필 여부 — v1.5.4 '관리자' 칭호 배지 판별 조건 그대로 (parseSharedProfile.isAdmin) */
+  function isAdminProfile(profile) {
+    return !!(profile && profile.isAdmin === true);
+  }
+
+  /** v1.1 관리자 글 · 댓글 작성자 여부 — v1.5.4 '관리자' 칭호 배지 판별 조건 그대로 (parsePost/parseComment.authorIsAdmin) */
+  function isAdminAuthor(author) {
+    return !!(author && author.authorIsAdmin === true);
+  }
+
+  /** v1.1 화면 표시용 이름: 관리자는 닉네임 대신 '관리자' 로만 표시한다 (저장된 nickname 필드는 그대로) */
+  function adminDisplayName(nickname, isAdmin) {
+    return isAdmin ? ADMIN_DISPLAY_NAME : String(nickname == null ? '' : nickname);
+  }
+
   // ---- v1.5.3 관리자 2차 비밀번호(패스키) — 평문은 코드 · 저장소 어디에도 두지 않는다 (솔트 + SHA-256 해시만)
 
   /** 관리자 2차 비밀번호 검증용 솔트 · 해시 — SHA-256(SALT + ":" + input.trim()) */
@@ -2687,7 +2707,7 @@
       if (!p) continue;
       if (category && p.category !== category) continue;
       if (query) {
-        var hay = (String(p.title || '') + ' ' + String(p.body || '') + ' ' + String(p.authorNickname || '')).toLowerCase();
+        var hay = (String(p.title || '') + ' ' + String(p.body || '') + ' ' + String(p.authorNickname || '') + ' ' + adminDisplayName(p.authorNickname, isAdminAuthor(p))).toLowerCase();
         if (hay.indexOf(query) === -1) continue;
       }
       out.push(p);
@@ -2974,6 +2994,8 @@
       postCategory: (cat || '잡담').slice(0, REPORT_POST_CATEGORY_MAX),
       postAuthorUid: String(post.authorUid == null ? '' : post.authorUid).trim().slice(0, REPORT_POST_AUTHOR_UID_MAX),
       postAuthorName: reportSafeName(post.authorNickname, '이름 없는 유저', REPORT_POST_AUTHOR_NAME_MAX),
+      // v1.1: 신고 카드 · 상세에서 관리자 작성자를 닉네임 대신 '관리자' 로 보여 주기 위한 표시용 플래그
+      postAuthorIsAdmin: post.authorIsAdmin === true || cat === NOTICE_CATEGORY || normalizeUsername(post.authorUsername) === ADMIN_USERNAME,
       postExcerpt: reportExcerpt(post.body, REPORT_POST_EXCERPT_MAX)
     };
   }
@@ -2996,6 +3018,8 @@
       postCategory: REPORT_CATEGORY_PROFILE,
       postAuthorUid: uid,
       postAuthorName: nickname,
+      // v1.1: 관리자 공개 프로필은 닉네임 대신 '관리자' 로 표시 (옛 문서는 username == pjs_0616)
+      postAuthorIsAdmin: profile.isAdmin === true || normalizeUsername(profile.username) === ADMIN_USERNAME,
       postExcerpt: reportExcerpt(excerpt, REPORT_POST_EXCERPT_MAX)
     };
   }
@@ -3095,11 +3119,14 @@
       postCategory: targetFields.postCategory,
       postAuthorUid: targetFields.postAuthorUid,
       postAuthorName: targetFields.postAuthorName,
+      postAuthorIsAdmin: targetFields.postAuthorIsAdmin === true,
       postExcerpt: targetFields.postExcerpt,
       reasons: reasons,
       detail: String(fields.detail == null ? '' : fields.detail).trim().slice(0, REPORT_DETAIL_MAX),
       reporterUid: isGuest ? '' : uid,
       reporterName: reportReporterName({ uid: isGuest ? '' : uid, nickname: reporter.nickname, guest: isGuest }),
+      // v1.1: 신고자가 관리자 계정이면 카드 · 상세에서 '관리자' 로만 표시
+      reporterIsAdmin: !isGuest && reporter.isAdmin === true,
       status: REPORT_STATUS_OPEN,
       platform: REPORT_PLATFORM_WEB,
       appVersion: APP_VERSION,
@@ -3137,6 +3164,9 @@
       detail: optString(o, 'detail').slice(0, REPORT_DETAIL_MAX),
       reporterUid: optString(o, 'reporterUid').slice(0, 128),
       reporterName: reporterRaw.charAt(0) === '@' ? '회원' : reporterRaw.slice(0, REPORT_POST_AUTHOR_NAME_MAX),
+      // v1.1: 관리자 작성자 · 신고자 표시 플래그 (옛 문서에는 없어 false)
+      postAuthorIsAdmin: optBoolean(o, 'postAuthorIsAdmin', false) === true,
+      reporterIsAdmin: optBoolean(o, 'reporterIsAdmin', false) === true,
       status: status,
       platform: optString(o, 'platform').trim().toLowerCase() || REPORT_PLATFORM_WEB,
       appVersion: optString(o, 'appVersion').trim().slice(0, 20),
@@ -3590,6 +3620,10 @@
     isValidEmail: isValidEmail,
     emailError: emailError,
     isAdminEmail: isAdminEmail,
+    ADMIN_DISPLAY_NAME: ADMIN_DISPLAY_NAME,
+    isAdminProfile: isAdminProfile,
+    isAdminAuthor: isAdminAuthor,
+    adminDisplayName: adminDisplayName,
     sha256Hex: sha256Hex,
     adminPasskeyDigest: adminPasskeyDigest,
     verifyAdminPasskey: verifyAdminPasskey,

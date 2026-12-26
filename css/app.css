@@ -2044,12 +2044,12 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
   white-space: nowrap;
 }
 
-/* v1.5.4 관리자 칭호 배지 — 닉네임 옆 '관리자' (공개 UI 에서도 표시 · 로그인 아이디는 출력하지 않음) */
+/* v1.5.4 관리자 칭호 배지 — 공개 UI 에서도 표시 · 로그인 아이디는 출력하지 않음
+   v1.1: 관리자 계정은 닉네임 없이 이 '관리자' 배지 하나만 이름 자리에 표시한다 */
 .admin-title-badge {
   display: inline-flex;
   align-items: center;
   vertical-align: middle;
-  margin-left: 4px;
   padding: 1px 6px;
   border-radius: 999px;
   background: var(--danger);
@@ -2061,6 +2061,15 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
   white-space: nowrap;
   flex: 0 0 auto;
 }
+/* v1.1 관리자 이름 단일화 — 이름 자리에 단독으로 쓰이므로 좌우 여백 없이 · 히어로에서는 이름 크기에 맞춰 조금 크게 */
+.hero-name .admin-title-badge { font-size: 14px; padding: 2px 10px; line-height: 1.5; }
+.post-card-name-row .admin-title-badge,
+.comment-head .admin-title-badge,
+.profile-card-top .admin-title-badge { margin-left: 0; }
+.post-author-name .admin-title-badge,
+.comment-name .admin-title-badge,
+.profile-name .admin-title-badge,
+.share-profile-preview-name .admin-title-badge { vertical-align: baseline; }
 
 /* 관리자 삭제 버튼 (글 · 댓글 · 프로필) */
 .admin-delete-btn { color: var(--danger); border-color: var(--danger); font-weight: 700; }.admin-comment-delete { font-weight: 800; }
