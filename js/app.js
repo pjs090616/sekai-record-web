@@ -45,9 +45,11 @@
     play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
     eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.4 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>',
-    // v1.1: 게시물 · 프로필 신고 (깃발) · 알림창 (종)
+    // v1.1.3: 게시물 · 프로필 신고 (깃발) · 알림창 (종)
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.4 3.8L17 12H5"/>',
-    bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.2-2.5 7.5-2.5 7.5h17s-2.5-1.3-2.5-7.5z"/><path d="M10 19.8a2.2 2.2 0 0 0 4 0"/>'
+    bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.2-2.5 7.5-2.5 7.5h17s-2.5-1.3-2.5-7.5z"/><path d="M10 19.8a2.2 2.2 0 0 0 4 0"/>',
+    // v1.1.4 점검 모드 (렌치)
+    wrench: '<path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18v3h3l6.1-6.1a4.2 4.2 0 0 0 5.6-5.6l-2.6 2.6-2-2 2.6-2.6z"/>'
   };
 
   function icon(name, size, cls) {
@@ -180,6 +182,19 @@
       posts: [],
       category: null,
       segment: 'board'
+    },
+    // v1.1.4 원격 점검 모드 (siteConfig/status)
+    maintenance: {
+      status: (L.defaultSiteStatus ? L.defaultSiteStatus() : { maintenance: false, message: '', eta: '', updatedAt: '', updatedBy: '' }),
+      loading: false,
+      checked: false,
+      recheckMessage: '',
+      draftMessage: '',
+      draftEta: '',
+      draftDirty: false,
+      busy: false,
+      cardMessage: '',
+      cardError: false
     },
     // v1.5.1 관리자 전용 문의 탭 (isAdmin 일 때만)
     inquiries: {
@@ -4347,6 +4362,9 @@
     });
   }
 
+  // v1.1.4: 점검 화면 `관리자 로그인` 으로 2차 비밀번호 모달에 들어온 경우 통과 직후 한 번 부를 훅 (평소엔 null)
+  var adminPasskeySuccessHook = null;
+
   /**
    * v1.5.3 관리자 2차 비밀번호(패스키) 모달 — 관리자 비밀번호 인증 직후 로그인 완료 전에 띄운다.
    *   · 확인 → 서버(로컬 판정) 검증 일치 시에만 로그인 완료 · 관리자 세션(isAdmin) 활성화
@@ -4408,6 +4426,10 @@
       ui.friends.cardMessage = '관리자로 로그인했어요.';
       ui.friends.cardError = false;
       applyAuthDone('', false);
+      // v1.1.4: 점검 화면의 `관리자 로그인` 으로 들어온 경우 — 잠금이 풀린 직후 안내 토스트(openMaintenanceAdminLogin 이 잠깐 걸어 둔 훅)
+      var hook = adminPasskeySuccessHook;
+      adminPasskeySuccessHook = null;
+      if (typeof hook === 'function') { try { hook(res); } catch (e) { /* 무시 */ } }
     }
 
     function confirmPasskey() {
@@ -4440,6 +4462,7 @@
     function cancelPasskey() {
       if (done) return;
       done = true;
+      adminPasskeySuccessHook = null;
       closeModal(entry);
       ui.friends.authBusy = false;
       if (window.SekaiCloud && typeof window.SekaiCloud.cancelAdminSignIn === 'function') {
@@ -4986,6 +5009,394 @@
     return '';
   }
 
+  // ------------------------------------------------ 원격 점검 모드 (v1.1.4 · siteConfig/status)
+
+  function siteStatus() {
+    return ui.maintenance.status || L.defaultSiteStatus();
+  }
+
+  function isMaintenanceOn() {
+    return siteStatus().maintenance === true;
+  }
+
+  /** 지금 이 기기가 `점검 중입니다` 화면으로 잠겨야 하는지 (점검 중 + 관리자 2차 비밀번호 통과 상태 아님) */
+  function isMaintenanceLockedNow() {
+    return L.isMaintenanceLocked(siteStatus(), authUserIsAdmin());
+  }
+
+  function maintenanceOverlayEl() { return $('maintenanceOverlay'); }
+
+  function maintenanceOverlayHtml() {
+    var s = siteStatus();
+    var busy = ui.maintenance.loading;
+    var eta = s.eta
+      ? '<div class="maintenance-eta" id="maintenanceEta"><span class="maintenance-eta-label">' + esc(L.MAINTENANCE_ETA_LABEL) + '</span><span class="maintenance-eta-value">' + esc(s.eta) + '</span></div>'
+      : '';
+    return '<div class="maintenance-card" role="dialog" aria-modal="true" aria-labelledby="maintenanceTitle">' +
+        '<div class="maintenance-icon" aria-hidden="true">' + icon('wrench', 30) + '</div>' +
+        '<h1 class="maintenance-title" id="maintenanceTitle">' + esc(L.MAINTENANCE_TITLE) + '</h1>' +
+        '<p class="maintenance-message">' + esc(L.maintenanceMessageText(s)) + '</p>' +
+        eta +
+        '<button type="button" class="btn-primary maintenance-recheck-btn" data-action="maintenance-recheck"' + (busy ? ' disabled' : '') + '>' + icon('refresh', 17) + (busy ? '확인 중…' : esc(L.MAINTENANCE_RECHECK_LABEL)) + '</button>' +
+        '<div class="maintenance-recheck-msg" id="maintenanceRecheckMessage" role="status"' + (ui.maintenance.recheckMessage ? '' : ' hidden') + '>' + esc(ui.maintenance.recheckMessage) + '</div>' +
+        '<button type="button" class="maintenance-admin-link" data-action="maintenance-admin-login">' + esc(L.MAINTENANCE_ADMIN_LOGIN_LABEL) + '</button>' +
+      '</div>';
+  }
+
+  function onMaintenanceOverlayClick(e) {
+    var a = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!a) return;
+    var action = a.dataset.action;
+    if (action === 'maintenance-recheck') refreshSiteStatus({ manual: true });
+    else if (action === 'maintenance-admin-login') openMaintenanceAdminLogin();
+  }
+
+  /** 점검 중 잠금 오버레이 — 앱 전체(탭 · 모달 뒤)를 덮는다. 관리자 로그인 모달(z 100)은 이 위에 뜬다. */
+  function ensureMaintenanceOverlay() {
+    var locked = isMaintenanceLockedNow();
+    var el = maintenanceOverlayEl();
+    if (locked) {
+      if (!el) {
+        // 잠금으로 바뀌는 순간: 뒤에 열려 있던 모달 · 시트를 모두 닫는다
+        while (modals.length > 0) closeModal(modals[modals.length - 1]);
+        el = document.createElement('div');
+        el.id = 'maintenanceOverlay';
+        el.className = 'maintenance-overlay';
+        el.addEventListener('click', onMaintenanceOverlayClick);
+        document.body.appendChild(el);
+        document.body.classList.add('maintenance-locked');
+      }
+      el.innerHTML = maintenanceOverlayHtml();
+    } else if (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      document.body.classList.remove('maintenance-locked');
+      ui.maintenance.recheckMessage = '';
+    }
+  }
+
+  function onMaintenanceBannerClick(e) {
+    var a = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (a && a.dataset.action === 'maintenance-goto-admin') gotoAdminMaintenanceCard();
+  }
+
+  /** 관리자 + 점검 중일 때만 앱 맨 위에 뜨는 얇은 배너 (`점검 모드 켜짐 · 일반 이용자 접속 차단 중`) */
+  function ensureMaintenanceBanner() {
+    var show = isMaintenanceOn() && authUserIsAdmin();
+    var el = $('maintenanceAdminBanner');
+    var app = $('app');
+    if (show) {
+      if (!el && app) {
+        el = document.createElement('div');
+        el.id = 'maintenanceAdminBanner';
+        el.className = 'maintenance-admin-banner';
+        el.setAttribute('role', 'status');
+        el.innerHTML = '<span class="maintenance-banner-text">' + esc(L.MAINTENANCE_BANNER_TEXT) + '</span>' +
+          '<button type="button" class="maintenance-banner-btn" data-action="maintenance-goto-admin">' + esc(L.MAINTENANCE_BANNER_ACTION_LABEL) + '</button>';
+        el.addEventListener('click', onMaintenanceBannerClick);
+        if (app.firstChild) app.insertBefore(el, app.firstChild);
+        else app.appendChild(el);
+        app.classList.add('has-maintenance-banner');
+      }
+    } else if (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      if (app && app.classList) app.classList.remove('has-maintenance-banner');
+    }
+  }
+
+  /** 배너의 `관리자 탭에서 끄기` — 관리자 `문의` 탭을 열고 점검 카드로 스클롤 */
+  function gotoAdminMaintenanceCard() {
+    if (!authUserIsAdmin()) return;
+    if (ui.inboxView !== 'inquiries') ui.inboxView = 'inquiries';
+    if (ui.tab !== 'inquiries') switchTab('inquiries');
+    else renderTab();
+    var card = $('maintenanceCard');
+    if (card && card.scrollIntoView) { try { card.scrollIntoView({ block: 'start' }); } catch (e) { /* 무시 */ } }
+  }
+
+  /** 관리자 `문의` 탭 상단의 `사이트 점검 모드` 카드 내용 */
+  function maintenanceCardInner() {
+    var s = siteStatus();
+    var on = s.maintenance === true;
+    var m = ui.maintenance;
+    var msg = m.draftMessage;
+    var eta = m.draftEta;
+    var busy = m.busy;
+    var updatedLine = '';
+    if (s.updatedAt) {
+      var t = Date.parse(s.updatedAt);
+      if (!isNaN(t)) updatedLine = '마지막 변경 ' + L.formatDateTime(t) + (s.updatedBy ? ' · ' + s.updatedBy : '');
+    }
+    return '<div class="maintenance-card-head">' +
+        '<div class="maintenance-card-title-wrap">' +
+          '<span class="maintenance-card-icon" aria-hidden="true">' + icon('wrench', 18) + '</span>' +
+          '<h2 class="maintenance-card-title">' + esc(L.MAINTENANCE_CARD_TITLE) + '</h2>' +
+        '</div>' +
+        '<span class="maintenance-status-badge ' + (on ? 'is-on' : 'is-off') + '" id="maintenanceStatusBadge">' + esc(L.siteStatusBadgeLabel(on)) + '</span>' +
+      '</div>' +
+      '<p class="caption maintenance-card-caption">점검 모드를 켜면 관리자(2차 비밀번호 통과)를 제외한 모든 이용자가 &quot;점검 중입니다&quot; 화면으로 잠겨요. 끄면 즉시 풀려요.</p>' +
+      '<label class="field-label" for="maintenanceMessageInput">점검 안내 문구</label>' +
+      '<textarea class="input textarea maintenance-message-input" id="maintenanceMessageInput" maxlength="' + L.MAINTENANCE_MESSAGE_MAX + '" rows="3" placeholder="버그 수정 및 기능 업데이트 중이에요." aria-label="점검 안내 문구"' + (busy ? ' disabled' : '') + '>' + esc(msg) + '</textarea>' +
+      '<div class="maintenance-count-row"><span class="caption">비워 두면 기본 문구가 표시돼요.</span><span class="maintenance-char-count" id="maintenanceMessageCount">' + msg.length + ' / ' + L.MAINTENANCE_MESSAGE_MAX + '</span></div>' +
+      '<label class="field-label" for="maintenanceEtaInput">예상 완료 시간 <span class="field-optional">(선택)</span></label>' +
+      '<input class="input" id="maintenanceEtaInput" type="text" maxlength="' + L.MAINTENANCE_ETA_MAX + '" placeholder="오늘 밤 11시 30분" aria-label="예상 완료 시간" value="' + esc(eta) + '"' + (busy ? ' disabled' : '') + '>' +
+      '<div class="maintenance-count-row"><span class="caption">점검 화면에 함께 표시돼요.</span><span class="maintenance-char-count" id="maintenanceEtaCount">' + eta.length + ' / ' + L.MAINTENANCE_ETA_MAX + '</span></div>' +
+      (m.cardMessage
+        ? '<div class="friend-message maintenance-card-message' + (m.cardError ? ' is-error' : '') + '" id="maintenanceCardMessage" role="' + (m.cardError ? 'alert' : 'status') + '">' + esc(m.cardMessage) + '</div>'
+        : '<div id="maintenanceCardMessage"></div>') +
+      '<button type="button" class="' + (on ? 'btn-primary' : 'btn-danger') + ' btn-block maintenance-toggle-btn" id="maintenanceToggleBtn" data-action="maintenance-toggle" data-next="' + (on ? 'off' : 'on') + '"' + (busy ? ' disabled' : '') + '>' + (busy ? '처리 중…' : esc(L.siteStatusToggleLabel(on))) + '</button>' +
+      (updatedLine ? '<div class="caption maintenance-updated">' + esc(updatedLine) + '</div>' : '');
+  }
+
+  function refreshMaintenanceCard() {
+    var card = $('maintenanceCard');
+    if (!card) return;
+    card.innerHTML = maintenanceCardInner();
+  }
+
+  /** 점검 잠금 오버레이 · 관리자 배너 · `문의` 탭 점검 카드를 현재 상태에 맞춘다. */
+  function syncMaintenanceUi() {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    ensureMaintenanceOverlay();
+    ensureMaintenanceBanner();
+    refreshMaintenanceCard();
+  }
+
+  /** 서버에서 읽거나 저장한 점검 상태를 반영한다. */
+  function applySiteStatus(status, opts) {
+    var s = L.parseSiteStatus(status);
+    ui.maintenance.status = s;
+    ui.maintenance.checked = true;
+    var keepDraft = !!(opts && opts.keepDraft);
+    if (!keepDraft || !ui.maintenance.draftDirty) {
+      ui.maintenance.draftMessage = s.message;
+      ui.maintenance.draftEta = s.eta;
+      ui.maintenance.draftDirty = false;
+    }
+    syncMaintenanceUi();
+  }
+
+  /**
+   * siteConfig/status 를 다시 읽는다 — 앱 시작 · 포그라운드 복귀(visibilitychange) · `다시 확인` 버튼 · 관리자 로그인 직후.
+   * 읽기가 실패하면 SekaiCloud.fetchSiteStatus 가 maintenance:false 로 폴백하므로 사이트가 막히지 않는다.
+   */
+  function refreshSiteStatus(opts) {
+    var manual = !!(opts && opts.manual);
+    var m = ui.maintenance;
+    if (m.loading) return;
+    if (!cloudAvailable() || typeof window.SekaiCloud.fetchSiteStatus !== 'function') {
+      if (manual) {
+        m.recheckMessage = '지금은 점검 상태를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.';
+        syncMaintenanceUi();
+      }
+      return;
+    }
+    m.loading = true;
+    if (manual) m.recheckMessage = '';
+    syncMaintenanceUi();
+    window.SekaiCloud.fetchSiteStatus().then(function (status) {
+      m.loading = false;
+      applySiteStatus(status, { keepDraft: true });
+      if (manual && isMaintenanceLockedNow()) {
+        m.recheckMessage = '아직 점검 중이에요. 잠시 후 다시 확인해 주세요.';
+        syncMaintenanceUi();
+      }
+    }, function () {
+      m.loading = false;
+      if (manual) {
+        m.recheckMessage = '지금은 점검 상태를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.';
+        syncMaintenanceUi();
+      }
+    });
+  }
+
+  /**
+   * 점검 화면 맨 아래 `관리자 로그인` — 아이디 + 비밀번호 로그인 모달.
+   *   · 관리자(pjs_0616): 기존 `관리자 2차 비밀번호` 모달을 이어서 열고, 통과하면 즉시 잠금 해제
+   *   · 일반 계정: 점검 화면 유지 + `현재 점검 중이에요. 관리자 계정만 이용할 수 있어요.`
+   */
+  function openMaintenanceAdminLogin() {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'maintenance-login-card');
+    var busy = false;
+    var done = false;
+    var message = '';
+    var messageError = false;
+    var entry = { el: layer, type: 'modal' };
+
+    function inner() {
+      return '<div class="modal-head maintenance-login-head">' +
+          '<h2 class="form-title">관리자 로그인</h2>' +
+          '<div class="maintenance-login-sub">점검 중에는 관리자 계정만 이용할 수 있어요.</div>' +
+        '</div>' +
+        '<div class="modal-scroll form-body maintenance-login-body">' +
+          '<label class="field-label" for="maintenanceLoginId">아이디</label>' +
+          '<input class="input" id="maintenanceLoginId" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="관리자 아이디" aria-label="아이디"' + (busy ? ' disabled' : '') + '>' +
+          '<label class="field-label" for="maintenanceLoginPassword">비밀번호</label>' +
+          passwordFieldHtml('maintenanceLoginPassword', 'current-password', busy, '비밀번호') +
+          '<div class="friend-message maintenance-login-message" id="maintenanceLoginMessage" role="alert"' + (message ? '' : ' hidden') + '>' + esc(message) + '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn-outline" data-action="maintenance-login-cancel"' + (busy ? ' disabled' : '') + '>닫기</button>' +
+          '<button type="button" class="btn-primary" data-action="maintenance-login-submit"' + (busy ? ' disabled' : '') + '>' + (busy ? '로그인 중…' : '로그인') + '</button>' +
+        '</div>';
+    }
+
+    function refresh() {
+      var idEl = card.querySelector('#maintenanceLoginId');
+      var pwEl = card.querySelector('#maintenanceLoginPassword');
+      var idDraft = idEl ? idEl.value : '';
+      var pwDraft = pwEl ? pwEl.value : '';
+      card.innerHTML = inner();
+      var id2 = card.querySelector('#maintenanceLoginId'); if (id2) id2.value = idDraft;
+      var pw2 = card.querySelector('#maintenanceLoginPassword'); if (pw2) pw2.value = pwDraft;
+    }
+
+    function submitLogin() {
+      if (busy || done) return;
+      if (!cloudAvailable() || typeof window.SekaiCloud.signIn !== 'function') {
+        message = '지금은 로그인할 수 없어요. 잠시 후 다시 시도해 주세요.';
+        messageError = true;
+        refresh();
+        return;
+      }
+      var idEl = card.querySelector('#maintenanceLoginId');
+      var pwEl = card.querySelector('#maintenanceLoginPassword');
+      var identifier = String(idEl ? idEl.value : '').trim();
+      var password = pwEl ? pwEl.value : '';
+      var idProblem = L.loginIdentifierError(identifier);
+      if (idProblem) { message = idProblem; messageError = true; refresh(); return; }
+      if (!L.isValidPassword(password)) { message = '비밀번호는 6자 이상으로 입력해 주세요.'; messageError = true; refresh(); return; }
+      busy = true;
+      message = '';
+      messageError = false;
+      refresh();
+      window.SekaiCloud.signIn(identifier, password, true).then(function (res) {
+        busy = false;
+        if (res && res.pendingAdminPasskey) {
+          // 관리자 계정: 기존 2차 비밀번호 모달로 이어 간다 (통과하면 onAuthChanged → syncMaintenanceUi 로 잠금 해제)
+          done = true;
+          closeModal(entry);
+          adminPasskeySuccessHook = function () {
+            ui.maintenance.recheckMessage = '';
+            syncMaintenanceUi();
+            showToast('관리자로 로그인했어요.');
+          };
+          openAdminPasskeyModal(res);
+          return;
+        }
+        if (authUserIsAdmin()) {
+          done = true;
+          closeModal(entry);
+          ui.maintenance.recheckMessage = '';
+          syncMaintenanceUi();
+          showToast('관리자로 로그인했어요.');
+          return;
+        }
+        // 일반 계정: 점검 화면은 그대로 유지
+        message = L.MAINTENANCE_ADMIN_ONLY_MESSAGE;
+        messageError = true;
+        refresh();
+      }, function (err) {
+        busy = false;
+        message = cloudFriendly(err);
+        messageError = true;
+        refresh();
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'toggle-password') { togglePasswordVisibility(a); return; }
+      if (action === 'maintenance-login-cancel') { done = true; closeModal(entry); return; }
+      if (action === 'maintenance-login-submit') { submitLogin(); return; }
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && (e.target.id === 'maintenanceLoginId' || e.target.id === 'maintenanceLoginPassword')) {
+        e.preventDefault();
+        submitLogin();
+      }
+    });
+    entry.onClose = function () { done = true; };
+
+    refresh();
+    addModal(entry);
+    var first = card.querySelector('#maintenanceLoginId');
+    if (first) { try { first.focus(); } catch (e) { /* 무시 */ } }
+    return entry;
+  }
+
+  /** `점검 모드 켜기 / 끄기` — 입력값 검증 → confirm 확인 → SekaiCloud.setSiteStatus */
+  function openMaintenanceToggleConfirm(nextOn) {
+    var m = ui.maintenance;
+    if (m.busy) return;
+    var msgEl = $('maintenanceMessageInput');
+    var etaEl = $('maintenanceEtaInput');
+    var message = msgEl ? msgEl.value : m.draftMessage;
+    var eta = etaEl ? etaEl.value : m.draftEta;
+    m.draftMessage = message;
+    m.draftEta = eta;
+    m.draftDirty = true;
+    var built = L.buildSiteStatusDoc({ maintenance: !!nextOn, message: message, eta: eta }, '', '');
+    if (!built.ok) {
+      m.cardMessage = built.error;
+      m.cardError = true;
+      refreshMaintenanceCard();
+      return;
+    }
+    m.cardMessage = '';
+    m.cardError = false;
+    refreshMaintenanceCard();
+    confirmDialog({
+      title: nextOn ? L.MAINTENANCE_ON_LABEL : L.MAINTENANCE_OFF_LABEL,
+      message: nextOn
+        ? '점검 모드를 켜면 일반 이용자는 모두 "점검 중입니다" 화면으로 잠겨요. 계속할까요?'
+        : '점검 모드를 끄면 모든 이용자가 다시 앱을 사용할 수 있어요. 계속할까요?',
+      confirmLabel: nextOn ? '켜기' : '끄기',
+      danger: !!nextOn,
+      onConfirm: function () { applyMaintenanceToggle(!!nextOn, message, eta); }
+    });
+  }
+
+  function applyMaintenanceToggle(nextOn, message, eta) {
+    var m = ui.maintenance;
+    if (m.busy) return;
+    if (!cloudAvailable() || typeof window.SekaiCloud.setSiteStatus !== 'function') {
+      m.cardMessage = '이 브라우저에서는 점검 모드를 바꿀 수 없어요.';
+      m.cardError = true;
+      refreshMaintenanceCard();
+      return;
+    }
+    var user = currentAuthUser();
+    var updatedBy = (user && (user.username || user.uid)) || 'admin';
+    var built = L.buildSiteStatusDoc({ maintenance: nextOn, message: message, eta: eta }, updatedBy, new Date().toISOString());
+    if (!built.ok) {
+      m.cardMessage = built.error;
+      m.cardError = true;
+      refreshMaintenanceCard();
+      return;
+    }
+    m.busy = true;
+    m.cardMessage = '';
+    m.cardError = false;
+    refreshMaintenanceCard();
+    window.SekaiCloud.setSiteStatus(built.doc).then(function (saved) {
+      m.busy = false;
+      m.cardError = false;
+      m.cardMessage = nextOn ? '점검 모드를 켰어요. 일반 이용자는 점검 화면으로 잠겨요.' : '점검 모드를 껐어요.';
+      applySiteStatus((saved && typeof saved.maintenance === 'boolean') ? saved : built.doc, { keepDraft: false });
+      showToast(nextOn ? '점검 모드를 켰어요.' : '점검 모드를 껐어요.');
+    }, function (err) {
+      m.busy = false;
+      m.cardError = true;
+      m.cardMessage = cloudFriendly(err);
+      refreshMaintenanceCard();
+      showToast('점검 모드를 바꾸지 못했어요.');
+    });
+  }
+
   // ------------------------------------------------ 관리자 전용 문의 탭 (v1.5.1 · isAdmin 일 때만)
 
   /** 탭 막대에 관리자 전용 `문의` 탭(맨 오른쪽)을 붙이거나 뗀다. 일반 유저 · 비로그인은 기존 5탭 그대로. */
@@ -5035,6 +5446,8 @@
     rebuildNotifications();
     refreshNotifyBell();
     if (isSignedInNow()) refreshNotifyData();
+    // v1.1.4 점검 모드: 관리자 2차 비밀번호를 통과해 잠금이 풀리거나, 로그아웃으로 다시 잠길 때 오버레이 · 배너를 맞춘다
+    syncMaintenanceUi();
   }
 
   function inquiryChipsHtml() {
@@ -5305,6 +5718,7 @@
           '<div class="inquiries-toolbar"><div class="chip-row inquiries-chips" id="inquiryChips" role="group" aria-label="' + (reportsView ? '신고 상태 필터' : '문의 상태 필터') + '">' + (reportsView ? reportChipsHtml() : inquiryChipsHtml()) + '</div></div>' +
         '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad inquiries-pad">' +
+          '<section class="section-card maintenance-admin-card" id="maintenanceCard" aria-label="사이트 점검 모드">' + maintenanceCardInner() + '</section>' +
           '<div id="inquiryMessage"></div>' +
           '<div id="inquiryList" class="inquiry-list">' + (reportsView ? reportListInner() : inquiryListInner()) + '</div>' +
         '</div></div>' +
@@ -6077,6 +6491,7 @@
       case 'inquiries-filter': ui.inquiries.filter = target.dataset.filter || 'all'; refreshInquiriesView(); break;
       case 'reports-filter': ui.reports.filter = target.dataset.filter || 'all'; refreshInquiriesView(); break;
       case 'inquiries-refresh': loadInquiries(); loadReports(); break;
+      case 'maintenance-toggle': openMaintenanceToggleConfirm(target.dataset.next === 'on'); break;
       case 'inquiry-card-open': openInquiryDetail(target.dataset.inquiryId); break;
       case 'report-card-open': openReportDetail(target.dataset.reportId); break;
       case 'post-report': {
@@ -6154,6 +6569,23 @@
       var t = e.target;
       if (t && t.classList && t.classList.contains('photo-file-input')) handlePhotoInput(t);
       if (t && t.id === 'authKeepLoggedIn') ui.friends.keepLoggedIn = !!t.checked;
+    });
+
+    // v1.1.4 관리자 `사이트 점검 모드` 카드 입력값을 메모리에 기억한다 (탭을 오가도 초안 유지 · 글자 수 표시)
+    $('screen').addEventListener('input', function (e) {
+      var t = e.target;
+      if (!t) return;
+      if (t.id === 'maintenanceMessageInput') {
+        ui.maintenance.draftMessage = t.value;
+        ui.maintenance.draftDirty = true;
+        var mc = $('maintenanceMessageCount');
+        if (mc) mc.textContent = t.value.length + ' / ' + L.MAINTENANCE_MESSAGE_MAX;
+      } else if (t.id === 'maintenanceEtaInput') {
+        ui.maintenance.draftEta = t.value;
+        ui.maintenance.draftDirty = true;
+        var ec = $('maintenanceEtaCount');
+        if (ec) ec.textContent = t.value.length + ' / ' + L.MAINTENANCE_ETA_MAX;
+      }
     });
 
     // 아바타 사진을 불러오지 못하면 유닛 색 + 별 엠블럼으로, 자켓을 못 불러오면 유닛 색 그라디언트로 아래 룦아 준다 (error 는 캡처 단계에서만 잡힌다)
@@ -6339,6 +6771,13 @@
     }
     bindGlobalEvents();
     boot();
+    // v1.1.4 원격 점검 모드: 앱 시작 시 즉시 siteConfig/status 를 읽고, 포그라운드로 돌아올 때(visibilitychange)도 다시 확인한다
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) refreshSiteStatus();
+      });
+    }
+    refreshSiteStatus();
     // v1.1 알림창: 로그인/공유 중인 사용자면 기존 데이터로 알림을 미리 불러 둔다 (게스트는 열 때 불러옴)
     if (cloudAvailable() && (cloudMeta().uid || currentAuthUser())) {
       refreshNotifyData();

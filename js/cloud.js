@@ -32,6 +32,10 @@
  *   - posts/{postId}/comments/{id}    댓글 (읽기 공개, 쓰기/삭제는 본인)
  *   - posts/{postId}/likes/{uid}      좋아요 (문서 id = uid, 본인만 만들기/삭제)
  *   - likeCount · commentCount 는 FieldValue.increment 로 원자적으로 올리고 내린다.
+ *
+ * v1.1.4 원격 점검 모드 (siteConfig/status)
+ *   - siteConfig/status  { maintenance, message(<=300자), eta(<=80자), updatedAt(ISO), updatedBy }
+ *   - 읽기: 누구나 (없거나 실패하면 maintenance:false 로 안전 폴백)  · 쓰기: 관리자(isAdmin())만
  */
 (function (global) {
   'use strict';
@@ -74,6 +78,10 @@
   // v1.1 게시물·프로필 신고 (reports/{reportId}) — 만들기는 비회원 포함 누구나 · 읽기/수정/삭제는 관리자만
   var REPORTS_COLLECTION = 'reports';
   var REPORT_FETCH_LIMIT = 200;
+  // v1.1.4 원격 점검 모드: siteConfig/status 단일 문서 { maintenance, message, eta, updatedAt, updatedBy }
+  //   · 읽기: 누구나 (allow read: if true)  · 쓰기(create/update/delete): 관리자(isAdmin())만
+  var SITE_CONFIG_COLLECTION = 'siteConfig';
+  var SITE_STATUS_DOC = 'status';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
@@ -1442,6 +1450,111 @@
     });
   }
 
+  // ---------------------------------------------------------------- 원격 점검 모드 (v1.1.4 · siteConfig/status)
+
+  /** 점검 상태 기본값 (문서가 없거나 읽지 못했을 때) — maintenance:false 로 사이트가 먹통이 되지 않게 */
+  function siteStatusFallback() {
+    var L = liteLogic();
+    if (L && typeof L.defaultSiteStatus === 'function') return L.defaultSiteStatus();
+    return { maintenance: false, message: '', eta: '', updatedAt: '', updatedBy: '' };
+  }
+
+  /** REST GET siteConfig/status 주소 (Android v1.1.4 SekaiCloud.fetchSiteStatus 와 같은 URL) */
+  function siteStatusRestUrl() {
+    return 'https://firestore.googleapis.com/v1/projects/' + FIREBASE_CONFIG.projectId + '/databases/(default)/documents/' +
+      SITE_CONFIG_COLLECTION + '/' + SITE_STATUS_DOC + '?key=' + FIREBASE_CONFIG.apiKey;
+  }
+
+  /** Firestore REST Value → 일반 JS 값 */
+  function firestoreRestValue(v) {
+    if (!v || typeof v !== 'object') return undefined;
+    if ('booleanValue' in v) return v.booleanValue === true;
+    if ('stringValue' in v) return String(v.stringValue);
+    if ('integerValue' in v) return Number(v.integerValue);
+    if ('doubleValue' in v) return Number(v.doubleValue);
+    if ('nullValue' in v) return null;
+    if ('timestampValue' in v) return String(v.timestampValue);
+    if ('mapValue' in v) return firestoreRestFields(v.mapValue && v.mapValue.fields);
+    if ('arrayValue' in v) return ((v.arrayValue && v.arrayValue.values) || []).map(firestoreRestValue);
+    return undefined;
+  }
+
+  /** Firestore REST 문서 fields → 일반 객체 { maintenance, message, ... } */
+  function firestoreRestFields(fields) {
+    var out = {};
+    if (!fields || typeof fields !== 'object') return out;
+    Object.keys(fields).forEach(function (k) { out[k] = firestoreRestValue(fields[k]); });
+    return out;
+  }
+
+  /** Firestore REST 응답 JSON → 점검 상태 객체 (fields 가 없으면 null) */
+  function parseSiteStatusRest(json) {
+    var fields = json && json.fields;
+    if (!fields || typeof fields !== 'object') return null;
+    return firestoreRestFields(fields);
+  }
+
+  /**
+   * 공개 점검 상태를 읽는다 (GET siteConfig/status · 규칙상 누구나 읽기 허용).
+   * · 앱 시작 직후처럼 SDK 를 아직 안 불러왔으면 SDK 를 새로 내려받지 않고 REST GET 으로 가볍게 읽는다.
+   * · 로그인 등으로 SDK 가 이미 준비돼 있으면 그대로 SDK 로 읽는다 (결과는 같은 문서).
+   * 문서가 없거나(404) 권한(403) · 네트워크 · SDK 오류여도 절대 reject 하지 않고 maintenance:false 로 돌려준다.
+   */
+  function fetchSiteStatus() {
+    var L = liteLogic();
+    function parse(raw) {
+      if (L && typeof L.parseSiteStatus === 'function') return L.parseSiteStatus(raw);
+      return siteStatusFallback();
+    }
+    function viaSdk() {
+      return loadSdk().then(function (f) {
+        return f.db.collection(SITE_CONFIG_COLLECTION).doc(SITE_STATUS_DOC).get().then(function (snap) {
+          var raw = (snap && snap.exists) ? ((snap.data && snap.data()) || {}) : null;
+          return parse(raw);
+        });
+      });
+    }
+    function viaRest() {
+      if (typeof global.fetch !== 'function') return Promise.reject(makeError('sdk-load-failed', 'fetch 를 쓸 수 없어요.'));
+      return global.fetch(siteStatusRestUrl(), { method: 'GET', cache: 'no-store' }).then(function (res) {
+        if (!res || !res.ok) return siteStatusFallback();
+        return res.json().then(function (json) {
+          var raw = parseSiteStatusRest(json);
+          return raw ? parse(raw) : siteStatusFallback();
+        });
+      });
+    }
+    var sdkAlreadyThere = !!(fb || (global.firebase && typeof global.firebase.firestore === 'function'));
+    var task = sdkAlreadyThere ? viaSdk() : viaRest();
+    return task.catch(function () { return siteStatusFallback(); });
+  }
+
+  /**
+   * 관리자: 점검 상태 문서를 저장한다 (siteConfig/status · set → 없으면 만들기, 있으면 덮어쓰기).
+   * 실제 권한은 Firestore 규칙(allow create, update: if isAdmin())이 서버에서 막는다.
+   * status = { maintenance, message, eta, updatedAt?, updatedBy? }
+   */
+  function setSiteStatus(status) {
+    var s = status || {};
+    var doc = {
+      maintenance: s.maintenance === true,
+      message: String(s.message == null ? '' : s.message).trim(),
+      eta: String(s.eta == null ? '' : s.eta).trim(),
+      updatedAt: s.updatedAt ? String(s.updatedAt).trim() : new Date().toISOString(),
+      updatedBy: String(s.updatedBy == null ? '' : s.updatedBy).trim().slice(0, 60)
+    };
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(SITE_CONFIG_COLLECTION).doc(SITE_STATUS_DOC).set(doc).then(function () {
+          var L = liteLogic();
+          return (L && typeof L.parseSiteStatus === 'function') ? L.parseSiteStatus(doc) : doc;
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   // ---------------------------------------------------------------- 상태
 
   function isOnline() {
@@ -1465,6 +1578,10 @@
     ACCOUNT_RECOVERY_COLLECTION: ACCOUNT_RECOVERY_COLLECTION,
     INQUIRIES_COLLECTION: INQUIRIES_COLLECTION,
     REPORTS_COLLECTION: REPORTS_COLLECTION,
+    SITE_CONFIG_COLLECTION: SITE_CONFIG_COLLECTION,
+    SITE_STATUS_DOC: SITE_STATUS_DOC,
+    fetchSiteStatus: fetchSiteStatus,
+    setSiteStatus: setSiteStatus,
     loadSdk: loadSdk,
     currentUser: currentUser,
     isAdmin: isAdmin,

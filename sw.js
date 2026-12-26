@@ -7,7 +7,7 @@
  * 새 버전을 올린 뒤에는 새로고침 한 번이면 바로 최신 버전이 뜬다. (오프라인에선 캐시로 그대로 동작)
  * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.1.3';
+const VERSION = 'v1.1.4';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 

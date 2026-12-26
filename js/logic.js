@@ -11,8 +11,29 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.3: 전체 버전 리네임 (Android v1.1.3 과 같은 버전 이름 · 게시글 수정 · 움직이는 GIF 첨부 포함)
-  var APP_VERSION = '1.1.3';
+  // v1.1.4: 전체 버전 리네임 (Android v1.1.4 와 같은 버전 이름 · 원격 점검 모드(siteConfig/status) 포함)
+  var APP_VERSION = '1.1.4';
+  // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
+  //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
+  var SITE_CONFIG_COLLECTION = 'siteConfig';
+  var SITE_STATUS_DOC_ID = 'status';
+  var MAINTENANCE_MESSAGE_MAX = 300;
+  var MAINTENANCE_ETA_MAX = 80;
+  var MAINTENANCE_TITLE = '점검 중입니다';
+  var MAINTENANCE_DEFAULT_MESSAGE = '더 나은 서비스를 위해 점검을 진행하고 있어요. 잠시 후 다시 이용해 주세요.';
+  var MAINTENANCE_ETA_LABEL = '예상 완료 시간';
+  var MAINTENANCE_RECHECK_LABEL = '다시 확인';
+  var MAINTENANCE_ADMIN_LOGIN_LABEL = '관리자 로그인';
+  var MAINTENANCE_ADMIN_ONLY_MESSAGE = '현재 점검 중이에요. 관리자 계정만 이용할 수 있어요.';
+  var MAINTENANCE_BANNER_TEXT = '점검 모드 켜짐 · 일반 이용자 접속 차단 중';
+  var MAINTENANCE_BANNER_ACTION_LABEL = '관리자 탭에서 끄기';
+  var MAINTENANCE_CARD_TITLE = '사이트 점검 모드';
+  var MAINTENANCE_STATUS_ON_LABEL = '점검 중';
+  var MAINTENANCE_STATUS_OFF_LABEL = '정상 운영 중';
+  var MAINTENANCE_ON_LABEL = '점검 모드 켜기';
+  var MAINTENANCE_OFF_LABEL = '점검 모드 끄기';
+  var MAINTENANCE_MESSAGE_ERROR = '점검 안내 문구는 300자 이하로 입력해 주세요.';
+  var MAINTENANCE_ETA_ERROR = '예상 완료 시간은 80자 이하로 입력해 주세요.';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -3600,6 +3621,98 @@
     return n;
   }
 
+  // ---------------------------------------------------------------- v1.1.4 원격 점검 모드 (siteConfig/status)
+
+  /** 점검 상태 기본값 — 문서가 없거나 읽지 못했을 때 (사이트가 먹통이 되지 않게 maintenance:false) */
+  function defaultSiteStatus() {
+    return { maintenance: false, message: '', eta: '', updatedAt: '', updatedBy: '' };
+  }
+
+  /**
+   * siteConfig/status 문서 → { maintenance, message, eta, updatedAt, updatedBy }.
+   * 문서가 없거나(null · undefined) 형식이 잘못돼도 절대 예외 없이 안전하게 maintenance:false 로 돌려준다.
+   * · maintenance 는 정확히 true 일 때만 점검 중으로 본다.
+   * · message 는 앞뒤 공백을 지우고 300자, eta 는 80자에서 자른다.
+   */
+  function parseSiteStatus(raw) {
+    var out = defaultSiteStatus();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    out.maintenance = raw.maintenance === true;
+    var msg = raw.message == null ? '' : String(raw.message).trim();
+    out.message = msg.length > MAINTENANCE_MESSAGE_MAX ? msg.slice(0, MAINTENANCE_MESSAGE_MAX) : msg;
+    var eta = raw.eta == null ? '' : String(raw.eta).trim();
+    out.eta = eta.length > MAINTENANCE_ETA_MAX ? eta.slice(0, MAINTENANCE_ETA_MAX) : eta;
+    var upd = raw.updatedAt;
+    if (typeof upd === 'string') {
+      out.updatedAt = upd.trim();
+    } else if (upd && typeof upd === 'object') {
+      if (typeof upd.toDate === 'function') {
+        try { out.updatedAt = upd.toDate().toISOString(); } catch (e) { /* 무시 */ }
+      } else if (typeof upd.seconds === 'number') {
+        try { out.updatedAt = new Date(upd.seconds * 1000).toISOString(); } catch (e2) { /* 무시 */ }
+      }
+    }
+    out.updatedBy = raw.updatedBy == null ? '' : String(raw.updatedBy).trim().slice(0, 60);
+    return out;
+  }
+
+  /** 점검 화면에 보여 줄 안내 문구 — 비어 있으면 기본 문구 */
+  function maintenanceMessageText(status) {
+    var s = status || {};
+    var msg = String(s.message == null ? '' : s.message).trim();
+    return msg || MAINTENANCE_DEFAULT_MESSAGE;
+  }
+
+  /** 점검 안내 문구 검증 — 300자 초과면 안내 문구, 없으면 null */
+  function siteStatusMessageError(message) {
+    var text = String(message == null ? '' : message).trim();
+    return text.length > MAINTENANCE_MESSAGE_MAX ? MAINTENANCE_MESSAGE_ERROR : null;
+  }
+
+  /** 예상 완료 시간 검증 — 80자 초과면 안내 문구, 없으면 null */
+  function siteStatusEtaError(eta) {
+    var text = String(eta == null ? '' : eta).trim();
+    return text.length > MAINTENANCE_ETA_MAX ? MAINTENANCE_ETA_ERROR : null;
+  }
+
+  /**
+   * siteConfig/status 문서 만들기.
+   * fields = { maintenance: boolean, message: <=300자, eta: <=80자 }, updatedBy, nowIso(ISO)
+   * → { ok:true, doc:{ maintenance, message, eta, updatedAt, updatedBy } } 또는 { ok:false, error, field }
+   */
+  function buildSiteStatusDoc(fields, updatedBy, nowIso) {
+    var f = fields || {};
+    var msg = String(f.message == null ? '' : f.message).trim();
+    var eta = String(f.eta == null ? '' : f.eta).trim();
+    if (msg.length > MAINTENANCE_MESSAGE_MAX) return { ok: false, error: MAINTENANCE_MESSAGE_ERROR, field: 'message' };
+    if (eta.length > MAINTENANCE_ETA_MAX) return { ok: false, error: MAINTENANCE_ETA_ERROR, field: 'eta' };
+    return {
+      ok: true,
+      doc: {
+        maintenance: f.maintenance === true,
+        message: msg,
+        eta: eta,
+        updatedAt: String(nowIso == null ? '' : nowIso).trim(),
+        updatedBy: String(updatedBy == null ? '' : updatedBy).trim().slice(0, 60)
+      }
+    };
+  }
+
+  /** 관리자 카드 상태 배지 글자: 점검 중 / 정상 운영 중 */
+  function siteStatusBadgeLabel(maintenance) {
+    return maintenance === true ? MAINTENANCE_STATUS_ON_LABEL : MAINTENANCE_STATUS_OFF_LABEL;
+  }
+
+  /** 관리자 카드 토글 버튼 글자: 점검 중이면 끄기, 아니면 켜기 */
+  function siteStatusToggleLabel(maintenance) {
+    return maintenance === true ? MAINTENANCE_OFF_LABEL : MAINTENANCE_ON_LABEL;
+  }
+
+  /** 지금 이 기기가 점검 화면으로 잠겨야 하는지 — 점검 중이고 관리자(2차 비밀번호 통과)가 아닐 때만 true */
+  function isMaintenanceLocked(status, isAdmin) {
+    return !!(status && status.maintenance === true && !isAdmin);
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -3846,6 +3959,34 @@
     isValidEmail: isValidEmail,
     emailError: emailError,
     isAdminEmail: isAdminEmail,
+    SITE_CONFIG_COLLECTION: SITE_CONFIG_COLLECTION,
+    SITE_STATUS_DOC_ID: SITE_STATUS_DOC_ID,
+    MAINTENANCE_MESSAGE_MAX: MAINTENANCE_MESSAGE_MAX,
+    MAINTENANCE_ETA_MAX: MAINTENANCE_ETA_MAX,
+    MAINTENANCE_TITLE: MAINTENANCE_TITLE,
+    MAINTENANCE_DEFAULT_MESSAGE: MAINTENANCE_DEFAULT_MESSAGE,
+    MAINTENANCE_ETA_LABEL: MAINTENANCE_ETA_LABEL,
+    MAINTENANCE_RECHECK_LABEL: MAINTENANCE_RECHECK_LABEL,
+    MAINTENANCE_ADMIN_LOGIN_LABEL: MAINTENANCE_ADMIN_LOGIN_LABEL,
+    MAINTENANCE_ADMIN_ONLY_MESSAGE: MAINTENANCE_ADMIN_ONLY_MESSAGE,
+    MAINTENANCE_BANNER_TEXT: MAINTENANCE_BANNER_TEXT,
+    MAINTENANCE_BANNER_ACTION_LABEL: MAINTENANCE_BANNER_ACTION_LABEL,
+    MAINTENANCE_CARD_TITLE: MAINTENANCE_CARD_TITLE,
+    MAINTENANCE_STATUS_ON_LABEL: MAINTENANCE_STATUS_ON_LABEL,
+    MAINTENANCE_STATUS_OFF_LABEL: MAINTENANCE_STATUS_OFF_LABEL,
+    MAINTENANCE_ON_LABEL: MAINTENANCE_ON_LABEL,
+    MAINTENANCE_OFF_LABEL: MAINTENANCE_OFF_LABEL,
+    MAINTENANCE_MESSAGE_ERROR: MAINTENANCE_MESSAGE_ERROR,
+    MAINTENANCE_ETA_ERROR: MAINTENANCE_ETA_ERROR,
+    defaultSiteStatus: defaultSiteStatus,
+    parseSiteStatus: parseSiteStatus,
+    maintenanceMessageText: maintenanceMessageText,
+    siteStatusMessageError: siteStatusMessageError,
+    siteStatusEtaError: siteStatusEtaError,
+    buildSiteStatusDoc: buildSiteStatusDoc,
+    siteStatusBadgeLabel: siteStatusBadgeLabel,
+    siteStatusToggleLabel: siteStatusToggleLabel,
+    isMaintenanceLocked: isMaintenanceLocked,
     ADMIN_DISPLAY_NAME: ADMIN_DISPLAY_NAME,
     isAdminProfile: isAdminProfile,
     isAdminAuthor: isAdminAuthor,
