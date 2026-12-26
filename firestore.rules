@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.2 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.3 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -30,11 +30,13 @@ rules_version = '2';
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~500자(관리자 공지는 1~1000자) ·
 //        카테고리 5종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
-//        선택 사진 imageData 는 data URL 문자열 300,000자 이하만 허용 (기존 imageData 없는 글도 그대로 허용)
+//        선택 사진 · GIF imageData 는 data URL 문자열 650,000자 이하만 허용
+//        (사진 JPEG ≤ 280,000자 · 움직이는 GIF ≤ 600,000자 · v1.1.3 · 기존 imageData 없는 글도 그대로 허용)
 //      · 수정: 관리자는 모두(게시글 고정 isPinned · pinnedAt · pinnedCommentId 포함),
 //        글쓴이 본인은 작성자 변경 금지 + 게시글 고정(isPinned · pinnedAt) 변경 금지 (댓글 고정 pinnedCommentId 는 허용),
 //        또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
 //        (v1.1.2: 게시글 고정은 관리자만, 댓글 고정은 글 작성자 본인 또는 관리자만)
+//        (v1.1.3: 글쓴이 본인 · 관리자의 게시글 수정(title · body · category · attachedRecord · eventRun · imageData · editedAt · updatedAt)도 이 범위 안에서 허용)
 //      · 삭제: 글쓴이 본인 또는 관리자
 //   5) posts/{postId}/comments/{commentId}
 //      · 읽기: 누구나  · 만들기: 로그인 + authorUid == 본인 uid + 본문 1~400자
@@ -129,7 +131,7 @@ service cloud.firestore {
                         || (request.resource.data.category != '공지' && request.resource.data.body.size() <= 500))
                     && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런']
                         || (request.resource.data.category == '공지' && isAdmin()))
-                    && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 300000));
+                    && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 650000));
 
       allow update: if request.auth != null
                     && (

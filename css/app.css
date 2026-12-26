@@ -2775,3 +2775,29 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .comment-actions .comment-delete { margin-left: 0; }
 .comment-pin { font-size: 11px; font-weight: 800; color: var(--hi); padding: 2px 4px; }
 .comment-pin.is-pinned { color: var(--sub); }
+
+/* ================================================================ v1.1.3 게시글 수정(수정됨 · 수정 버튼) · 움직이는 GIF */
+.post-edited-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 999px;
+  padding: 0 6px;
+  background: var(--st-none-bg);
+  color: var(--sub);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.post-edit-btn { flex: 0 0 auto; padding: 5px 12px; font-size: 11.5px; font-weight: 800; line-height: 1.25; white-space: nowrap; }
+.compose-photo-kind {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--hi);
+  background: var(--hi-soft);
+  border-radius: 999px;
+  padding: 1px 8px;
+  line-height: 1.5;
+}
+.compose-edit-caption b { color: var(--hi); font-weight: 800; }

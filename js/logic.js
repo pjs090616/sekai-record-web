@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.2: 전체 버전 리네임 (Android v1.1.2 와 같은 버전 이름 · 게시글·댓글 고정 포함)
-  var APP_VERSION = '1.1.2';
+  // v1.1.3: 전체 버전 리네임 (Android v1.1.3 과 같은 버전 이름 · 게시글 수정 · 움직이는 GIF 첨부 포함)
+  var APP_VERSION = '1.1.3';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -61,6 +61,12 @@
   var COMMENT_PIN_BADGE = '📌 고정됨';
   var POST_PIN_ADMIN_ONLY_MESSAGE = '게시글 고정은 관리자만 할 수 있어요.';
   var COMMENT_PIN_FORBIDDEN_MESSAGE = '댓글 고정은 글 작성자와 관리자만 할 수 있어요.';
+  // v1.1.3 게시글 수정(editedAt ISO · 글쓴이 본인 또는 관리자만)
+  var POST_EDITED_BADGE = '수정됨';
+  var POST_EDIT_BUTTON_LABEL = '수정';
+  var POST_EDIT_FORBIDDEN_MESSAGE = '글쓴이 본인 또는 관리자만 수정할 수 있어요.';
+  /** v1.1.3 게시글 수정 시 절대 건드리지 않는 필드 (작성자 · 카운터 · 고정 · 작성 시각) */
+  var POST_EDIT_PROTECTED_KEYS = ['authorUid', 'authorUsername', 'authorIsAdmin', 'authorNickname', 'authorUnit', 'authorPhoto', 'likeCount', 'commentCount', 'isPinned', 'pinnedAt', 'pinnedCommentId', 'createdAt'];
 
   // v1.5.1 앱 내 문의 (Firestore inquiries/{inquiryId}) — 규칙: title 1~60자 · body 1~1000자 · status == 'open'
   var INQUIRY_TITLE_MAX = 60;
@@ -81,14 +87,21 @@
   var ATTACHABLE_RECORD_LIMIT = 80;
 
   // v1.1 게시물 사진 1장 첨부 (무료 Firestore base64 — posts/{postId}.imageData)
-  //   긴 변 최대 720px 로 줄여 JPEG(0.78 → 0.65 → 0.5) 로 압축 · 최종 문자열 <= 280,000자 (규칙 상한 300,000자)
+  //   긴 변 최대 720px 로 줄여 JPEG(0.78 → 0.65 → 0.5) 로 압축 · 최종 문자열 <= 280,000자
+  // v1.1.3 움직이는 GIF 첨부: 캔버스로 굽지 않고 원본 그대로 data:image/gif;base64,... · <= 600,000자 (원본 약 450KB 이하 · 규칙 상한 650,000자)
   var POST_IMAGE_MAX_SIDE = 720;
   var POST_IMAGE_JPEG_QUALITIES = [0.78, 0.65, 0.5];
-  var MAX_POST_IMAGE_CHARS = 280000;
-  var MAX_POST_IMAGE_RULE_CHARS = 300000;
+  var MAX_POST_IMAGE_DATA_LENGTH = 280000;
+  var MAX_POST_GIF_DATA_LENGTH = 600000;
+  var MAX_POST_IMAGE_CHARS = MAX_POST_IMAGE_DATA_LENGTH;
+  var MAX_POST_GIF_CHARS = MAX_POST_GIF_DATA_LENGTH;
+  var MAX_POST_IMAGE_RULE_CHARS = 650000;
   var POST_IMAGE_PATTERN = /^data:image\/(?:jpeg|jpg);base64,[A-Za-z0-9+/]+={0,2}$/;
+  var POST_GIF_PATTERN = /^data:image\/gif;base64,[A-Za-z0-9+/]+={0,2}$/;
+  var POST_GIF_PREFIX = 'data:image/gif;base64,';
   var POST_IMAGE_ERROR_MESSAGE = '사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.';
   var POST_IMAGE_TOO_LARGE_MESSAGE = '사진 용량이 너무 커요. 다른 사진을 선택해 주세요.';
+  var POST_GIF_TOO_LARGE_MESSAGE = 'GIF는 450KB 이하만 올릴 수 있어요. 용량을 줄인 뒤 다시 올려 주세요.';
 
   // v1.1 게시물 신고 (Firestore reports/{reportId}) — 규칙: postId 1~120자 · reasons 1~7개 · detail <= 500자 · status == 'open'
   var REPORT_POST_ID_MAX = 120;
@@ -2436,18 +2449,43 @@
   // ---------------------------------------------------------------- 게시물 사진 (v1.1 · posts/{postId}.imageData · 무료 Firestore base64)
 
   /**
-   * 게시글에 저장할 수 있는 사진 문자열이면 그대로, 아니면 빈 문자열("")을 돌려준다.
-   * - 형식: data:image/jpeg;base64,... (클라이언트가 긴 변 720px 이하로 줄여 만든다)
-   * - 글자 수 상한: MAX_POST_IMAGE_CHARS (280,000자 — 규칙 상한 300,000자 안에 안전하게 들어온다)
+   * 게시글에 저장할 수 있는 사진 · GIF 문자열이면 그대로, 아니면 빈 문자열("")을 돌려준다.
+   * - 사진(JPEG/JPG): data:image/jpeg;base64,... · 글자 수 <= MAX_POST_IMAGE_DATA_LENGTH (280,000자)
+   * - 움직이는 GIF: data:image/gif;base64,... · 글자 수 <= MAX_POST_GIF_DATA_LENGTH (600,000자)
+   *   (v1.1.3 · 둘 다 규칙 상한 MAX_POST_IMAGE_RULE_CHARS 650,000자 안에 안전하게 들어온다)
    */
   function sanitizePostImageData(value) {
-    if (typeof value !== 'string') return '';
-    if (value === '' || value.length > MAX_POST_IMAGE_CHARS) return '';
+    if (typeof value !== 'string' || value === '') return '';
+    if (value.indexOf(POST_GIF_PREFIX) === 0) {
+      if (value.length > MAX_POST_GIF_DATA_LENGTH) return '';
+      return POST_GIF_PATTERN.test(value) ? value : '';
+    }
+    if (value.length > MAX_POST_IMAGE_DATA_LENGTH) return '';
     return POST_IMAGE_PATTERN.test(value) ? value : '';
   }
 
   function hasPostImageData(value) {
     return sanitizePostImageData(value) !== '';
+  }
+
+  /** v1.1.3 움직이는 GIF data URL 인지 (정상 GIF 만 true) */
+  function isGifPostImageData(value) {
+    return sanitizePostImageData(value).indexOf(POST_GIF_PREFIX) === 0;
+  }
+
+  /** v1.1.3 첨부 파일이 GIF 인지: MIME 이 image/gif 이거나 파일 이름이 .gif 로 끝난다 */
+  function isGifFile(file) {
+    if (!file) return false;
+    if (/^image\/gif$/i.test(String(file.type == null ? '' : file.type).trim())) return true;
+    return /\.gif$/i.test(String(file.name == null ? '' : file.name).trim());
+  }
+
+  /** v1.1.3 이미지가 아닌 이유를 안내 문구로 돌려준다 (너무 긴 GIF 는 전용 안내) */
+  function postImageErrorMessage(value) {
+    if (typeof value === 'string' && value.indexOf(POST_GIF_PREFIX) === 0 && value.length > MAX_POST_GIF_DATA_LENGTH) {
+      return POST_GIF_TOO_LARGE_MESSAGE;
+    }
+    return POST_IMAGE_ERROR_MESSAGE;
   }
 
   /**
@@ -2514,7 +2552,7 @@
     var maxBody = postBodyMaxLength(rawCategory);
     if (body.length > maxBody) return '내용은 ' + maxBody + '자 이하로 입력해 주세요.';
     var img = fields.imageData;
-    if (img != null && img !== '' && !hasPostImageData(img)) return POST_IMAGE_ERROR_MESSAGE;
+    if (img != null && img !== '' && !hasPostImageData(img)) return postImageErrorMessage(img);
     return null;
   }
 
@@ -2681,6 +2719,8 @@
       pinnedAt: typeof o.pinnedAt === 'string' ? o.pinnedAt.slice(0, 64) : '',
       pinnedCommentId: typeof o.pinnedCommentId === 'string' ? o.pinnedCommentId.slice(0, 128) : '',
       createdAt: createdAt,
+      // v1.1.3: 게시글 수정 시각 (없거나 잘못된 값이면 0 — "수정됨" 배지를 숨긴다)
+      editedAt: parseSharedTime(o.editedAt) || 0,
       updatedAt: parseSharedTime(o.updatedAt) || createdAt
     };
   }
@@ -2781,6 +2821,69 @@
       return { ok: true, patch: { isPinned: true, pinnedAt: nowIso || new Date().toISOString() }, error: null };
     }
     return { ok: true, patch: { isPinned: false, pinnedAt: '' }, error: null };
+  }
+
+  // ------------------------------------------------ v1.1.3 게시글 수정 (editedAt · 글쓴이 본인 또는 관리자)
+
+  /** v1.1.3 게시글 수정 권한: 관리자(isAdmin) 또는 그 글의 글쓴이 본인(post.authorUid == myUid) */
+  function canEditPost(post, myUid, isAdmin) {
+    if (!post || typeof post !== 'object') return false;
+    if (isAdmin === true) return true;
+    var uid = String(myUid == null ? '' : myUid);
+    if (!uid) return false;
+    return String(post.authorUid == null ? '' : post.authorUid) === uid;
+  }
+
+  /**
+   * v1.1.3 게시글 수정 패치 — 허용된 필드(title · body · category · attachedRecord · eventRun · imageData · editedAt · updatedAt)만 담는다.
+   * authorUid · likeCount · commentCount · isPinned · pinnedAt · pinnedCommentId · createdAt 등은 절대 포함하지 않는다.
+   * 일반 유저(isAdmin 아님)가 남의 글을 고치거나 '공지' 로 바꾸려 하면 ok:false.
+   */
+  function buildPostEditPatch(fields, opts) {
+    opts = opts || {};
+    var post = opts.post || null;
+    var admin = isAdminOption(opts);
+    if (!canEditPost(post, opts.myUid, admin)) {
+      return { ok: false, patch: null, error: POST_EDIT_FORBIDDEN_MESSAGE };
+    }
+    fields = fields || {};
+    var error = validatePostInput(fields, { isAdmin: admin });
+    if (error) return { ok: false, patch: null, error: error };
+    var now = opts.nowIso || new Date().toISOString();
+    var category = String(fields.category);
+    var attached = buildAttachedRecord(fields.attachedRecord);
+    var patch = {
+      category: category,
+      title: String(fields.title).trim().slice(0, MAX_POST_TITLE),
+      body: String(fields.body).trim().slice(0, postBodyMaxLength(category)),
+      attachedRecord: attached || null,
+      eventRun: category === '이벤트런' ? buildEventRun(fields.eventRun) : null,
+      imageData: sanitizePostImageData(fields.imageData) || '',
+      editedAt: now,
+      updatedAt: now
+    };
+    return { ok: true, patch: patch, error: null };
+  }
+
+  /**
+   * v1.1.3 수정 패치를 화면용 게시글(parsePost 결과)에 반영한 새 객체를 돌려준다.
+   * authorUid · 작성자 표시 · likeCount · commentCount · isPinned · pinnedAt · pinnedCommentId · createdAt 는 그대로 보존한다.
+   */
+  function applyPostEditPatch(post, patch) {
+    if (!post || typeof post !== 'object') return null;
+    patch = patch || {};
+    var out = Object.assign({}, post);
+    if (typeof patch.category === 'string' && isKnownPostCategory(patch.category)) out.category = normalizePostCategory(patch.category);
+    if (typeof patch.title === 'string') out.title = patch.title.trim().slice(0, MAX_POST_TITLE) || '(제목 없음)';
+    if (typeof patch.body === 'string') out.body = patch.body.slice(0, MAX_POST_BODY);
+    if ('attachedRecord' in patch) out.attachedRecord = patch.attachedRecord ? buildAttachedRecord(patch.attachedRecord) : null;
+    if ('eventRun' in patch) out.eventRun = (out.category === '이벤트런' && patch.eventRun) ? buildEventRun(patch.eventRun) : null;
+    if ('imageData' in patch) out.imageData = sanitizePostImageData(patch.imageData || '');
+    var edited = parseSharedTime(patch.editedAt);
+    if (edited) out.editedAt = edited;
+    var upd = parseSharedTime(patch.updatedAt);
+    if (upd) out.updatedAt = upd;
+    return out;
   }
 
   /**
@@ -3542,8 +3645,16 @@
     POST_IMAGE_MAX_SIDE: POST_IMAGE_MAX_SIDE,
     POST_IMAGE_JPEG_QUALITIES: POST_IMAGE_JPEG_QUALITIES,
     MAX_POST_IMAGE_CHARS: MAX_POST_IMAGE_CHARS,
+    MAX_POST_IMAGE_DATA_LENGTH: MAX_POST_IMAGE_DATA_LENGTH,
+    MAX_POST_GIF_DATA_LENGTH: MAX_POST_GIF_DATA_LENGTH,
+    MAX_POST_GIF_CHARS: MAX_POST_GIF_CHARS,
     MAX_POST_IMAGE_RULE_CHARS: MAX_POST_IMAGE_RULE_CHARS,
     POST_IMAGE_TOO_LARGE_MESSAGE: POST_IMAGE_TOO_LARGE_MESSAGE,
+    POST_GIF_TOO_LARGE_MESSAGE: POST_GIF_TOO_LARGE_MESSAGE,
+    POST_EDITED_BADGE: POST_EDITED_BADGE,
+    POST_EDIT_BUTTON_LABEL: POST_EDIT_BUTTON_LABEL,
+    POST_EDIT_FORBIDDEN_MESSAGE: POST_EDIT_FORBIDDEN_MESSAGE,
+    POST_EDIT_PROTECTED_KEYS: POST_EDIT_PROTECTED_KEYS,
     INQUIRY_TITLE_MAX: INQUIRY_TITLE_MAX,
     INQUIRY_BODY_MAX: INQUIRY_BODY_MAX,
     INQUIRY_CONTACT_MAX: INQUIRY_CONTACT_MAX,
@@ -3781,10 +3892,16 @@
     comparePostsPinnedFirst: comparePostsPinnedFirst,
     sortPostsWithPinned: sortPostsWithPinned,
     sortCommentsWithPinned: sortCommentsWithPinned,
+    canEditPost: canEditPost,
+    buildPostEditPatch: buildPostEditPatch,
+    applyPostEditPatch: applyPostEditPatch,
     attachableRecords: attachableRecords,
     attachedRecordLabel: attachedRecordLabel,
     sanitizePostImageData: sanitizePostImageData,
     hasPostImageData: hasPostImageData,
+    isGifPostImageData: isGifPostImageData,
+    isGifFile: isGifFile,
+    postImageErrorMessage: postImageErrorMessage,
     postImageTargetSize: postImageTargetSize,
 
     inquiryTitleError: inquiryTitleError,

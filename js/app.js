@@ -2986,7 +2986,9 @@
               '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span>' +
                 (post.isPinned ? '<span class="post-pin-badge">' + esc(L.POST_PIN_BADGE) + '</span>' : '') + '</span>' +
               '<span class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
-                '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></span>' +
+                '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span>' +
+                (post.editedAt ? '<span class="post-edited-badge" title="' + esc(L.formatDateTime(post.editedAt) + '에 수정') + '">' + esc(L.POST_EDITED_BADGE) + '</span>' : '') +
+              '</span></span>' +
             '</span>' +
           '</button>' +
           postReportBtnHtml(post, 'post-card-report') +
@@ -3117,7 +3119,9 @@
               '<span class="post-card-author">' +
                 '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(p.authorNickname, L.isAdminAuthor(p)) + '</span></span>' +
                 '<span class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
-                  '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></span>' +
+                  '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span>' +
+                  (p.editedAt ? '<span class="post-edited-badge" title="' + esc(L.formatDateTime(p.editedAt) + '에 수정') + '">' + esc(L.POST_EDITED_BADGE) + '</span>' : '') +
+                '</span></span>' +
               '</span>' +
             '</button>' +
             // v1.1.2 게시글 고정 버튼 — 관리자에게만 보인다 (일반 유저는 절대 보이지 않음)
@@ -3136,6 +3140,8 @@
           '<div class="post-detail-actions">' +
             '<button type="button" class="like-btn' + (liked ? ' is-liked' : '') + '" data-action="post-like" aria-pressed="' + liked + '"' + (state.busy || state.likeLoading ? ' disabled' : '') + '>' +
               icon(liked ? 'heartFilled' : 'heart', 16) + ' 좋아요 <b>' + p.likeCount + '</b></button>' +
+            // v1.1.3 게시글 수정 버튼 — 글쓴이 본인 또는 관리자에게만 보인다 (삭제 버튼 옆)
+            ((mine || isAdminNow()) ? '<button type="button" class="btn-outline btn-sm post-edit-btn" data-action="post-edit"' + (state.busy ? ' disabled' : '') + '>' + esc(L.POST_EDIT_BUTTON_LABEL) + '</button>' : '') +
             (mine ? '<button type="button" class="btn-outline btn-sm post-delete-btn" data-action="post-delete"' + (state.busy ? ' disabled' : '') + '>글 삭제</button>' :
               (isAdminNow() ? '<button type="button" class="btn-outline btn-sm post-delete-btn admin-delete-btn" data-action="post-admin-delete"' + (state.busy ? ' disabled' : '') + '>관리자 삭제</button>' : '')) +
           '</div>' +
@@ -3362,6 +3368,20 @@
       });
     }
 
+    /** v1.1.3 게시글 수정 — 글쓴이 본인 또는 관리자만. 글쓰기 모달을 수정 모드로 열고 저장하면 상세 · 목록을 즉시 갱신한다. */
+    function startPostEdit() {
+      if (state.busy) return;
+      if (!L.canEditPost(state.post, myUid(), isAdminNow())) { showToast(L.POST_EDIT_FORBIDDEN_MESSAGE); return; }
+      openPostCompose('', state.post, function (updated) {
+        if (!updated) return;
+        state.post = updated;
+        state.message = '';
+        syncListPost();
+        refresh();
+        if (ui.tab === 'community') refreshCommunityList();
+      });
+    }
+
     function confirmDeletePost(asAdmin) {
       var own = isMine();
       if (state.busy || (asAdmin ? !isAdminNow() : !own)) return;
@@ -3404,6 +3424,7 @@
       if (action === 'post-admin-delete') { confirmDeletePost(true); return; }
       if (action === 'post-event-toggle') { toggleEvent(); return; }
       if (action === 'post-pin') { togglePostPin(); return; }
+      if (action === 'post-edit') { startPostEdit(); return; }
       if (action === 'comment-submit') { submitComment(); return; }
       if (action === 'comment-pin') { toggleCommentPin(a.dataset.commentId); return; }
       if (action === 'comment-delete') { requestDeleteComment(a.dataset.commentId, a.dataset.own === '0'); return; }
@@ -3626,15 +3647,40 @@
   }
 
   /**
+   * v1.1.3 움직이는 GIF: 캔버스로 그리면 첫 프레임으로 굳으므로 압축하지 않고
+   * FileReader.readAsDataURL 원본 그대로 읽는다. data URL <= 600,000자 (원본 약 450KB 이하).
+   */
+  function readGifDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      if (file.size > 2 * 1024 * 1024) { reject(new Error(L.POST_GIF_TOO_LARGE_MESSAGE)); return; }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('GIF 파일을 읽지 못했어요. 다른 GIF를 선택해 주세요.')); };
+      reader.onload = function () {
+        var raw = String(reader.result || '');
+        var comma = raw.indexOf(',');
+        var payload = comma >= 0 ? raw.slice(comma + 1) : '';
+        var out = payload ? ('data:image/gif;base64,' + payload) : '';
+        if (out.length > L.MAX_POST_GIF_DATA_LENGTH) { reject(new Error(L.POST_GIF_TOO_LARGE_MESSAGE)); return; }
+        if (!L.isGifPostImageData(out)) { reject(new Error('GIF 파일을 읽지 못했어요. 다른 GIF를 선택해 주세요.')); return; }
+        resolve(out);
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /**
    * v1.1 게시물 사진 1장: 긴 변 최대 720px 로 줄이고 JPEG(0.78 → 0.65 → 0.5) 로 압축한다.
    * 최종 문자열이 280,000자를 넘으면 안내 오류로 거부한다.
+   * v1.1.3: GIF(file.type === 'image/gif' 또는 .gif)는 캔버스를 거치지 않고 원본 그대로 readGifDataUrl 로 읽는다.
    */
   function resizePostImageFile(file) {
     return new Promise(function (resolve, reject) {
-      if (!file || !/^image\//.test(String(file.type || ''))) {
+      var gif = L.isGifFile(file);
+      if (!gif && !(file && /^image\//.test(String(file.type || '')))) {
         reject(new Error('이미지 파일만 첨부할 수 있어요.'));
         return;
       }
+      if (gif) { readGifDataUrl(file).then(resolve, reject); return; }
       if (file.size > 15 * 1024 * 1024) {
         reject(new Error('사진 파일이 너무 커요. 15MB 이하의 사진을 선택해 주세요.'));
         return;
@@ -3783,16 +3829,37 @@
     });
   }
 
-  function openPostCompose(defaultCategory) {
+  function openPostCompose(defaultCategory, editingPost, onEdited) {
     if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
     var user = currentAuthUser();
-    if (!user) {
+    var editing = (editingPost && editingPost.id) ? editingPost : null;
+    if (editing) {
+      // v1.1.3 수정 권한: 글쓴이 본인 또는 관리자만 (남의 글 수정 차단)
+      if (!user || !L.canEditPost(editing, user.uid, authUserIsAdmin())) {
+        showToast(L.POST_EDIT_FORBIDDEN_MESSAGE);
+        return;
+      }
+    } else if (!user) {
       noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n설정 탭의 계정 카드에서 로그인하거나 회원가입할 수 있어요.');
       return;
     }
     var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, imageData: '', photoBusy: false, busy: false, message: '' };
     // v1.1.1: `공지` 탭의 공지 쓰기 버튼은 관리자에게 공지 카테고리를 미리 골라 둔다
-    if (defaultCategory === L.NOTICE_CATEGORY && authUserIsAdmin()) form.category = L.NOTICE_CATEGORY;
+    if (!editing && defaultCategory === L.NOTICE_CATEGORY && authUserIsAdmin()) form.category = L.NOTICE_CATEGORY;
+    // v1.1.3 수정 모드: 기존 글의 카테고리 · 제목 · 본문 · 첨부 기록 · 이벤트런 정보 · 사진/GIF 를 그대로 채운다
+    if (editing) {
+      form.category = editing.category || '잡담';
+      form.title = editing.title || '';
+      form.body = editing.body || '';
+      form.attachedRecord = editing.attachedRecord || null;
+      form.imageData = editing.imageData || '';
+      var ev0 = editing.eventRun || {};
+      form.targetTime = ev0.targetTime || '';
+      form.slots = ev0.slots || '';
+      form.contact = ev0.contact || '';
+    }
+    // 수정 시 이벤트런 모집중/마감 상태는 그대로 유지한다
+    var editingEventOpen = !(editing && editing.eventRun && editing.eventRun.isOpen === false);
     var layer = createModalLayer();
     var card = layer.querySelector('.modal-card');
     card.classList.add('form-card');
@@ -3814,8 +3881,10 @@
       var bodyLen = String(form.body || '').length;
       var rec = form.attachedRecord;
       return '<div class="modal-scroll form-body compose-scroll">' +
-          '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
-          '<div class="caption">' + (adminNow ? L.ADMIN_DISPLAY_NAME + '로 올라가요.' : esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.') + '</div>' +
+          '<h2 class="form-title">' + (editing ? '게시글 수정' : '커뮤니티 글쓰기') + '</h2>' +
+          (editing
+            ? '<div class="caption compose-edit-caption">수정해도 글쓴이 · 좋아요 · 댓글 · 고정 설정은 그대로 유지돼요. 저장하면 <b>' + esc(L.POST_EDITED_BADGE) + '</b> 표시가 붙어요.</div>'
+            : '<div class="caption">' + (adminNow ? L.ADMIN_DISPLAY_NAME + '로 올라가요.' : esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.') + '</div>') +
           '<div class="field-label">카테고리</div>' +
           '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
           (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 공지 탭과 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
@@ -3836,20 +3905,21 @@
           '<div class="field-label">채보 자랑 첨부 (선택 · 내 기록 1곡)</div>' +
           '<button type="button" class="btn-outline btn-sm compose-record-btn" data-action="compose-pick-record">' + (rec ? '다른 곡 고르기' : '기록에서 곡 고르기') + '</button>' +
           '<div id="composeRecordPreview" class="compose-record-preview">' + (rec ? attachedRecordDetailHtml(rec) : '<span class="hint">첨부 안 함</span>') + '</div>' +
-          '<div class="field-label">사진 첨부 (선택 · 1장)</div>' +
-          '<input type="file" id="composePhotoInput" class="compose-photo-input" accept="image/*" aria-label="게시글 사진 선택"' + (form.busy ? ' disabled' : '') + '>' +
+          '<div class="field-label">사진 · GIF 첨부 (선택 · 1장)</div>' +
+          '<input type="file" id="composePhotoInput" class="compose-photo-input" accept="image/*" aria-label="게시글 사진 또는 GIF 선택"' + (form.busy ? ' disabled' : '') + '>' +
           (form.imageData
             ? '<div class="compose-photo-preview" id="composePhotoPreview">' +
-                '<img class="compose-photo-img" src="' + esc(form.imageData) + '" alt="첨부한 사진 미리보기">' +
+                '<img class="compose-photo-img" src="' + esc(form.imageData) + '" alt="' + (L.isGifPostImageData(form.imageData) ? '첨부한 GIF 미리보기' : '첨부한 사진 미리보기') + '">' +
+                (L.isGifPostImageData(form.imageData) ? '<span class="compose-photo-kind">움짤 GIF · 원본 그대로</span>' : '') +
                 '<button type="button" class="btn-outline btn-sm compose-photo-remove" data-action="compose-remove-photo" aria-label="첨부한 사진 삭제"' + (form.busy ? ' disabled' : '') + '>' + icon('close', 14) + '<span>사진 삭제</span></button>' +
               '</div>'
-            : '<div class="compose-photo-empty hint" id="composePhotoPreview">첨부된 사진이 없어요. (긴 변 최대 ' + L.POST_IMAGE_MAX_SIDE + 'px · JPEG로 자동 압축)</div>') +
+            : '<div class="compose-photo-empty hint" id="composePhotoPreview">첨부된 사진이 없어요. (사진(자동 압축) 또는 GIF(450KB 이하))</div>') +
           '<button type="button" class="btn-outline btn-sm compose-photo-btn" data-action="compose-pick-photo"' + (form.busy || form.photoBusy ? ' disabled' : '') + '>' + icon('image', 15) + '<span>' + (form.imageData ? '다른 사진으로 바꾸기' : '사진 첨부') + '</span></button>' +
           '<div class="form-message" id="composeMessage" role="alert"' + (form.message ? '' : ' hidden') + '>' + esc(form.message) + '</div>' +
         '</div>' +
         '<div class="modal-actions">' +
           '<button type="button" class="btn-outline" data-action="compose-cancel">취소</button>' +
-          '<button type="button" class="btn-primary" data-action="compose-submit"' + (form.busy ? ' disabled' : '') + '>' + (form.busy ? '올리는 중…' : '올리기') + '</button>' +
+          '<button type="button" class="btn-primary" data-action="compose-submit"' + (form.busy ? ' disabled' : '') + '>' + (form.busy ? (editing ? '수정 중…' : '올리는 중…') : (editing ? '수정 완료' : '올리기')) + '</button>' +
         '</div>';
     }
 
@@ -3919,7 +3989,7 @@
         form.imageData = dataUrl;
         form.message = '';
         refreshCompose();
-        showToast('사진을 첨부했어요.');
+        showToast(L.isGifPostImageData(dataUrl) ? 'GIF를 첨부했어요.' : '사진을 첨부했어요.');
       }, function (err) {
         form.photoBusy = false;
         form.message = (err && err.message) || '사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.';
@@ -3953,6 +4023,43 @@
         photoData: data.profile.photoData,
         isAdmin: adminNow
       }, new Date().toISOString(), { isAdmin: adminNow });
+      // v1.1.3 수정 모드: 허용된 필드만 PATCH (authorUid · likeCount · commentCount · isPinned · pinnedAt · pinnedCommentId · createdAt 불변)
+      if (editing) {
+        var edited = L.buildPostEditPatch({
+          category: form.category,
+          title: form.title,
+          body: form.body,
+          imageData: form.imageData,
+          attachedRecord: form.attachedRecord,
+          eventRun: { isOpen: editingEventOpen, targetTime: form.targetTime, slots: form.slots, contact: form.contact }
+        }, {
+          post: editing,
+          myUid: user.uid,
+          isAdmin: adminNow,
+          nowIso: new Date().toISOString()
+        });
+        if (!edited.ok) {
+          form.message = edited.error;
+          refreshCompose();
+          return;
+        }
+        form.busy = true;
+        form.message = '';
+        refreshCompose();
+        window.SekaiCloud.updatePost(editing.id, edited.patch).then(function () {
+          form.busy = false;
+          var updated = L.applyPostEditPatch(editing, edited.patch);
+          closeModal(entry);
+          if (updated && typeof onEdited === 'function') onEdited(updated);
+          if (ui.tab === 'community') refreshCommunityList();
+          showToast('게시글을 수정했어요.');
+        }, function (err) {
+          form.busy = false;
+          form.message = cloudFriendly(err);
+          refreshCompose();
+        });
+        return;
+      }
       if (!built.ok) {
         form.message = built.error;
         refreshCompose();
