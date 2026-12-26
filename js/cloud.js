@@ -71,6 +71,9 @@
   var ACCOUNT_RECOVERY_COLLECTION = 'accountRecovery';
   var INQUIRIES_COLLECTION = 'inquiries';
   var INQUIRY_FETCH_LIMIT = 200;
+  // v1.1 게시물·프로필 신고 (reports/{reportId}) — 만들기는 비회원 포함 누구나 · 읽기/수정/삭제는 관리자만
+  var REPORTS_COLLECTION = 'reports';
+  var REPORT_FETCH_LIMIT = 200;
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
@@ -958,8 +961,8 @@
     });
   }
 
-  /** 공개(isPublic) 프로필 목록: 최신 동기화순 최대 30명. */
-  function fetchPublicList() {
+  /** 공개(isPublic) 프로필 전체 조회 — 최신 동기화순 (닉네임 중복 확인용 · 최대 PUBLIC_LIST_FETCH명). */
+  function fetchPublicProfiles() {
     var L = global.SekaiLogic;
     if (!L) return Promise.reject(makeError('internal', 'logic missing'));
     return loadSdk().then(function (f) {
@@ -978,10 +981,17 @@
             });
           }
           out.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
-          return out.slice(0, PUBLIC_LIST_SHOW);
+          return out;
         });
     }).catch(function (err) {
       throw normalizeError(err);
+    });
+  }
+
+  /** 공개(isPublic) 프로필 목록: 최신 동기화순 최대 30명. */
+  function fetchPublicList() {
+    return fetchPublicProfiles().then(function (list) {
+      return list.slice(0, PUBLIC_LIST_SHOW);
     });
   }
 
@@ -1219,6 +1229,96 @@
     });
   }
 
+  /**
+   * 로그인한 내가 보낸 문의만 읽는다 (v1.1 알림창용).
+   * 규칙: inquiries 는 isAdmin() 또는 authorUid == 본인 uid 일 때만 읽기 가능 — where('authorUid','==',uid) 질의로 통과한다.
+   */
+  function fetchMyInquiries(uid) {
+    var L = global.SekaiLogic;
+    var targetUid = String(uid == null ? '' : uid).trim();
+    if (!targetUid) return Promise.resolve([]);
+    return loadSdk().then(function (f) {
+      return f.db.collection(INQUIRIES_COLLECTION).where('authorUid', '==', targetUid).limit(50).get().then(function (snap) {
+        var out = [];
+        if (snap && !snap.empty) {
+          snap.forEach(function (doc) {
+            var raw = (doc.data && doc.data()) || {};
+            var it = (L && typeof L.parseInquiry === 'function') ? L.parseInquiry(raw, doc.id) : null;
+            if (it) out.push(it);
+          });
+        }
+        out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        return out;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  // ---------------------------------------------------------------- 게시물 · 프로필 신고 (v1.1 · reports)
+
+  /**
+   * 신고를 보낸다 (비회원도 가능 — 로그인하지 않아도 create 규칙이 허용).
+   * doc 은 SekaiLogic.buildReportDoc() 이 만든 문서 그대로다.
+   */
+  function createReport(doc) {
+    return loadSdk().then(function (f) {
+      return f.db.collection(REPORTS_COLLECTION).add(doc).then(function (ref) {
+        var id = (ref && ref.id) ? String(ref.id) : '';
+        return Object.assign({}, doc, { id: id });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 신고 목록을 최신순으로 읽는다 (규칙상 isAdmin() 만 읽기 가능 · 색인 없이 클라이언트 정렬). */
+  function fetchReports() {
+    var L = global.SekaiLogic;
+    return loadSdk().then(function (f) {
+      return f.db.collection(REPORTS_COLLECTION).limit(REPORT_FETCH_LIMIT).get().then(function (snap) {
+        var out = [];
+        if (snap && !snap.empty) {
+          snap.forEach(function (doc) {
+            var raw = (doc.data && doc.data()) || {};
+            var it = (L && typeof L.parseReport === 'function') ? L.parseReport(raw, doc.id) : null;
+            if (it) out.push(it);
+          });
+        }
+        out.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+        return out;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 신고 문서의 일부 필드(status · adminNote · updatedAt)를 바꾼다. */
+  function updateReport(reportId, patch) {
+    var id = String(reportId == null ? '' : reportId).trim();
+    if (!id) return Promise.reject(makeError('invalid-argument', '신고를 찾지 못했어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(REPORTS_COLLECTION).doc(id).update(patch || {}).then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 신고 문서를 지운다. */
+  function deleteReport(reportId) {
+    var id = String(reportId == null ? '' : reportId).trim();
+    if (!id) return Promise.reject(makeError('invalid-argument', '신고를 찾지 못했어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(REPORTS_COLLECTION).doc(id).delete().then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   /** 로그인한 내가 이 글에 좋아요를 눌렀는지 (likes/{uid} 문서 존재 여부). */
   function fetchMyLike(postId) {
     var user = currentUser();
@@ -1336,6 +1436,7 @@
     ACCOUNT_INDEX_COLLECTION: ACCOUNT_INDEX_COLLECTION,
     ACCOUNT_RECOVERY_COLLECTION: ACCOUNT_RECOVERY_COLLECTION,
     INQUIRIES_COLLECTION: INQUIRIES_COLLECTION,
+    REPORTS_COLLECTION: REPORTS_COLLECTION,
     loadSdk: loadSdk,
     currentUser: currentUser,
     isAdmin: isAdmin,
@@ -1354,6 +1455,7 @@
     setPublic: setPublic,
     fetchByCode: fetchByCode,
     fetchPublicList: fetchPublicList,
+    fetchPublicProfiles: fetchPublicProfiles,
     fetchMyProfile: fetchMyProfile,
     deleteMyShare: deleteMyShare,
     fetchPosts: fetchPosts,
@@ -1363,8 +1465,13 @@
     adminDeleteProfile: adminDeleteProfile,
     createInquiry: createInquiry,
     fetchInquiries: fetchInquiries,
+    fetchMyInquiries: fetchMyInquiries,
     updateInquiry: updateInquiry,
     deleteInquiry: deleteInquiry,
+    createReport: createReport,
+    fetchReports: fetchReports,
+    updateReport: updateReport,
+    deleteReport: deleteReport,
     fetchMyLike: fetchMyLike,
     togglePostLike: togglePostLike,
     fetchComments: fetchComments,

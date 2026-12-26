@@ -45,7 +45,10 @@
     image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/>',
     play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
-    eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.4 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>'
+    eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 19c-6.4 0-10-7-10-7a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c6.4 0 10 7 10 7a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><path d="M1 1l22 22"/>',
+    // v1.1: 게시물 · 프로필 신고 (깃발) · 알림창 (종)
+    flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.4 3.8L17 12H5"/>',
+    bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.2-2.5 7.5-2.5 7.5h17s-2.5-1.3-2.5-7.5z"/><path d="M10 19.8a2.2 2.2 0 0 0 4 0"/>'
   };
 
   function icon(name, size, cls) {
@@ -187,6 +190,22 @@
       error: '',
       list: [],
       filter: 'all'
+    },
+    // v1.1: 관리자 문의 탭 내부 `문의 | 신고` 세그먼트 · 게시물/프로필 신고 목록
+    inboxView: 'inquiries',
+    reports: {
+      loaded: false,
+      loading: false,
+      error: '',
+      list: [],
+      filter: 'all'
+    },
+    // v1.1 알림창: 읽은 알림 ID(localStorage) · 내 문의 목록(알림용) · 알림 목록 캐시
+    notify: {
+      readIds: [],
+      myInquiries: [],
+      items: [],
+      loaded: false
     },
     songs: {
       query: '',
@@ -388,8 +407,11 @@
         window.history.pushState({ sekaiModal: true }, '');
         modalSentinel = true;
       } else if (modals.length === 0 && modalSentinel) {
+        // v1.1: 프로그램으로 모달을 닫을 때 history.back() 을 부르면 비동기 popstate 가 나중에 도착해
+        // 바로 이어서 연 다른 모달(알림 → 게시글 상세 · 신고 → 원본 글 보기 등)까지 닫아 버린다.
+        // 대신 현재 기록의 표시만 지워 다음 모달이 정상적으로 열려 있게 한다.
         modalSentinel = false;
-        window.history.back();
+        window.history.replaceState(null, '');
       }
     } catch (e) { /* history 를 못 쓰는 환경에서도 앱은 그대로 동작 */ }
   }
@@ -1582,6 +1604,7 @@
         '<div id="tierDynamic">' + tierDynamicInner(table) + '</div>' +
       '</div></div>' +
     '</div>';
+    ensureNotifyBell();
   }
 
   /** 서열표 필터·난이도 변경: 칩 상태와 아래 내용만 다시 그린다 (스크롤 위치 유지 옵션). */
@@ -1683,6 +1706,7 @@
         '<section class="section-card"><div class="card-title">최근 기록 타임라인</div>' + timeline + '</section>' +
       '</div></div>' +
     '</div>';
+    ensureNotifyBell();
   }
 
   // ---------------------------------------------------------------- 설정 화면
@@ -2016,14 +2040,41 @@
       favoriteCharacter: ch ? ch.value : data.profile.favoriteCharacter,
       bio: bio ? bio.value : data.profile.bio
     };
-    commit(L.saveProfile(data, profile));
-    if (nick) nick.value = data.profile.nickname;
-    if (rank) rank.value = String(data.profile.playerRank);
-    if (ch) ch.value = data.profile.favoriteCharacter;
-    if (bio) bio.value = data.profile.bio;
-    updateHero();
-    setSettingsMessage('프로필을 저장했어요.');
-    scheduleCloudSync();
+    function applySave() {
+      commit(L.saveProfile(data, profile));
+      var n = $('pfNickname'), r = $('pfRank'), c = $('pfCharacter'), b = $('pfBio');
+      if (n) n.value = data.profile.nickname;
+      if (r) r.value = String(data.profile.playerRank);
+      if (c) c.value = data.profile.favoriteCharacter;
+      if (b) b.value = data.profile.bio;
+      updateHero();
+      setSettingsMessage('프로필을 저장했어요.');
+      scheduleCloudSync();
+    }
+    // v1.1 중복 닉네임 방지: 공백 제거·대소문자 무시로 같은 닉네임이 다른 계정의 공개 프로필에 있으면 저장을 막는다.
+    // (본인 기존 닉네임은 그대로 허용 · 로그인/공유 중인 사용자만 확인 · 오프라인이거나 확인 실패 시에는 그대로 저장)
+    var nextNick = L.saveProfile(data, profile).profile.nickname;
+    var prevNick = data.profile.nickname;
+    var user = currentAuthUser();
+    var meta = cloudMeta();
+    var myUid = (user && user.uid) || meta.uid || '';
+    var needsCheck = cloudAvailable() && typeof window.SekaiCloud.fetchPublicProfiles === 'function'
+      && !!myUid
+      && L.nicknameKey(nextNick) !== L.nicknameKey(prevNick);
+    if (!needsCheck) { applySave(); return; }
+    setSettingsMessage('닉네임을 확인하는 중이에요…');
+    window.SekaiCloud.fetchPublicProfiles().then(function (list) {
+      if (L.isNicknameTaken(list, nextNick, myUid, prevNick)) {
+        setSettingsMessage('이미 사용 중인 닉네임이에요. 다른 닉네임을 써 주세요.');
+        var el = $('pfNickname');
+        if (el) { try { el.focus(); if (el.select) el.select(); } catch (e) { /* 무시 */ } }
+        return;
+      }
+      applySave();
+    }, function () {
+      // 닉네임 목록을 확인하지 못했으면(오프라인 등) 저장은 그대로 진행한다
+      applySave();
+    });
   }
 
   // ---------------------------------------------------------------- 백업 · 복원
@@ -2776,6 +2827,7 @@
       // 이미 불러온 목록이 있으면 다시 들어올 때마다 새 글을 조용히 갱신한다.
       ensureCommunityPosts(ui.community.loaded === true);
     }
+    ensureNotifyBell();
   }
 
   function switchCommunitySegment(seg) {
@@ -2845,6 +2897,36 @@
     return list.map(postCardHtml).join('');
   }
 
+  // ------------------------------------------------ v1.1 게시물 · 프로필 신고 버튼 도우미
+
+  /** 신고 버튼 노출 조건: 공지 글 · 본인 글에는 숨긴다 (비회원도 신고 가능) */
+  function canReportPost(post) {
+    if (!post || !post.id) return false;
+    if (post.category === L.NOTICE_CATEGORY) return false;
+    var u = currentAuthUser();
+    if (u && u.uid && post.authorUid && u.uid === post.authorUid) return false;
+    return true;
+  }
+
+  /** 프로필 신고 버튼 노출 조건: 본인 프로필 · 관리자 프로필에는 숨긴다 (비회원도 신고 가능) */
+  function canReportProfile(p) {
+    if (!p || !p.uid) return false;
+    if (p.isAdmin) return false;
+    var u = currentAuthUser();
+    if (u && u.uid && u.uid === p.uid) return false;
+    return true;
+  }
+
+  function postReportBtnHtml(post, extraCls) {
+    if (!canReportPost(post)) return '';
+    return '<button type="button" class="post-report-btn' + (extraCls ? ' ' + extraCls : '') + '" data-action="post-report" data-post-id="' + esc(post.id) + '" aria-label="' + esc(post.title || '') + ' 글 신고하기" title="신고">' + icon('flag', 13) + '<span>신고</span></button>';
+  }
+
+  function profileReportBtnHtml(p, extraCls) {
+    if (!canReportProfile(p)) return '';
+    return '<button type="button" class="post-report-btn profile-report-btn' + (extraCls ? ' ' + extraCls : '') + '" data-action="friend-report" data-profile-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname || '') + ' 프로필 신고하기" title="신고">' + icon('flag', 13) + '<span>신고</span></button>';
+  }
+
   function postCardHtml(post) {
     var isEvent = post.category === '이벤트런';
     var snippet = String(post.body || '').replace(/\s+/g, ' ').trim();
@@ -2857,9 +2939,11 @@
             '<div class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
               '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></div>' +
           '</div>' +
+          postReportBtnHtml(post, 'post-card-report') +
         '</div>' +
         '<h3 class="post-title">' + esc(post.title) + '</h3>' +
         (snippet ? '<p class="post-snippet">' + esc(snippet) + '</p>' : '') +
+        (post.imageData ? '<div class="post-card-image"><img class="post-image-thumb" src="' + esc(post.imageData) + '" alt="" loading="lazy" decoding="async"></div>' : '') +
         (post.attachedRecord ? '<div class="post-card-attached">' + attachedRecordMiniHtml(post.attachedRecord) + '</div>' : '') +
         (isEvent && post.eventRun ? eventRunBoxHtml(post.eventRun) : '') +
         '<div class="post-card-foot">' +
@@ -2914,6 +2998,8 @@
       ui.community.loaded = true;
       ui.community.posts = posts || [];
       if (ui.tab === 'community') refreshCommunityList();
+      rebuildNotifications();
+      refreshNotifyBell();
     }, function (err) {
       ui.community.loading = false;
       ui.community.error = cloudFriendly(err);
@@ -2982,12 +3068,14 @@
               '<div class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
                 '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></div>' +
             '</div>' +
+            postReportBtnHtml(p, 'post-detail-report') +
             '<button type="button" class="icon-btn post-close" data-action="post-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
           '</div>' +
         '</div>' +
         '<div class="modal-scroll post-detail-scroll">' +
           '<h2 class="post-detail-title">' + esc(p.title) + '</h2>' +
           '<div class="post-detail-body">' + esc(p.body) + '</div>' +
+          (p.imageData ? '<button type="button" class="post-detail-image-btn" data-action="post-image-open" aria-label="게시글 사진 크게 보기"><img class="post-detail-image" src="' + esc(p.imageData) + '" alt="게시글 사진"></button>' : '') +
           (p.attachedRecord ? attachedRecordDetailHtml(p.attachedRecord) : '') +
           (ev ? eventRunBoxHtml(ev) +
             (mine ? '<button type="button" class="btn-outline btn-sm eventrun-toggle" data-action="post-event-toggle"' + (state.busy ? ' disabled' : '') + '>' + (ev.isOpen !== false ? '모집 마감하기' : '다시 열기') + '</button>' : '') : '') +
@@ -3192,6 +3280,8 @@
       if (!a) return;
       var action = a.dataset.action;
       if (action === 'post-close') { closeModal(entry); return; }
+      if (action === 'post-report') { openReportModal({ targetType: L.REPORT_TARGET_POST, post: state.post }); return; }
+      if (action === 'post-image-open') { openImageLightbox(state.post.imageData); return; }
       if (action === 'post-like') { toggleLike(); return; }
       if (action === 'post-delete') { confirmDeletePost(false); return; }
       if (action === 'post-admin-delete') { confirmDeletePost(true); return; }
@@ -3235,6 +3325,274 @@
     return entry;
   }
 
+  // ------------------------------------------------ v1.1 게시물 · 프로필 신고 (reports/{reportId})
+
+  function reportErrorMessage(err) {
+    var code = err && err.code ? String(err.code) : '';
+    if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+      return '신고를 접수하지 못했어요.\n' + cloudFriendly(err);
+    }
+    if (code === 'unavailable' || code === 'firestore/unavailable') {
+      return '지금은 신고를 접수할 수 없어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
+    }
+    return '신고를 접수하지 못했어요.\n잠시 뒤 다시 시도해 주세요.';
+  }
+
+  function reportTargetSummaryHtml(opts) {
+    if (opts.targetType === L.REPORT_TARGET_PROFILE) {
+      var p = opts.profile || {};
+      return '<div class="report-target-card">' +
+          '<div class="report-target-label">신고 대상 · 프로필</div>' +
+          '<div class="report-target-title">' + esc(p.nickname || '이름 없는 친구') + '</div>' +
+          '<div class="report-target-sub">공개 프로필</div>' +
+        '</div>';
+    }
+    var post = opts.post || {};
+    return '<div class="report-target-card">' +
+        '<div class="report-target-label">신고 대상 · 게시물</div>' +
+        '<div class="report-target-title"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category || '') + '</span> ' + esc(post.title || '') + '</div>' +
+        '<div class="report-target-sub">' + esc(post.authorNickname || '이름 없는 유저') + '</div>' +
+      '</div>';
+  }
+
+  /**
+   * v1.1 신고 모달 (게시물 · 프로필 공용): 한국 주요 커뮤 표준 체크박스 7종 + 상세 내용(기재·최대 500자).
+   * 비회원도 열 수 있고, 제출하면 reports/{reportId} 문서를 만든다.
+   */
+  function openReportModal(opts) {
+    opts = opts || {};
+    var targetType = opts.targetType === L.REPORT_TARGET_PROFILE ? L.REPORT_TARGET_PROFILE : L.REPORT_TARGET_POST;
+    if (targetType === L.REPORT_TARGET_PROFILE ? !opts.profile : !opts.post) return null;
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 신고 기능을 사용할 수 없어요.'); return null; }
+    var reasonsDef = L.reportReasonsFor(targetType);
+    var selected = [];
+    var state = { busy: false, message: '', detail: '' };
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'report-form-card');
+    var entry = { el: layer, type: 'modal' };
+
+    function reasonsHtml() {
+      return reasonsDef.map(function (r, idx) {
+        var on = selected.indexOf(r.label) >= 0;
+        return '<label class="report-reason' + (on ? ' selected' : '') + '" data-reason-label="' + esc(r.label) + '">' +
+            '<input type="checkbox" class="report-reason-check" data-reason-index="' + idx + '" value="' + esc(r.label) + '"' + (on ? ' checked' : '') + (state.busy ? ' disabled' : '') + '>' +
+            '<span class="report-reason-text"><span class="report-reason-label">' + esc(r.label) + '</span><span class="report-reason-desc">' + esc(r.desc) + '</span></span>' +
+          '</label>';
+      }).join('');
+    }
+
+    function inner() {
+      return '<div class="modal-head report-form-head">' +
+          '<div class="report-form-head-text"><h2 class="form-title">신고하기</h2><p class="report-form-sub">신고 사유를 1개 이상 선택해 주세요</p></div>' +
+          '<button type="button" class="icon-btn report-form-close" data-action="report-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+        '</div>' +
+        '<div class="modal-scroll form-body report-form-body">' +
+          reportTargetSummaryHtml(opts) +
+          '<div class="report-reasons" id="reportReasons" role="group" aria-label="신고 사유 선택">' + reasonsHtml() + '</div>' +
+          '<label class="field-label inquiry-label" for="reportDetailInput">상세 내용 <span class="field-optional">(선택 · 최대 ' + L.REPORT_DETAIL_MAX + '자)</span><span class="char-count" id="reportDetailCount">' + state.detail.length + '/' + L.REPORT_DETAIL_MAX + '</span></label>' +
+          '<textarea class="textarea report-detail-input" id="reportDetailInput" rows="4" maxlength="' + L.REPORT_DETAIL_MAX + '" placeholder="어떤 점이 문제인지 자세히 적어 주세요. (기타 사유는 직접 적어 주세요)" aria-label="신고 상세 내용"' + (state.busy ? ' disabled' : '') + '>' + esc(state.detail) + '</textarea>' +
+          '<div class="caption report-form-caption">비회원도 신고할 수 있고, 신고 내용은 관리자만 확인해요.</div>' +
+          '<div class="friend-message report-form-message" id="reportFormMessage" role="status"' + (state.message ? '' : ' hidden') + '>' + esc(state.message) + '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn-outline" data-action="report-close">취소</button>' +
+          '<button type="button" class="btn-primary" id="reportSubmitBtn" data-action="report-submit"' + (state.busy ? ' disabled' : '') + '>' + icon('flag', 15) + '<span>' + (state.busy ? '접수 중…' : '신고 접수') + '</span></button>' +
+        '</div>';
+    }
+
+    function refresh() {
+      var prevScroll = card.querySelector('.report-form-body');
+      var keep = prevScroll ? prevScroll.scrollTop : 0;
+      card.innerHTML = inner();
+      var sc = card.querySelector('.report-form-body');
+      if (sc) sc.scrollTop = keep;
+    }
+
+    function setMessage(text, isError) {
+      state.message = text || '';
+      var el = card.querySelector('#reportFormMessage');
+      if (!el) return;
+      el.hidden = !state.message;
+      el.className = 'friend-message report-form-message' + (state.message ? (isError ? ' is-error' : '') : '');
+      el.textContent = state.message;
+      el.setAttribute('role', isError ? 'alert' : 'status');
+    }
+
+    function submit() {
+      if (state.busy) return;
+      var ta = card.querySelector('#reportDetailInput');
+      if (ta) state.detail = ta.value;
+      var user = currentAuthUser();
+      var fields = { targetType: targetType, reasons: selected.slice(), detail: state.detail };
+      if (targetType === L.REPORT_TARGET_PROFILE) fields.profile = opts.profile;
+      else fields.post = opts.post;
+      var built = L.buildReportDoc(fields, user ? { uid: user.uid, nickname: data.profile.nickname } : {}, new Date().toISOString());
+      if (!built.ok) {
+        setMessage(built.error, true);
+        return;
+      }
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.createReport(built.doc).then(function () {
+        state.busy = false;
+        closeModal(entry);
+        showToast('신고가 접수됐어요. 관리자가 확인할게요.');
+      }, function (err) {
+        state.busy = false;
+        refresh();
+        setMessage(reportErrorMessage(err), true);
+      });
+    }
+
+    card.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || !t.classList || !t.classList.contains('report-reason-check')) return;
+      var label = t.value;
+      if (t.checked) { if (selected.indexOf(label) < 0) selected.push(label); }
+      else selected = selected.filter(function (x) { return x !== label; });
+      var row = t.closest ? t.closest('.report-reason') : null;
+      if (row) row.classList.toggle('selected', t.checked);
+      if (state.message) setMessage('', false);
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'reportDetailInput') {
+        state.detail = e.target.value;
+        var cnt = card.querySelector('#reportDetailCount');
+        if (cnt) cnt.textContent = state.detail.length + '/' + L.REPORT_DETAIL_MAX;
+        if (state.message) setMessage('', false);
+      }
+    });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      if (a.dataset.action === 'report-close') { closeModal(entry); return; }
+      if (a.dataset.action === 'report-submit') { submit(); return; }
+    });
+
+    refresh();
+    addModal(entry);
+    return entry;
+  }
+
+  /** v1.1 게시글 사진 크게 보기 (라이트박스) — 누르면 닫힌다. */
+  function openImageLightbox(src) {
+    if (!src) return null;
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('image-lightbox-card');
+    card.innerHTML = '<button type="button" class="image-lightbox-close" data-action="lightbox-close" aria-label="사진 닫기">' + icon('close', 20) + '</button>' +
+      '<img class="image-lightbox-img" src="' + esc(src) + '" alt="게시글 사진 크게 보기">';
+    var entry = { el: layer, type: 'modal' };
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (a && a.dataset.action === 'lightbox-close') { closeModal(entry); return; }
+      if (e.target === card || (e.target && e.target.classList && e.target.classList.contains('image-lightbox-img'))) closeModal(entry);
+    });
+    addModal(entry);
+    return entry;
+  }
+
+  /**
+   * v1.1 게시물 사진 1장: 긴 변 최대 720px 로 줄이고 JPEG(0.78 → 0.65 → 0.5) 로 압축한다.
+   * 최종 문자열이 280,000자를 넘으면 안내 오류로 거부한다.
+   */
+  function resizePostImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || !/^image\//.test(String(file.type || ''))) {
+        reject(new Error('이미지 파일만 첨부할 수 있어요.'));
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        reject(new Error('사진 파일이 너무 커요. 15MB 이하의 사진을 선택해 주세요.'));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('사진 파일을 읽지 못했어요.')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('사진을 불러오지 못했어요. 다른 이미지 파일을 선택해 주세요.')); };
+        img.onload = function () {
+          try {
+            var size = L.postImageTargetSize(img.naturalWidth || img.width, img.naturalHeight || img.height);
+            if (!size) { reject(new Error('사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.')); return; }
+            var canvas = document.createElement('canvas');
+            canvas.width = size.width;
+            canvas.height = size.height;
+            var ctx = canvas.getContext('2d');
+            if (!ctx) throw new Error('canvas');
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, size.width, size.height);
+            ctx.drawImage(img, 0, 0, size.width, size.height);
+            var qualities = L.POST_IMAGE_JPEG_QUALITIES;
+            var out = '';
+            for (var i = 0; i < qualities.length; i++) {
+              out = String(canvas.toDataURL('image/jpeg', qualities[i]) || '');
+              if (out.length <= L.MAX_POST_IMAGE_CHARS && L.hasPostImageData(out)) break;
+              out = '';
+            }
+            if (!out) { reject(new Error('사진 용량이 너무 커요. 다른 사진을 선택해 주세요.')); return; }
+            resolve(out);
+          } catch (e) {
+            reject(new Error('사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.'));
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  /** 알림 · 신고에서 원본 게시글을 커뮤니티 게시판 상세 모달로 연다. */
+  function openCommunityPostById(postId) {
+    var id = String(postId == null ? '' : postId);
+    if (!id) return;
+    ui.community.segment = 'board';
+    ui.community.category = null;
+    if (ui.tab !== 'community') switchTab('community');
+    else renderCommunityScreen();
+    var post = findCommunityPost(id);
+    if (post) { openPostDetail(post); return; }
+    if (!cloudAvailable()) { showToast('원본 글을 찾을 수 없어요. 이미 삭제됐을 수 있어요.'); return; }
+    window.SekaiCloud.fetchPosts().then(function (posts) {
+      ui.community.posts = posts || [];
+      ui.community.loaded = true;
+      refreshCommunityList();
+      var found = findCommunityPost(id);
+      if (found) openPostDetail(found);
+      else showToast('원본 글을 찾을 수 없어요. 이미 삭제됐을 수 있어요.');
+    }, function (err) {
+      showToast(cloudFriendly(err));
+    });
+  }
+
+  /** 신고 · 알림에서 프로필을 커뮤니티 공개 프로필 상세 모달로 연다. */
+  function openCommunityProfileByUid(uid) {
+    var id = String(uid == null ? '' : uid);
+    if (!id) return;
+    ui.community.segment = 'profiles';
+    if (ui.tab !== 'community') switchTab('community');
+    else renderCommunityScreen();
+    var p = null;
+    for (var i = 0; i < (ui.friends.list || []).length; i++) {
+      if (ui.friends.list[i] && ui.friends.list[i].uid === id) { p = ui.friends.list[i]; break; }
+    }
+    if (p) { openFriendProfile(p); return; }
+    if (!cloudAvailable()) { showToast('프로필을 찾을 수 없어요. 이미 삭제됐을 수 있어요.'); return; }
+    window.SekaiCloud.fetchPublicProfiles().then(function (list) {
+      ui.friends.list = (list || []).slice(0, 30);
+      ui.friends.listLoaded = true;
+      refreshPublicList();
+      var found = null;
+      for (var k = 0; k < ui.friends.list.length; k++) if (ui.friends.list[k].uid === id) { found = ui.friends.list[k]; break; }
+      if (found) openFriendProfile(found);
+      else showToast('프로필을 찾을 수 없어요. 이미 삭제됐을 수 있어요.');
+    }, function (err) {
+      showToast(cloudFriendly(err));
+    });
+  }
+
   function openPostCompose() {
     if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
     var user = currentAuthUser();
@@ -3242,7 +3600,7 @@
       noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n설정 탭의 계정 카드에서 로그인하거나 회원가입할 수 있어요.');
       return;
     }
-    var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, busy: false, message: '' };
+    var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, imageData: '', photoBusy: false, busy: false, message: '' };
     var layer = createModalLayer();
     var card = layer.querySelector('.modal-card');
     card.classList.add('form-card');
@@ -3282,6 +3640,15 @@
           '<div class="field-label">채보 자랑 첨부 (선택 · 내 기록 1곡)</div>' +
           '<button type="button" class="btn-outline btn-sm compose-record-btn" data-action="compose-pick-record">' + (rec ? '다른 곡 고르기' : '기록에서 곡 고르기') + '</button>' +
           '<div id="composeRecordPreview" class="compose-record-preview">' + (rec ? attachedRecordDetailHtml(rec) : '<span class="hint">첨부 안 함</span>') + '</div>' +
+          '<div class="field-label">사진 첨부 (선택 · 1장)</div>' +
+          '<input type="file" id="composePhotoInput" class="compose-photo-input" accept="image/*" aria-label="게시글 사진 선택"' + (form.busy ? ' disabled' : '') + '>' +
+          (form.imageData
+            ? '<div class="compose-photo-preview" id="composePhotoPreview">' +
+                '<img class="compose-photo-img" src="' + esc(form.imageData) + '" alt="첨부한 사진 미리보기">' +
+                '<button type="button" class="btn-outline btn-sm compose-photo-remove" data-action="compose-remove-photo" aria-label="첨부한 사진 삭제"' + (form.busy ? ' disabled' : '') + '>' + icon('close', 14) + '<span>사진 삭제</span></button>' +
+              '</div>'
+            : '<div class="compose-photo-empty hint" id="composePhotoPreview">첨부된 사진이 없어요. (긴 변 최대 ' + L.POST_IMAGE_MAX_SIDE + 'px · JPEG로 자동 압축)</div>') +
+          '<button type="button" class="btn-outline btn-sm compose-photo-btn" data-action="compose-pick-photo"' + (form.busy || form.photoBusy ? ' disabled' : '') + '>' + icon('image', 15) + '<span>' + (form.imageData ? '다른 사진으로 바꾸기' : '사진 첨부') + '</span></button>' +
           '<div class="form-message" id="composeMessage" role="alert"' + (form.message ? '' : ' hidden') + '>' + esc(form.message) + '</div>' +
         '</div>' +
         '<div class="modal-actions">' +
@@ -3332,8 +3699,27 @@
       });
     }
 
+    function handleComposePhoto(file) {
+      if (!file || form.photoBusy) return;
+      syncFormFromDom();
+      form.photoBusy = true;
+      form.message = '사진을 처리하는 중이에요…';
+      refreshCompose();
+      resizePostImageFile(file).then(function (dataUrl) {
+        form.photoBusy = false;
+        form.imageData = dataUrl;
+        form.message = '';
+        refreshCompose();
+        showToast('사진을 첨부했어요.');
+      }, function (err) {
+        form.photoBusy = false;
+        form.message = (err && err.message) || '사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.';
+        refreshCompose();
+      });
+    }
+
     function submitCompose() {
-      if (form.busy) return;
+      if (form.busy || form.photoBusy) return;
       syncFormFromDom();
       var adminNow = authUserIsAdmin();
       // 비관리자는 저장 로직에서도 공지를 차단한다 (규칙 isAdmin() 과 같은 경계)
@@ -3347,6 +3733,7 @@
         category: form.category,
         title: form.title,
         body: form.body,
+        imageData: form.imageData,
         attachedRecord: form.attachedRecord,
         eventRun: { isOpen: true, targetTime: form.targetTime, slots: form.slots, contact: form.contact }
       }, {
@@ -3403,7 +3790,26 @@
         return;
       }
       if (action === 'compose-pick-record') { pickRecord(); return; }
+      if (action === 'compose-pick-photo') {
+        var photoInput = card.querySelector('#composePhotoInput');
+        if (photoInput) photoInput.click();
+        return;
+      }
+      if (action === 'compose-remove-photo') {
+        syncFormFromDom();
+        form.imageData = '';
+        form.message = '';
+        refreshCompose();
+        return;
+      }
       if (action === 'compose-submit') { submitCompose(); return; }
+    });
+    card.addEventListener('change', function (e) {
+      var t = e.target;
+      if (!t || t.id !== 'composePhotoInput') return;
+      var file = t.files && t.files[0];
+      try { t.value = ''; } catch (err) { /* 무시 */ }
+      handleComposePhoto(file);
     });
 
     refreshCompose();
@@ -4104,6 +4510,7 @@
             (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
             (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
           '</div>' +
+          profileReportBtnHtml(p, 'friend-report-btn') +
           '<button type="button" class="icon-btn friend-close" data-action="friend-close" aria-label="닫기">' + icon('close', 20) + '</button>' +
         '</div>' +
       '</div>' +
@@ -4164,6 +4571,10 @@
       var action = a.dataset.action;
       if (action === 'friend-close') {
         closeModal(entry);
+        return;
+      }
+      if (action === 'friend-report') {
+        openReportModal({ targetType: L.REPORT_TARGET_PROFILE, profile: profile });
         return;
       }
       if (action === 'friend-admin-delete') {
@@ -4288,12 +4699,20 @@
       // 관리자 권한이 사라지면 문의 목록 · 관리자 메모를 메모리에서도 비운다
       ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
     }
+    if (!admin && (ui.reports.list.length || ui.reports.loaded || ui.reports.error || ui.reports.filter !== 'all')) {
+      ui.reports = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+      ui.inboxView = 'inquiries';
+    }
     if (ui.tab === 'inquiries' && !admin) {
       ui.tab = 'songs';
       if ($('screen') && ui.renderedTab === 'inquiries') renderTab();
     } else {
       updateTabbar();
     }
+    // v1.1 알림창: 로그인 · 로그아웃으로 알림 데이터가 바뀌면 다시 계산하고 배지를 맞춘다
+    rebuildNotifications();
+    refreshNotifyBell();
+    if (isSignedInNow()) refreshNotifyData();
   }
 
   function inquiryChipsHtml() {
@@ -4346,17 +4765,102 @@
     return items.map(inquiryCardHtml).join('');
   }
 
+  // ------------------------------------------------ v1.1 관리자 `신고` 세그먼트
+
+  function isInboxReportsView() {
+    return ui.inboxView === 'reports';
+  }
+
+  function adminInboxSegmentHtml() {
+    var view = isInboxReportsView() ? 'reports' : 'inquiries';
+    var iqOpen = L.inquiryCounts(ui.inquiries.list).open;
+    var rpOpen = L.reportCounts(ui.reports.list).open;
+    var defs = [
+      { id: 'inquiries', label: '문의', open: iqOpen },
+      { id: 'reports', label: '신고', open: rpOpen }
+    ];
+    return defs.map(function (d) {
+      var on = view === d.id;
+      return '<button type="button" class="segment-btn admin-inbox-seg-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="admin-inbox-view" data-view="' + d.id + '">' +
+          d.label + (d.open > 0 ? ' <span class="admin-seg-badge" aria-label="미처리 ' + d.open + '건">' + d.open + '</span>' : '') +
+        '</button>';
+    }).join('');
+  }
+
+  function reportChipsHtml() {
+    var c = L.reportCounts(ui.reports.list);
+    var f = ui.reports.filter || 'all';
+    var defs = [
+      { id: 'all', label: '전체', count: c.all },
+      { id: 'open', label: '미처리', count: c.open },
+      { id: 'done', label: '완료', count: c.done }
+    ];
+    return defs.map(function (d) {
+      var on = f === d.id;
+      return '<button type="button" class="chip' + (on ? ' selected' : '') + '" data-action="reports-filter" data-filter="' + d.id + '" aria-pressed="' + on + '">' + d.label + ' <span class="chip-count">' + d.count + '</span></button>';
+    }).join('');
+  }
+
+  function reportCardHtml(it) {
+    var done = it.status === L.REPORT_STATUS_DONE;
+    var reasonChips = (it.reasons || []).map(function (r) { return '<span class="report-reason-chip">' + esc(r) + '</span>'; }).join('');
+    return '<button type="button" class="inquiry-card report-card is-' + esc(it.targetType) + (done ? ' is-done' : '') + '" data-action="report-card-open" data-report-id="' + esc(it.id) + '" data-target-type="' + esc(it.targetType) + '" aria-label="' + esc(it.postTitle) + ' 신고 상세 보기">' +
+        '<span class="inquiry-card-top">' +
+          '<span class="report-card-title-wrap">' +
+            '<span class="report-target-badge is-' + esc(it.targetType) + '">' + esc(L.reportTargetLabel(it.targetType)) + '</span>' +
+            '<span class="inquiry-card-title">' + esc(it.postTitle) + '</span>' +
+          '</span>' +
+          '<span class="inquiry-badge ' + (done ? 'is-done' : 'is-open') + '">' + esc(L.reportStatusLabel(it.status)) + '</span>' +
+        '</span>' +
+        (reasonChips ? '<span class="report-reason-chips">' + reasonChips + '</span>' : '') +
+        (it.detail ? '<span class="inquiry-card-preview report-detail-preview">' + esc(it.detail) + '</span>' : '') +
+        '<span class="report-target-line">' +
+          '<span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span>' +
+          '<span class="report-target-author">' + esc(it.postAuthorName) + '</span>' +
+        '</span>' +
+        (it.postExcerpt ? '<span class="inquiry-card-preview">' + esc(it.postExcerpt) + '</span>' : '') +
+        '<span class="inquiry-card-meta">' +
+          '<span class="inquiry-meta-author">' + (it.reporterName ? esc(it.reporterName) : '비회원') + '</span>' +
+          '<span class="inquiry-meta-sep">·</span>' +
+          '<span class="inquiry-meta-platform">' + esc(L.inquiryPlatformLabel(it.platform)) + '</span>' +
+          '<span class="inquiry-meta-sep">·</span>' +
+          '<span class="inquiry-meta-date">' + esc(L.formatDate(it.createdAt)) + '</span>' +
+        '</span>' +
+      '</button>';
+  }
+
+  function reportListInner() {
+    var st = ui.reports;
+    if (st.loading && !st.list.length) {
+      return '<div class="state-panel inquiry-state"><div class="spinner" aria-hidden="true"></div><span class="hint">신고를 불러오는 중이에요…</span></div>';
+    }
+    if (st.error && !st.list.length) {
+      return '<div class="state-panel inquiry-state"><p class="hint inquiry-error-text">' + esc(st.error) + '</p>' +
+        '<button type="button" class="btn-outline btn-sm" data-action="inquiries-refresh">' + icon('refresh', 15) + '다시 시도</button></div>';
+    }
+    var items = L.filterReports(st.list, st.filter);
+    if (!items.length) {
+      var msg = st.filter === 'open' ? '미처리 신고가 없어요.' : (st.filter === 'done' ? '완료된 신고가 없어요.' : '아직 접수된 신고가 없어요.');
+      return '<div class="empty-hint inquiry-empty">' + esc(msg) + '</div>';
+    }
+    return items.map(reportCardHtml).join('');
+  }
+
   function refreshInquiriesView() {
+    var seg = $('adminInboxSegment');
+    if (seg) seg.innerHTML = adminInboxSegmentHtml();
+    var reportsView = isInboxReportsView();
     var chips = $('inquiryChips');
-    if (chips) chips.innerHTML = inquiryChipsHtml();
+    if (chips) chips.innerHTML = reportsView ? reportChipsHtml() : inquiryChipsHtml();
     var list = $('inquiryList');
-    if (list) list.innerHTML = inquiryListInner();
+    if (list) list.innerHTML = reportsView ? reportListInner() : inquiryListInner();
+    var st = reportsView ? ui.reports : ui.inquiries;
     var btn = $('inquiriesRefreshBtn');
-    if (btn) btn.disabled = !!ui.inquiries.loading;
+    if (btn) btn.disabled = !!st.loading;
     var msg = $('inquiryMessage');
     if (msg) {
-      msg.innerHTML = (ui.inquiries.error && ui.inquiries.list.length)
-        ? '<div class="friend-message is-error" role="alert">' + esc(ui.inquiries.error) + '</div>'
+      msg.innerHTML = (st.error && st.list.length)
+        ? '<div class="friend-message is-error" role="alert">' + esc(st.error) + '</div>'
         : '';
     }
   }
@@ -4378,6 +4882,8 @@
       st.list = list || [];
       st.error = '';
       if (ui.tab === 'inquiries') refreshInquiriesView();
+      rebuildNotifications();
+      refreshNotifyBell();
     }, function (err) {
       st.loading = false;
       st.error = cloudFriendly(err);
@@ -4385,24 +4891,61 @@
     });
   }
 
-  /** 관리자 전용 `문의` 탭 화면 (v1.5.1) — 필터 칩 · 새로고침 · 최신순 카드 목록(PC 2열) */
+  function loadReports() {
+    var st = ui.reports;
+    if (st.loading) return;
+    if (!cloudAvailable()) {
+      st.error = '이 브라우저에서는 신고를 불러올 수 없어요.';
+      refreshInquiriesView();
+      return;
+    }
+    st.loading = true;
+    st.error = '';
+    refreshInquiriesView();
+    window.SekaiCloud.fetchReports().then(function (list) {
+      st.loading = false;
+      st.loaded = true;
+      st.list = list || [];
+      st.error = '';
+      if (ui.tab === 'inquiries') refreshInquiriesView();
+      rebuildNotifications();
+      refreshNotifyBell();
+    }, function (err) {
+      st.loading = false;
+      st.error = cloudFriendly(err);
+      if (ui.tab === 'inquiries') refreshInquiriesView();
+    });
+  }
+
+  function switchAdminInboxView(view) {
+    var next = view === 'reports' ? 'reports' : 'inquiries';
+    if (ui.inboxView === next) return;
+    ui.inboxView = next;
+    if (ui.tab === 'inquiries') renderInquiriesScreen();
+  }
+
+  /** 관리자 전용 `문의` 탭 화면 (v1.1 — 상단 `문의 | 신고` 세그먼트 · 필터 칩 · 최신순 카드 목록 PC 2열) */
   function renderInquiriesScreen() {
+    var reportsView = isInboxReportsView();
     $('screen').innerHTML =
       '<div class="screen-col">' +
         '<header class="topbar inquiries-top">' +
           '<div class="title-row">' +
-            '<div class="title-text"><h1 class="page-title">문의</h1><p class="page-sub">사용자가 보낸 문의를 확인하고 처리해요</p></div>' +
-            '<button type="button" class="icon-btn inquiries-refresh-btn" id="inquiriesRefreshBtn" data-action="inquiries-refresh" aria-label="문의 새로고침">' + icon('refresh', 19) + '</button>' +
+            '<div class="title-text"><h1 class="page-title">문의</h1><p class="page-sub">' + (reportsView ? '신고된 게시글 · 프로필을 확인하고 처리해요' : '사용자가 보낸 문의를 확인하고 처리해요') + '</p></div>' +
+            '<button type="button" class="icon-btn inquiries-refresh-btn" id="inquiriesRefreshBtn" data-action="inquiries-refresh" aria-label="새로고침">' + icon('refresh', 19) + '</button>' +
           '</div>' +
-          '<div class="inquiries-toolbar"><div class="chip-row inquiries-chips" id="inquiryChips" role="group" aria-label="문의 상태 필터">' + inquiryChipsHtml() + '</div></div>' +
+          '<div class="segment-row compact admin-inbox-segment" id="adminInboxSegment" role="tablist" aria-label="관리자 받은함">' + adminInboxSegmentHtml() + '</div>' +
+          '<div class="inquiries-toolbar"><div class="chip-row inquiries-chips" id="inquiryChips" role="group" aria-label="' + (reportsView ? '신고 상태 필터' : '문의 상태 필터') + '">' + (reportsView ? reportChipsHtml() : inquiryChipsHtml()) + '</div></div>' +
         '</header>' +
         '<div class="scroll-area" id="pageScroll"><div class="page-pad inquiries-pad">' +
           '<div id="inquiryMessage"></div>' +
-          '<div id="inquiryList" class="inquiry-list">' + inquiryListInner() + '</div>' +
+          '<div id="inquiryList" class="inquiry-list">' + (reportsView ? reportListInner() : inquiryListInner()) + '</div>' +
         '</div></div>' +
       '</div>';
     refreshInquiriesView();
+    ensureNotifyBell();
     loadInquiries();
+    loadReports();
   }
 
   function findInquiry(id) {
@@ -4569,6 +5112,510 @@
     return entry;
   }
 
+  function findReport(id) {
+    for (var i = 0; i < ui.reports.list.length; i++) if (ui.reports.list[i].id === id) return ui.reports.list[i];
+    return null;
+  }
+
+  function syncReportInList(item) {
+    for (var i = 0; i < ui.reports.list.length; i++) {
+      if (ui.reports.list[i].id === item.id) { ui.reports.list[i] = Object.assign({}, item); return; }
+    }
+  }
+
+  /** 신고 상세 모달 (v1.1 관리자) — 대상 정보 · 신고 사유 · 상세 · 관리자 메모 · 원본 보기 · 삭제 · 처리 완료 */
+  function openReportDetail(reportId) {
+    var found = findReport(reportId);
+    if (!found) return null;
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('inquiry-detail-card', 'report-detail-card');
+    var entry = { el: layer, type: 'modal' };
+    var state = { item: Object.assign({}, found), busy: false, message: '', messageError: false, noteDraft: found.adminNote || '' };
+
+    function metaRow(label, valueHtml) {
+      return '<div class="inquiry-meta-row"><span class="inquiry-meta-label">' + label + '</span><span class="inquiry-meta-value">' + valueHtml + '</span></div>';
+    }
+    function detailInner() {
+      var it = state.item;
+      var done = it.status === L.REPORT_STATUS_DONE;
+      var isProfile = it.targetType === L.REPORT_TARGET_PROFILE;
+      var updated = (it.updatedAt && it.updatedAt !== it.createdAt) ? L.formatDateTime(it.updatedAt) : '';
+      var reasonChips = (it.reasons || []).map(function (r) { return '<span class="report-reason-chip">' + esc(r) + '</span>'; }).join('');
+      var targetPost = isProfile ? null : findCommunityPost(it.postId);
+      return '<div class="modal-head inquiry-detail-head">' +
+          '<div class="inquiry-detail-head-row">' +
+            '<h2 class="form-title">신고 상세</h2>' +
+            '<span class="report-target-badge is-' + esc(it.targetType) + '" id="reportDetailTarget">' + esc(L.reportTargetLabel(it.targetType)) + '</span>' +
+            '<span class="inquiry-badge ' + (done ? 'is-done' : 'is-open') + '" id="reportDetailBadge">' + esc(L.reportStatusLabel(it.status)) + '</span>' +
+            '<button type="button" class="icon-btn inquiry-detail-close" data-action="report-detail-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-scroll inquiry-detail-scroll">' +
+          '<div class="report-target-card">' +
+            '<div class="report-target-label">' + (isProfile ? '신고 대상 · 프로필' : '신고 대상 · 게시물') + '</div>' +
+            '<div class="report-target-title"><span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span> ' + esc(it.postTitle) + '</div>' +
+            '<div class="report-target-sub">' + (isProfile ? '공개 프로필' : '작성자') + ' · ' + esc(it.postAuthorName) + '</div>' +
+            (it.postExcerpt ? '<div class="report-target-excerpt">' + esc(it.postExcerpt) + '</div>' : '') +
+            (targetPost && targetPost.imageData ? '<div class="report-target-image"><img class="post-image-thumb" src="' + esc(targetPost.imageData) + '" alt="신고 대상 게시글 사진"></div>' : '') +
+          '</div>' +
+          '<div class="report-reasons-title">신고 사유</div>' +
+          '<div class="report-reason-chips">' + reasonChips + '</div>' +
+          (it.detail ? '<div class="inquiry-detail-body report-detail-body">' + esc(it.detail) + '</div>' : '') +
+          '<div class="inquiry-detail-meta">' +
+            metaRow('신고자', esc(it.reporterName || '비회원')) +
+            metaRow('플랫폼', esc(L.inquiryPlatformLabel(it.platform))) +
+            metaRow('버전', esc(it.appVersion ? 'v' + it.appVersion : '—')) +
+            metaRow('신고 시간', esc(L.formatDateTime(it.createdAt))) +
+            (updated ? metaRow('처리 시간', esc(updated)) : '') +
+          '</div>' +
+          '<div class="inquiry-note-box">' +
+            '<label class="field-label inquiry-label" for="reportAdminNote">관리자 메모 <span class="field-optional">(선택)</span><span class="char-count" id="reportNoteCount">' + state.noteDraft.length + '/' + L.INQUIRY_NOTE_MAX + '</span></label>' +
+            '<textarea class="textarea inquiry-note-input" id="reportAdminNote" rows="3" maxlength="' + L.INQUIRY_NOTE_MAX + '" placeholder="예: 확인 후 글 삭제함" aria-label="관리자 메모">' + esc(state.noteDraft) + '</textarea>' +
+            '<button type="button" class="btn-outline btn-sm inquiry-note-save" data-action="report-note-save"' + (state.busy ? ' disabled' : '') + '>' + (state.busy ? '처리 중…' : '메모 저장') + '</button>' +
+            '<div class="caption">메모는 관리자만 볼 수 있어요.</div>' +
+          '</div>' +
+          (state.message ? '<div class="friend-message' + (state.messageError ? ' is-error' : '') + '" role="' + (state.messageError ? 'alert' : 'status') + '">' + esc(state.message) + '</div>' : '') +
+        '</div>' +
+        '<div class="modal-actions inquiry-detail-actions report-detail-actions">' +
+          '<button type="button" class="btn-danger inquiry-delete-btn" data-action="report-delete"' + (state.busy ? ' disabled' : '') + '>신고 기록 삭제</button>' +
+          (isProfile
+            ? '<button type="button" class="btn-outline report-target-open" data-action="report-open-profile"' + (state.busy ? ' disabled' : '') + '>프로필 보기</button>' +
+              '<button type="button" class="btn-outline report-target-delete" data-action="report-delete-profile"' + (state.busy ? ' disabled' : '') + '>프로필 삭제</button>'
+            : '<button type="button" class="btn-outline report-target-open" data-action="report-open-post"' + (state.busy ? ' disabled' : '') + '>원본 글 보기</button>' +
+              '<button type="button" class="btn-outline report-target-delete" data-action="report-delete-post"' + (state.busy ? ' disabled' : '') + '>글 삭제</button>') +
+          '<button type="button" class="btn-outline" data-action="report-detail-close">닫기</button>' +
+          '<button type="button" class="btn-primary inquiry-toggle-btn" data-action="report-toggle-status"' + (state.busy ? ' disabled' : '') + '>' + (done ? '미처리로 되돌리기' : '완료 처리') + '</button>' +
+        '</div>';
+    }
+    function refresh() { card.innerHTML = detailInner(); }
+    function setMessage(text, isError) { state.message = text || ''; state.messageError = !!isError; }
+
+    function toggleStatus() {
+      if (state.busy) return;
+      var next = state.item.status === L.REPORT_STATUS_DONE ? L.REPORT_STATUS_OPEN : L.REPORT_STATUS_DONE;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      var iso = new Date().toISOString();
+      window.SekaiCloud.updateReport(state.item.id, { status: next, updatedAt: iso }).then(function () {
+        state.busy = false;
+        state.item.status = next;
+        state.item.updatedAt = Date.parse(iso) || Date.now();
+        syncReportInList(state.item);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        rebuildNotifications();
+        refreshNotifyBell();
+        refresh();
+        showToast(next === L.REPORT_STATUS_DONE ? '신고를 완료로 처리했어요.' : '신고를 미처리로 되돌렸어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function saveNote() {
+      if (state.busy) return;
+      var ta = card.querySelector('#reportAdminNote');
+      var note = ta ? ta.value : state.noteDraft;
+      var problem = L.inquiryNoteError(note);
+      if (problem) {
+        setMessage(problem, true);
+        refresh();
+        return;
+      }
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      var iso = new Date().toISOString();
+      var trimmed = String(note == null ? '' : note).trim();
+      window.SekaiCloud.updateReport(state.item.id, { adminNote: trimmed, updatedAt: iso }).then(function () {
+        state.busy = false;
+        state.item.adminNote = trimmed;
+        state.noteDraft = trimmed;
+        state.item.updatedAt = Date.parse(iso) || Date.now();
+        syncReportInList(state.item);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        refresh();
+        showToast('관리자 메모를 저장했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function doDeleteReport() {
+      if (state.busy) return;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      window.SekaiCloud.deleteReport(state.item.id).then(function () {
+        state.busy = false;
+        ui.reports.list = ui.reports.list.filter(function (x) { return !x || x.id !== state.item.id; });
+        closeModal(entry);
+        if (ui.tab === 'inquiries') refreshInquiriesView();
+        rebuildNotifications();
+        refreshNotifyBell();
+        showToast('신고 기록을 삭제했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function doDeleteTargetPost() {
+      if (state.busy) return;
+      var targetId = state.item.postId;
+      if (!targetId) return;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      window.SekaiCloud.deletePost(targetId).then(function () {
+        state.busy = false;
+        ui.community.posts = (ui.community.posts || []).filter(function (p) { return !p || p.id !== targetId; });
+        if (ui.tab === 'community') refreshCommunityList();
+        setMessage('신고 대상 글을 삭제했어요.', false);
+        refresh();
+        showToast('신고 대상 글을 삭제했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    function doDeleteTargetProfile() {
+      if (state.busy) return;
+      var targetUid = state.item.postAuthorUid;
+      if (!targetUid) return;
+      state.busy = true;
+      setMessage('', false);
+      refresh();
+      window.SekaiCloud.adminDeleteProfile(targetUid).then(function () {
+        state.busy = false;
+        ui.friends.list = (ui.friends.list || []).filter(function (p) { return !p || p.uid !== targetUid; });
+        if (ui.tab === 'community' && ui.community.segment === 'profiles') refreshPublicList();
+        setMessage('신고 대상 프로필을 삭제했어요.', false);
+        refresh();
+        showToast('신고 대상 프로필을 삭제했어요.');
+      }, function (err) {
+        state.busy = false;
+        setMessage(cloudFriendly(err), true);
+        refresh();
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'report-detail-close') { closeModal(entry); return; }
+      if (action === 'report-toggle-status') { toggleStatus(); return; }
+      if (action === 'report-note-save') { saveNote(); return; }
+      if (action === 'report-delete') {
+        confirmDialog({
+          title: '신고 기록을 삭제할까요?',
+          message: '삭제한 신고 기록은 되돌릴 수 없어요.',
+          confirmLabel: '삭제',
+          danger: true,
+          onConfirm: doDeleteReport
+        });
+        return;
+      }
+      if (action === 'report-open-post') {
+        var openId = state.item.postId;
+        closeModal(entry);
+        openCommunityPostById(openId);
+        return;
+      }
+      if (action === 'report-open-profile') {
+        var openUid = state.item.postAuthorUid;
+        closeModal(entry);
+        openCommunityProfileByUid(openUid);
+        return;
+      }
+      if (action === 'report-delete-post') {
+        confirmDialog({
+          title: '신고 대상 글을 삭제할까요?',
+          message: '이 글과 댓글 · 좋아요가 사라져요. 되돌릴 수 없어요.',
+          confirmLabel: '글 삭제',
+          dismissLabel: '취소',
+          danger: true,
+          onConfirm: doDeleteTargetPost
+        });
+        return;
+      }
+      if (action === 'report-delete-profile') {
+        confirmDialog({
+          title: '신고 대상 프로필을 삭제할까요?',
+          message: '「' + (state.item.postAuthorName || '이름 없는 친구') + '」 님의 공개 프로필과 기록이 서버에서 삭제돼요.\n그 사람의 기기에 있는 기록은 그대로 남아요. 되돌릴 수 없어요.',
+          confirmLabel: '프로필 삭제',
+          dismissLabel: '취소',
+          danger: true,
+          onConfirm: doDeleteTargetProfile
+        });
+        return;
+      }
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'reportAdminNote') {
+        state.noteDraft = e.target.value;
+        var cnt = card.querySelector('#reportNoteCount');
+        if (cnt) cnt.textContent = state.noteDraft.length + '/' + L.INQUIRY_NOTE_MAX;
+      }
+    });
+    refresh();
+    addModal(entry);
+    return entry;
+  }
+
+  // ------------------------------------------------ v1.1 알림창 (기존 데이터로 생성 · 읽은 알림 ID 는 localStorage)
+
+  var NOTIFY_READ_KEY = 'sekai_notify_read_v1';
+
+  function loadNotifyReadIds() {
+    try {
+      var raw = window.localStorage.getItem(NOTIFY_READ_KEY);
+      if (!raw) return [];
+      return L.normalizeNotifyReadIds(JSON.parse(raw));
+    } catch (e) { return []; }
+  }
+
+  function saveNotifyReadIds(ids) {
+    var clean = L.normalizeNotifyReadIds(ids);
+    ui.notify.readIds = clean;
+    try { window.localStorage.setItem(NOTIFY_READ_KEY, JSON.stringify(clean)); } catch (e) { /* 무시 */ }
+  }
+
+  function isSignedInNow() {
+    var u = currentAuthUser();
+    if (u && u.uid) return true;
+    var meta = cloudMeta();
+    return !!(meta && meta.uid);
+  }
+
+  /** 지금 메모리에 있는 기존 데이터(게시글 · 문의 · 신고)로 알림 목록을 다시 계산한다. */
+  function rebuildNotifications() {
+    var user = currentAuthUser();
+    var myUid = (user && user.uid) || cloudMeta().uid || '';
+    var admin = authUserIsAdmin();
+    var myInquiries;
+    if (admin) {
+      myInquiries = (ui.inquiries.list || []).filter(function (it) { return it && myUid && it.authorUid === myUid; });
+    } else {
+      myInquiries = ui.notify.myInquiries || [];
+    }
+    ui.notify.items = L.buildNotifications({
+      posts: ui.community.posts || [],
+      myUid: myUid,
+      myInquiries: myInquiries,
+      isAdmin: admin,
+      adminInquiries: admin ? (ui.inquiries.list || []) : null,
+      adminReports: admin ? (ui.reports.list || []) : null
+    });
+    return ui.notify.items;
+  }
+
+  function notifyUnreadCountNow() {
+    return L.notifyUnreadCount(ui.notify.items, ui.notify.readIds);
+  }
+
+  /**
+   * 알림 데이터를 Firestore 에서 다시 불러온다 (기존 읽기 권한만 사용 · 새 컬렉션 없음)
+   * - 공지 · 내 글 반응: 공개 게시글 목록 / - 내 문의: where authorUid == 내 uid / - 관리자: 문의 · 신고 목록
+   */
+  function refreshNotifyData() {
+    if (!cloudAvailable()) { rebuildNotifications(); refreshNotifyBell(); return Promise.resolve(); }
+    var tasks = [];
+    var user = currentAuthUser();
+    var myUid = (user && user.uid) || '';
+    tasks.push(window.SekaiCloud.fetchPosts().then(function (posts) {
+      ui.community.posts = posts || [];
+      ui.community.loaded = true;
+      if (ui.tab === 'community' && ui.community.segment === 'board') refreshCommunityList();
+    }, function () {}));
+    if (myUid) {
+      if (authUserIsAdmin()) {
+        tasks.push(window.SekaiCloud.fetchInquiries().then(function (list) {
+          ui.inquiries.list = list || [];
+          ui.inquiries.loaded = true;
+          if (ui.tab === 'inquiries' && !isInboxReportsView()) refreshInquiriesView();
+        }, function () {}));
+        tasks.push(window.SekaiCloud.fetchReports().then(function (list) {
+          ui.reports.list = list || [];
+          ui.reports.loaded = true;
+          if (ui.tab === 'inquiries' && isInboxReportsView()) refreshInquiriesView();
+        }, function () {}));
+      } else {
+        tasks.push(window.SekaiCloud.fetchMyInquiries(myUid).then(function (list) {
+          ui.notify.myInquiries = list || [];
+        }, function () {}));
+      }
+    }
+    return Promise.all(tasks).then(function () {
+      ui.notify.loaded = true;
+      rebuildNotifications();
+      refreshNotifyBell();
+    }, function () {
+      rebuildNotifications();
+      refreshNotifyBell();
+    });
+  }
+
+  function notifyBellHtml() {
+    rebuildNotifications();
+    var unread = notifyUnreadCountNow();
+    var badge = unread > 0
+      ? '<span class="notify-badge" aria-hidden="true">' + (unread > 99 ? '99+' : unread) + '</span>'
+      : '';
+    return '<button type="button" class="icon-btn notify-bell' + (unread > 0 ? ' has-unread' : '') + '" id="notifyBellBtn" data-action="notify-open" aria-label="알림' + (unread > 0 ? ' (' + unread + '개 읽지 않음)' : '') + '" title="알림">' + icon('bell', 20) + badge + '</button>';
+  }
+
+  function refreshNotifyBell() {
+    var holder = document.querySelector('#screen .notify-bell-slot');
+    if (!holder) return;
+    holder.innerHTML = notifyBellHtml();
+  }
+
+  /** 상단 헤더 오른쪽 끝에 종 아이콘 버튼을 둔다 (모바일 · PC 공통 · 여러 번 불러도 하나만) */
+  function ensureNotifyBell() {
+    var topbar = document.querySelector('#screen .topbar');
+    if (!topbar) return;
+    var row = topbar.querySelector('.title-row');
+    if (!row) {
+      var tt = null;
+      for (var i = 0; i < topbar.children.length; i++) {
+        var ch = topbar.children[i];
+        if (ch.classList && ch.classList.contains('title-text')) { tt = ch; break; }
+      }
+      if (!tt) return;
+      row = document.createElement('div');
+      row.className = 'title-row';
+      tt.parentNode.insertBefore(row, tt);
+      row.appendChild(tt);
+    }
+    var holder = row.querySelector('.notify-bell-slot');
+    if (!holder) {
+      holder = document.createElement('span');
+      holder.className = 'notify-bell-slot';
+      row.appendChild(holder);
+    }
+    holder.innerHTML = notifyBellHtml();
+  }
+
+  function markNotifyRead(id) {
+    if (!id) return;
+    if (ui.notify.readIds.indexOf(id) >= 0) return;
+    saveNotifyReadIds(ui.notify.readIds.concat([id]));
+  }
+
+  /** 알림창 모달 — 공지 · 내 글 반응 · 내 문의 처리 · 관리자 대기. 모두 읽음 · 누르면 해당 화면으로 이동 */
+  function openNotifyModal() {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('notify-card');
+    var entry = { el: layer, type: 'modal' };
+    var state = { loading: false };
+
+    function itemsHtml() {
+      var items = rebuildNotifications();
+      if (state.loading && !items.length) {
+        return '<div class="state-panel notify-state"><div class="spinner" aria-hidden="true"></div><span class="hint">알림을 불러오는 중이에요…</span></div>';
+      }
+      if (!items.length) {
+        return '<div class="empty-hint notify-empty">아직 알림이 없어요.<br>공지가 올라오거나 내 글에 반응이 생기면 여기에서 알려 드려요.</div>';
+      }
+      return items.map(function (n) {
+        var read = ui.notify.readIds.indexOf(n.id) >= 0;
+        var actionType = n.action && n.action.type ? n.action.type : '';
+        var actionPostId = n.action && n.action.postId ? n.action.postId : '';
+        var actionView = n.action && n.action.view ? n.action.view : '';
+        return '<button type="button" class="notify-item' + (read ? ' is-read' : '') + '" data-action="notify-item" data-notify-id="' + esc(n.id) + '" data-notify-kind="' + esc(n.kind) + '" data-notify-action="' + esc(actionType) + '" data-notify-post-id="' + esc(actionPostId) + '" data-notify-view="' + esc(actionView) + '">' +
+            '<span class="notify-icon" aria-hidden="true">' + esc(n.icon) + '</span>' +
+            '<span class="notify-body">' +
+              '<span class="notify-title">' + esc(n.title) + '</span>' +
+              (n.body ? '<span class="notify-text">' + esc(n.body) + '</span>' : '') +
+              '<span class="notify-time">' + esc(L.relativeTime(n.createdAt)) + '</span>' +
+            '</span>' +
+            (!read ? '<span class="notify-dot" aria-label="읽지 않음"></span>' : '') +
+          '</button>';
+      }).join('');
+    }
+
+    function inner() {
+      var unread = notifyUnreadCountNow();
+      return '<div class="modal-head notify-head">' +
+          '<div class="notify-head-text"><h2 class="form-title">🔔 알림</h2><p class="notify-sub" id="notifyUnreadText">' + (unread > 0 ? '읽지 않은 알림 ' + unread + '개' : '모두 읽었어요') + '</p></div>' +
+          '<button type="button" class="btn-outline btn-sm notify-read-all" data-action="notify-read-all"' + (unread > 0 ? '' : ' disabled') + '>모두 읽음</button>' +
+          '<button type="button" class="icon-btn notify-close" data-action="notify-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+        '</div>' +
+        '<div class="modal-scroll notify-scroll" id="notifyList">' + itemsHtml() + '</div>';
+    }
+
+    function refresh() {
+      var prev = card.querySelector('#notifyList');
+      var keep = prev ? prev.scrollTop : 0;
+      card.innerHTML = inner();
+      var sc = card.querySelector('#notifyList');
+      if (sc) sc.scrollTop = keep;
+    }
+
+    function handleItem(a) {
+      markNotifyRead(a.dataset.notifyId || '');
+      var type = a.dataset.notifyAction || '';
+      var postId = a.dataset.notifyPostId || '';
+      var view = a.dataset.notifyView || '';
+      if (type === 'post' && postId) {
+        closeModal(entry);
+        openCommunityPostById(postId);
+        return;
+      }
+      if (type === 'inquiries') {
+        if (!authUserIsAdmin()) { refresh(); return; }
+        closeModal(entry);
+        ui.inboxView = view === 'reports' ? 'reports' : 'inquiries';
+        if (ui.tab === 'inquiries') renderInquiriesScreen();
+        else switchTab('inquiries');
+        return;
+      }
+      refresh();
+      refreshNotifyBell();
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'notify-close') { closeModal(entry); return; }
+      if (action === 'notify-read-all') {
+        var ids = rebuildNotifications().map(function (n) { return n.id; });
+        saveNotifyReadIds(ui.notify.readIds.concat(ids));
+        refresh();
+        refreshNotifyBell();
+        return;
+      }
+      if (action === 'notify-item') { handleItem(a); return; }
+    });
+
+    refresh();
+    addModal(entry);
+    if (cloudAvailable()) {
+      state.loading = true;
+      refresh();
+      refreshNotifyData().then(function () {
+        state.loading = false;
+        if (card.parentNode) refresh();
+      }, function () {
+        state.loading = false;
+        if (card.parentNode) refresh();
+      });
+    }
+    return entry;
+  }
+
   // ---------------------------------------------------------------- 탭 · 이벤트
 
   function updateTabbar() {
@@ -4583,6 +5630,8 @@
     ensureAdminTabButton();
     if (ui.tab === 'inquiries' && !authUserIsAdmin()) {
       ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+      ui.reports = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+      ui.inboxView = 'inquiries';
       ui.tab = 'songs';
     }
     disconnectObserver();
@@ -4593,6 +5642,7 @@
     else if (ui.tab === 'settings') renderSettingsScreen();
     else if (ui.tab === 'inquiries') renderInquiriesScreen();
     else renderAccountScreen();
+    ensureNotifyBell();
     updateTabbar();
     var el = document.querySelector('#screen .scroll-area');
     if (el) el.scrollTop = ui.scrollTops[ui.tab] || 0;
@@ -4653,9 +5703,18 @@
       // ---- 설정
       case 'settings-banner-close': setSettingsMessage(''); break;
       case 'inquiry-open': openInquiryModal(); break;
+      case 'notify-open': openNotifyModal(); break;
+      case 'admin-inbox-view': switchAdminInboxView(target.dataset.view); break;
       case 'inquiries-filter': ui.inquiries.filter = target.dataset.filter || 'all'; refreshInquiriesView(); break;
-      case 'inquiries-refresh': loadInquiries(); break;
+      case 'reports-filter': ui.reports.filter = target.dataset.filter || 'all'; refreshInquiriesView(); break;
+      case 'inquiries-refresh': loadInquiries(); loadReports(); break;
       case 'inquiry-card-open': openInquiryDetail(target.dataset.inquiryId); break;
+      case 'report-card-open': openReportDetail(target.dataset.reportId); break;
+      case 'post-report': {
+        var reportPost = findCommunityPost(target.dataset.postId);
+        if (reportPost) openReportModal({ targetType: L.REPORT_TARGET_POST, post: reportPost });
+        break;
+      }
       case 'save-profile': saveProfileFromForm(); break;
       case 'photo-remove': removeProfilePhoto(); break;
       case 'pick-fav-unit': {
@@ -4913,12 +5972,17 @@
 
   function init() {
     registerServiceWorker();
+    ui.notify.readIds = loadNotifyReadIds();
     // v1.5.1: 로그인 · 로그아웃 · 세션 변화가 생기면 관리자 `문의` 탭 노출을 즉시 맞춘다
     if (cloudAvailable() && typeof window.SekaiCloud.onAuthChange === 'function') {
       window.SekaiCloud.onAuthChange(onAuthChanged);
     }
     bindGlobalEvents();
     boot();
+    // v1.1 알림창: 로그인/공유 중인 사용자면 기존 데이터로 알림을 미리 불러 둔다 (게스트는 열 때 불러옴)
+    if (cloudAvailable() && (cloudMeta().uid || currentAuthUser())) {
+      refreshNotifyData();
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

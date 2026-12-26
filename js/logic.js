@@ -11,7 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.5';
+  // v1.1: 전체 버전 리네임 (Android v1.1 과 같은 버전 이름 · 기존 v1.5.5 기능 포함)
+  var APP_VERSION = '1.1';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -61,11 +62,48 @@
   var MAX_INQUIRY_FETCH = 200;
   /** posts 컬렉션은 limit(50) 으로만 읽고 카테고리 필터·정렬은 클라이언트에서 한다 (복합 색인 불필요) */
   var MAX_POST_FETCH = 50;
+  // v1.1 신고 사유 칩 · 게시물 사진 상한 (위 REPORT_* · POST_IMAGE_* 상수 참고)
   var MAX_EVENT_TARGET = 40;
   var MAX_EVENT_SLOTS = 20;
   var MAX_EVENT_CONTACT = 100;
   var MAX_AUTHOR_NICKNAME = 20;
   var ATTACHABLE_RECORD_LIMIT = 80;
+
+  // v1.1 게시물 사진 1장 첨부 (무료 Firestore base64 — posts/{postId}.imageData)
+  //   긴 변 최대 720px 로 줄여 JPEG(0.78 → 0.65 → 0.5) 로 압축 · 최종 문자열 <= 280,000자 (규칙 상한 300,000자)
+  var POST_IMAGE_MAX_SIDE = 720;
+  var POST_IMAGE_JPEG_QUALITIES = [0.78, 0.65, 0.5];
+  var MAX_POST_IMAGE_CHARS = 280000;
+  var MAX_POST_IMAGE_RULE_CHARS = 300000;
+  var POST_IMAGE_PATTERN = /^data:image\/(?:jpeg|jpg);base64,[A-Za-z0-9+/]+={0,2}$/;
+  var POST_IMAGE_ERROR_MESSAGE = '사진을 처리하지 못했어요. 다른 사진을 선택해 주세요.';
+  var POST_IMAGE_TOO_LARGE_MESSAGE = '사진 용량이 너무 커요. 다른 사진을 선택해 주세요.';
+
+  // v1.1 게시물 신고 (Firestore reports/{reportId}) — 규칙: postId 1~120자 · reasons 1~7개 · detail <= 500자 · status == 'open'
+  var REPORT_POST_ID_MAX = 120;
+  var REPORT_POST_TITLE_MAX = 80;
+  var REPORT_POST_CATEGORY_MAX = 20;
+  var REPORT_POST_AUTHOR_UID_MAX = 128;
+  var REPORT_POST_AUTHOR_NAME_MAX = 40;
+  var REPORT_POST_EXCERPT_MAX = 200;
+  var REPORT_DETAIL_MAX = 500;
+  var REPORT_REASONS_MAX = 7;
+  var REPORT_STATUS_OPEN = 'open';
+  var REPORT_STATUS_DONE = 'done';
+  var REPORT_PLATFORM_WEB = 'web';
+  var REPORT_OTHER_REASON = '기타';
+  var MAX_REPORT_FETCH = 200;
+  /** 한국 주요 커뮤니티 표준 신고 사유 7종 (Android v1.1 과 같은 라벨 · 순서) */
+  var REPORT_REASONS = [
+    { id: 'abuse', label: '욕설·비하·혐오', desc: '욕설, 모욕, 차별, 분란 조장' },
+    { id: 'sexual', label: '음란·선정적 콘텐츠', desc: '성적 수치심, 불건전 문구/이미지' },
+    { id: 'violence', label: '폭력·잔인·자해 위험', desc: '잔혹한 묘사, 협박, 위험 행위' },
+    { id: 'spam', label: '스팸·광고·도배', desc: '홍보, 상업성 글, 반복 도배' },
+    { id: 'illegal', label: '사기·불법·개인정보 노출', desc: '금전 유도, 계정 거래, 타인 정보 노출' },
+    { id: 'copyright', label: '저작권·도용·사칭', desc: '타인 창작물 도용, 운영진/유저 사칭' },
+    { id: 'other', label: '기타', desc: '직접 사유 작성' }
+  ];
+  var REPORT_REASON_LABELS = REPORT_REASONS.map(function (r) { return r.label; });
   var STORAGE_NAME = 'sekai_record_prefs';
   var STORAGE_KEY = 'sekai_data';
 
@@ -1875,6 +1913,24 @@
     return out;
   }
 
+  /**
+   * 실제 사용자가 기록한 채보 수 (v1.1 버그 수정).
+   * 예전에는 overallStats().chartCount(DB 전체 채보 수 = 3389)를 recordedCharts 로 써서
+   * 기록이 하나도 없는 프로필도 '기록된 채보 3389'로 보였다. 이제는 상태 · 점수 · 판정 · 메모가
+   * 있는 실제 기록(recHasPlayerData)만 센다.
+   */
+  function recordedChartCount(songs) {
+    var list = songs || [];
+    var n = 0;
+    for (var i = 0; i < list.length; i++) {
+      var records = (list[i] && list[i].records) || {};
+      for (var j = 0; j < DIFFICULTY_NAMES.length; j++) {
+        if (recHasPlayerData(records[DIFFICULTY_NAMES[j]])) n++;
+      }
+    }
+    return n;
+  }
+
   /** 공유 프로필의 요약 통계(통계 탭의 overallStats 와 같은 값 + 거병·문어 점수). */
   function sharedStats(data) {
     var songs = (data && data.songs) || [];
@@ -1882,7 +1938,8 @@
     var rating = computeRating(songs);
     return {
       totalSongs: overall.songCount,
-      recordedCharts: overall.chartCount,
+      // v1.1: 전체 채보 수(3389)가 아니라 실제 기록한 채보 수
+      recordedCharts: recordedChartCount(songs),
       clearCount: overall.clearCount,
       fcCount: overall.fcCount,
       apCount: overall.apCount,
@@ -1935,8 +1992,10 @@
   /**
    * 공유 문서의 stats 를 정리한다. geobyeongScore · muneoScore 가 없으면(옛 프로필)
    * records 로 계산해서 채우고 ratingFromRecords = true 로 표시한다.
+   * v1.1: recordedCharts 는 records 배열이 있으면 records.length(실제 기록한 채보 수)로 보여 준다.
+   * 옛 서버 프로필에 남아 있는 3389 같은 '전체 채보 수' 값도 즉시 실제 기록 수로 보이게 하기 위함이다.
    */
-  function sharedStatsSafe(stats, records) {
+  function sharedStatsSafe(stats, records, hasRecordsArray) {
     var geo = optNullableInt(stats, 'geobyeongScore');
     var mun = optNullableInt(stats, 'muneoScore');
     var fromRecords = false;
@@ -1946,9 +2005,11 @@
       if (mun == null) mun = r.muneo.score;
       fromRecords = true;
     }
+    var storedRecorded = Math.max(0, optInt(stats, 'recordedCharts', 0));
+    var recorded = hasRecordsArray === false ? storedRecorded : (Array.isArray(records) ? records.length : storedRecorded);
     return {
       totalSongs: Math.max(0, optInt(stats, 'totalSongs', 0)),
-      recordedCharts: Math.max(0, optInt(stats, 'recordedCharts', 0)),
+      recordedCharts: recorded,
       clearCount: Math.max(0, optInt(stats, 'clearCount', 0)),
       fcCount: Math.max(0, optInt(stats, 'fcCount', 0)),
       apCount: Math.max(0, optInt(stats, 'apCount', 0)),
@@ -2018,7 +2079,7 @@
       bio: optString(o, 'bio').slice(0, 200),
       photoData: sanitizePhotoData(o.photoData),
       isPublic: optBoolean(o, 'isPublic', false),
-      stats: sharedStatsSafe(stats, records),
+      stats: sharedStatsSafe(stats, records, Array.isArray(o.records)),
       recentPlays: recent,
       records: records,
       updatedAt: parseSharedTime(o.updatedAt)
@@ -2341,6 +2402,39 @@
     return sanitizePhotoData(value) !== '';
   }
 
+  // ---------------------------------------------------------------- 게시물 사진 (v1.1 · posts/{postId}.imageData · 무료 Firestore base64)
+
+  /**
+   * 게시글에 저장할 수 있는 사진 문자열이면 그대로, 아니면 빈 문자열("")을 돌려준다.
+   * - 형식: data:image/jpeg;base64,... (클라이언트가 긴 변 720px 이하로 줄여 만든다)
+   * - 글자 수 상한: MAX_POST_IMAGE_CHARS (280,000자 — 규칙 상한 300,000자 안에 안전하게 들어온다)
+   */
+  function sanitizePostImageData(value) {
+    if (typeof value !== 'string') return '';
+    if (value === '' || value.length > MAX_POST_IMAGE_CHARS) return '';
+    return POST_IMAGE_PATTERN.test(value) ? value : '';
+  }
+
+  function hasPostImageData(value) {
+    return sanitizePostImageData(value) !== '';
+  }
+
+  /**
+   * 리사이즈할 목표 크기 (긴 변 최대 720px · 비율 유지 · 확대는 하지 않는다).
+   * width/height 가 비정상이면 null.
+   */
+  function postImageTargetSize(width, height) {
+    var w = Number(width), h = Number(height);
+    if (!isFinite(w) || !isFinite(h) || w <= 0 || h <= 0) return null;
+    var maxSide = Math.max(w, h);
+    var scale = maxSide > POST_IMAGE_MAX_SIDE ? (POST_IMAGE_MAX_SIDE / maxSide) : 1;
+    return {
+      width: Math.max(1, Math.round(w * scale)),
+      height: Math.max(1, Math.round(h * scale)),
+      scaled: scale < 1
+    };
+  }
+
   // ---------------------------------------------------------------- 커뮤니티 게시판 (posts · comments · likes)
 
   /** 일반 글 카테고리 5종(공지 제외) */
@@ -2382,6 +2476,8 @@
     var body = String(fields.body == null ? '' : fields.body).trim();
     if (!body) return '내용을 입력해 주세요.';
     if (body.length > MAX_POST_BODY) return '내용은 ' + MAX_POST_BODY + '자 이하로 입력해 주세요.';
+    var img = fields.imageData;
+    if (img != null && img !== '' && !hasPostImageData(img)) return POST_IMAGE_ERROR_MESSAGE;
     return null;
   }
 
@@ -2463,6 +2559,9 @@
     };
     var attached = buildAttachedRecord(fields.attachedRecord);
     if (attached) doc.attachedRecord = attached;
+    // v1.1: 사진 1장 (선택 · 미첨부면 필드를 넣지 않는다 — 기존 글·규칙 100% 호환)
+    var imageData = sanitizePostImageData(fields.imageData);
+    if (imageData) doc.imageData = imageData;
     if (fields.category === '이벤트런') doc.eventRun = buildEventRun(fields.eventRun);
     return { ok: true, doc: doc, error: null };
   }
@@ -2530,6 +2629,8 @@
       category: category,
       title: optString(o, 'title').trim().slice(0, MAX_POST_TITLE) || '(제목 없음)',
       body: optString(o, 'body').slice(0, MAX_POST_BODY),
+      // v1.1: 게시글 사진 1장 (없거나 잘못된 값이면 빈 문자열)
+      imageData: sanitizePostImageData(o.imageData),
       attachedRecord: attached,
       eventRun: eventRun,
       likeCount: Math.max(0, optInt(o, 'likeCount', 0)),
@@ -2748,9 +2849,9 @@
     var rawAuthorName = optString(o, 'authorName').trim();
     var authorName = rawAuthorName.charAt(0) === '@' ? '회원' : (rawAuthorName.slice(0, MAX_AUTHOR_NICKNAME + 32) || '비회원');
     // v1.5.4 이전 버전이 합성 이메일 계정에 자동으로 채워 넣던 '@아이디' 회신처는 숨긴다.
-    // (v1.5.4 부터는 사용자가 직접 적은 값만 저장하므로 그대로 보여 준다 — 이후 버전에서도 1.5.4 이상이면 유지)
+    // (v1.5.4 부터는 사용자가 직접 적은 값만 저장하므로 그대로 보여 준다 — v1.1 리네임 이후 1.1 계열도 유지)
     var contact = optString(o, 'contact').trim().slice(0, INQUIRY_CONTACT_MAX);
-    if (contact.charAt(0) === '@' && !appVersionAtLeast(appVersion, '1.5.4')) contact = '';
+    if (contact.charAt(0) === '@' && !inquiryContactVisible(appVersion)) contact = '';
     return {
       id: docId,
       title: optString(o, 'title').trim().slice(0, INQUIRY_TITLE_MAX) || '(제목 없음)',
@@ -2809,6 +2910,451 @@
     return { all: open + done, open: open, done: done };
   }
 
+  /**
+   * v1.1 버전 리네임: 전체 버전이 '1.1' 계열로 바뀌어 숫자 비교만으로는
+   * 새 버전(v1.1)이 구버전(1.5.3 이하)으로 오판된다.
+   * → '1.1' · '1.1.x' 표기는 v1.5.4 이후 릴리스로 취급하고,
+   *   예전 표기(v1.2 ~ v1.5.5)는 숫자 비교로 1.5.4 이상일 때만 유지한다.
+   * 결과적으로 직접 적은 '@' 회신처는 기존 1.5.3 이하(구버전) 문서에서만 숨긴다.
+   */
+  function isRenamedAppVersion(version) {
+    return /^v?1\.1(?:\.\d+)*$/.test(String(version == null ? '' : version).trim());
+  }
+
+  function inquiryContactVisible(appVersion) {
+    return isRenamedAppVersion(appVersion) || appVersionAtLeast(appVersion, '1.5.4');
+  }
+
+  // ---------------------------------------------------------------- 게시물 · 프로필 신고 (v1.1 · reports/{reportId})
+
+  var REPORT_TARGET_POST = 'post';
+  var REPORT_TARGET_PROFILE = 'profile';
+  var REPORT_CATEGORY_PROFILE = '프로필';
+  /** 프로필 신고 사유 7종 (Android v1.1 과 같은 라벨 · 순서) */
+  var PROFILE_REPORT_REASONS = [
+    { id: 'nickname', label: '부적절한 닉네임', desc: '욕설·혐오 표현이나 불쾌한 닉네임' },
+    { id: 'photo', label: '부적절한 프로필 사진', desc: '불건전하거나 타인의 사진' },
+    { id: 'abuse', label: '욕설·비하·혐오', desc: '욕설, 모욕, 차별, 분란 조장' },
+    { id: 'sexual', label: '음란·선정적 콘텐츠', desc: '성적 수치심, 불건전 문구/이미지' },
+    { id: 'impersonate', label: '사칭·도용', desc: '운영진/유저 사칭, 타인 사진 도용' },
+    { id: 'spam', label: '스팸·광고', desc: '홍보, 상업성 닉네임·소개글' },
+    { id: 'other', label: '기타', desc: '직접 사유 작성' }
+  ];
+
+  /** 신고 대상(targetType)에 맞는 사유 목록 */
+  function reportReasonsFor(targetType) {
+    return String(targetType == null ? '' : targetType) === REPORT_TARGET_PROFILE ? PROFILE_REPORT_REASONS : REPORT_REASONS;
+  }
+
+  function normalizeReportTargetType(value) {
+    return String(value == null ? '' : value).trim() === REPORT_TARGET_PROFILE ? REPORT_TARGET_PROFILE : REPORT_TARGET_POST;
+  }
+
+  /** '@'로 시작하는 공개 아이디는 신고 문서에 남기지 않는다 (공개 @아이디 노출 금지) */
+  function reportSafeName(value, fallback, maxLen) {
+    var name = String(value == null ? '' : value).trim();
+    if (name.charAt(0) === '@') return fallback;
+    name = name.slice(0, maxLen);
+    return name || fallback;
+  }
+
+  function reportExcerpt(value, maxLen) {
+    var text = String(value == null ? '' : value).replace(/\s+/g, ' ').trim();
+    if (text.length <= maxLen) return text;
+    return text.slice(0, maxLen - 1) + '…';
+  }
+
+  /** 게시글 하나에서 신고 문서에 넣을 대상 정보(postId · 제목 · 카테고리 · 작성자 · 미리보기)를 뽑는다. */
+  function reportTargetFromPost(post) {
+    post = post || {};
+    var cat = normalizePostCategory(String(post.category == null ? '' : post.category)).trim();
+    return {
+      postId: String(post.id == null ? '' : post.id).trim().slice(0, REPORT_POST_ID_MAX),
+      postTitle: String(post.title == null ? '' : post.title).trim().slice(0, REPORT_POST_TITLE_MAX) || '(제목 없음)',
+      postCategory: (cat || '잡담').slice(0, REPORT_POST_CATEGORY_MAX),
+      postAuthorUid: String(post.authorUid == null ? '' : post.authorUid).trim().slice(0, REPORT_POST_AUTHOR_UID_MAX),
+      postAuthorName: reportSafeName(post.authorNickname, '이름 없는 유저', REPORT_POST_AUTHOR_NAME_MAX),
+      postExcerpt: reportExcerpt(post.body, REPORT_POST_EXCERPT_MAX)
+    };
+  }
+
+  /** 공개 프로필 하나에서 신고 문서에 넣을 대상 정보를 뽑는다 (postId 자리는 'profile:{uid}'). */
+  function reportTargetFromProfile(profile) {
+    profile = profile || {};
+    var uid = String(profile.uid == null ? '' : profile.uid).trim().slice(0, REPORT_POST_AUTHOR_UID_MAX);
+    var nickname = reportSafeName(profile.nickname, '이름 없는 친구', REPORT_POST_AUTHOR_NAME_MAX);
+    var unit = unitOf(profile.favoriteUnit);
+    var summary = [];
+    if (profile.rank != null) summary.push('Lv. ' + Math.max(0, Math.trunc(Number(profile.rank) || 0)));
+    if (unit && unit.label) summary.push(unit.label);
+    if (profile.favoriteCharacter) summary.push('최애: ' + String(profile.favoriteCharacter).trim().slice(0, 30));
+    var bio = String(profile.bio == null ? '' : profile.bio).replace(/\s+/g, ' ').trim();
+    var excerpt = bio ? bio : summary.join(' · ');
+    return {
+      postId: uid ? ('profile:' + uid).slice(0, REPORT_POST_ID_MAX) : '',
+      postTitle: nickname.slice(0, REPORT_POST_TITLE_MAX),
+      postCategory: REPORT_CATEGORY_PROFILE,
+      postAuthorUid: uid,
+      postAuthorName: nickname,
+      postExcerpt: reportExcerpt(excerpt, REPORT_POST_EXCERPT_MAX)
+    };
+  }
+
+  /** 신고 사유 검증 (1개 이상 · 최대 7개 · 대상에 맞는 사유만). 문제가 있으면 안내 문구, 없으면 null. */
+  function reportReasonsError(reasons, targetType) {
+    var list = Array.isArray(reasons) ? reasons : [];
+    var allowed = reportReasonsFor(targetType).map(function (r) { return r.label; });
+    var valid = [];
+    for (var i = 0; i < list.length; i++) {
+      var label = String(list[i] == null ? '' : list[i]).trim();
+      if (allowed.indexOf(label) >= 0 && valid.indexOf(label) < 0) valid.push(label);
+    }
+    if (valid.length < 1) return '신고 사유를 1개 이상 선택해 주세요.';
+    if (valid.length > REPORT_REASONS_MAX) return '신고 사유는 최대 ' + REPORT_REASONS_MAX + '개까지 고를 수 있어요.';
+    return null;
+  }
+
+  /** 선택한 사유를 정해진 순서로 정리한다 (중복 제거 · 모르는 라벨 제외 · 최대 7개). */
+  function normalizeReportReasons(reasons, targetType) {
+    var list = Array.isArray(reasons) ? reasons : [];
+    var allowed = reportReasonsFor(targetType);
+    var out = [];
+    for (var i = 0; i < allowed.length; i++) {
+      for (var j = 0; j < list.length; j++) {
+        if (String(list[j] == null ? '' : list[j]).trim() === allowed[i].label) {
+          if (out.indexOf(allowed[i].label) < 0) out.push(allowed[i].label);
+          break;
+        }
+      }
+      if (out.length >= REPORT_REASONS_MAX) break;
+    }
+    return out;
+  }
+
+  /** 신고 상세 내용 검증 (선택 · 최대 500자 · '기타'만 고른 경우 필수). 문제가 있으면 안내 문구, 없으면 null. */
+  function reportDetailError(detail, reasons, targetType) {
+    var d = String(detail == null ? '' : detail).trim();
+    if (d.length > REPORT_DETAIL_MAX) return '상세 내용은 ' + REPORT_DETAIL_MAX + '자 이하로 입력해 주세요.';
+    var picked = normalizeReportReasons(reasons, targetType);
+    if (picked.length === 1 && picked[0] === REPORT_OTHER_REASON && !d) {
+      return '기타 사유를 선택했어요. 어떤 문제인지 직접 적어 주세요.';
+    }
+    return null;
+  }
+
+  /** 신고 입력 검증 (사유 → 상세 순). 문제가 있으면 안내 문구, 없으면 null. */
+  function validateReportInput(fields) {
+    fields = fields || {};
+    var target = normalizeReportTargetType(fields.targetType);
+    return reportReasonsError(fields.reasons, target) || reportDetailError(fields.detail, fields.reasons, target);
+  }
+
+  /** 비회원 신고자의 표시 이름: 비회원은 빈 문자열(''), 회원은 닉네임만('회원' 폴백 · @아이디 금지) */
+  function reportReporterName(reporter) {
+    reporter = reporter || {};
+    var uid = String(reporter.uid == null ? '' : reporter.uid).trim();
+    if (reporter.guest === true || !uid || uid === 'guest') return '';
+    var nick = String(reporter.nickname == null ? '' : reporter.nickname).trim();
+    if (!nick || nick.charAt(0) === '@') return '회원';
+    return nick.slice(0, REPORT_POST_AUTHOR_NAME_MAX);
+  }
+
+  /**
+   * Firestore reports/{reportId} 문서를 만든다. (규칙: postId string 1~120자 · reasons list 1~7개 · detail <= 500자 · status == 'open')
+   * fields: { targetType?('post'|'profile'), post | profile | postId·postTitle·..., reasons: [라벨], detail }
+   * reporter: { uid, nickname } — 비회원은 uid '' · reporterName '' 로 저장된다.
+   */
+  function buildReportDoc(fields, reporter, nowIso) {
+    fields = fields || {};
+    reporter = reporter || {};
+    var target = normalizeReportTargetType(fields.targetType || (fields.profile && !fields.post ? REPORT_TARGET_PROFILE : REPORT_TARGET_POST));
+    var targetFields;
+    if (target === REPORT_TARGET_PROFILE) {
+      targetFields = reportTargetFromProfile(fields.profile || {
+        uid: fields.postAuthorUid, nickname: fields.postAuthorName, rank: 0, favoriteUnit: '', favoriteCharacter: '', bio: fields.postExcerpt
+      });
+      if (!targetFields.postId) return { ok: false, doc: null, error: '신고할 프로필을 찾지 못했어요.' };
+    } else {
+      targetFields = reportTargetFromPost(fields.post || {
+        id: fields.postId, title: fields.postTitle, category: fields.postCategory,
+        authorUid: fields.postAuthorUid, authorNickname: fields.postAuthorName, body: fields.postExcerpt
+      });
+      if (!targetFields.postId) return { ok: false, doc: null, error: '신고할 글을 찾지 못했어요.' };
+    }
+    var reasonErr = reportReasonsError(fields.reasons, target);
+    if (reasonErr) return { ok: false, doc: null, error: reasonErr };
+    var detailErr = reportDetailError(fields.detail, fields.reasons, target);
+    if (detailErr) return { ok: false, doc: null, error: detailErr };
+    var reasons = normalizeReportReasons(fields.reasons, target);
+    var uid = String(reporter.uid == null ? '' : reporter.uid).trim().slice(0, 128);
+    var isGuest = reporter.guest === true || !uid || uid === 'guest';
+    var doc = {
+      targetType: target,
+      postId: targetFields.postId,
+      postTitle: targetFields.postTitle,
+      postCategory: targetFields.postCategory,
+      postAuthorUid: targetFields.postAuthorUid,
+      postAuthorName: targetFields.postAuthorName,
+      postExcerpt: targetFields.postExcerpt,
+      reasons: reasons,
+      detail: String(fields.detail == null ? '' : fields.detail).trim().slice(0, REPORT_DETAIL_MAX),
+      reporterUid: isGuest ? '' : uid,
+      reporterName: reportReporterName({ uid: isGuest ? '' : uid, nickname: reporter.nickname, guest: isGuest }),
+      status: REPORT_STATUS_OPEN,
+      platform: REPORT_PLATFORM_WEB,
+      appVersion: APP_VERSION,
+      createdAt: nowIso || new Date().toISOString()
+    };
+    return { ok: true, doc: doc, error: null };
+  }
+
+  /** 신고 문서를 화면용으로 다듬는다. 잘못된 문서면 null. */
+  function parseReport(o, id) {
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+    var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
+    var target = normalizeReportTargetType(o.targetType);
+    var status = optString(o, 'status').trim().toLowerCase() === REPORT_STATUS_DONE ? REPORT_STATUS_DONE : REPORT_STATUS_OPEN;
+    var createdAt = parseSharedTime(o.createdAt);
+    var rawReasons = Array.isArray(o.reasons) ? o.reasons : [];
+    var reasons = [];
+    for (var i = 0; i < rawReasons.length && reasons.length < REPORT_REASONS_MAX; i++) {
+      var label = String(rawReasons[i] == null ? '' : rawReasons[i]).trim().slice(0, 40);
+      if (label && reasons.indexOf(label) < 0) reasons.push(label);
+    }
+    var authorRaw = optString(o, 'postAuthorName').trim();
+    var reporterRaw = optString(o, 'reporterName').trim();
+    return {
+      id: docId,
+      targetType: target,
+      postId: optString(o, 'postId').trim().slice(0, REPORT_POST_ID_MAX),
+      postTitle: optString(o, 'postTitle').trim().slice(0, REPORT_POST_TITLE_MAX) || (target === REPORT_TARGET_PROFILE ? '(이름 없는 친구)' : '(제목 없음)'),
+      postCategory: optString(o, 'postCategory').trim().slice(0, REPORT_POST_CATEGORY_MAX) || (target === REPORT_TARGET_PROFILE ? REPORT_CATEGORY_PROFILE : '잡담'),
+      postAuthorUid: optString(o, 'postAuthorUid').slice(0, REPORT_POST_AUTHOR_UID_MAX),
+      // v1.5.4: 공개 @아이디는 신고 목록에서도 가린다 (닉네임만)
+      postAuthorName: authorRaw.charAt(0) === '@' ? '회원' : (authorRaw.slice(0, REPORT_POST_AUTHOR_NAME_MAX) || '이름 없는 유저'),
+      postExcerpt: optString(o, 'postExcerpt').slice(0, REPORT_POST_EXCERPT_MAX),
+      reasons: reasons,
+      detail: optString(o, 'detail').slice(0, REPORT_DETAIL_MAX),
+      reporterUid: optString(o, 'reporterUid').slice(0, 128),
+      reporterName: reporterRaw.charAt(0) === '@' ? '회원' : reporterRaw.slice(0, REPORT_POST_AUTHOR_NAME_MAX),
+      status: status,
+      platform: optString(o, 'platform').trim().toLowerCase() || REPORT_PLATFORM_WEB,
+      appVersion: optString(o, 'appVersion').trim().slice(0, 20),
+      adminNote: optString(o, 'adminNote').trim().slice(0, INQUIRY_NOTE_MAX),
+      createdAt: createdAt,
+      updatedAt: parseSharedTime(o.updatedAt) || createdAt
+    };
+  }
+
+  /** 신고 상태 배지 글자: 미처리(open) / 완료(done) */
+  function reportStatusLabel(status) {
+    return status === REPORT_STATUS_DONE ? '완료' : '미처리';
+  }
+
+  /** 신고 대상 배지 글자: 게시물 / 프로필 */
+  function reportTargetLabel(targetType) {
+    return normalizeReportTargetType(targetType) === REPORT_TARGET_PROFILE ? '프로필' : '게시물';
+  }
+
+  /** 신고 필터(all · open · done) + 최신순 정렬 */
+  function filterReports(list, opts) {
+    return filterInquiries(list, opts);
+  }
+
+  /** 신고 필터 칩 카운트 { all, open, done } */
+  function reportCounts(list) {
+    return inquiryCounts(list);
+  }
+
+  // ---------------------------------------------------------------- 중복 닉네임 방지 (v1.1)
+
+  /** 닉네임 비교용 키: 공백을 모두 지우고 소문자로 맞춘다. */
+  function nicknameKey(nickname) {
+    return String(nickname == null ? '' : nickname).replace(/\s+/g, '').toLowerCase();
+  }
+
+  /**
+   * 공개 프로필 목록에 같은 닉네임(공백 제거 · 대소문자 무시)을 쓰는 다른 계정이 있는지.
+   * myUid 자신의 프로필은 제외하고, myNickname(본인 기존 닉네임)과 같으면 항상 허용한다.
+   */
+  function isNicknameTaken(profiles, nickname, myUid, myNickname) {
+    var key = nicknameKey(nickname);
+    if (!key) return false;
+    if (myNickname != null && key === nicknameKey(myNickname)) return false;
+    var list = Array.isArray(profiles) ? profiles : [];
+    var uid = String(myUid == null ? '' : myUid);
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (!p) continue;
+      if (uid && String(p.uid || '') === uid) continue;
+      if (nicknameKey(p.nickname) === key) return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- 알림창 (v1.1 · 새 컬렉션 없이 기존 데이터로 만든다)
+
+  var NOTIFY_READ_MAX = 300;
+
+  /** localStorage 에 저장된 읽은 알림 ID 배열을 정리한다. */
+  function normalizeNotifyReadIds(value) {
+    var list = Array.isArray(value) ? value : [];
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var id = String(list[i] == null ? '' : list[i]).trim().slice(0, 120);
+      if (id && out.indexOf(id) < 0) out.push(id);
+    }
+    return out.slice(-NOTIFY_READ_MAX);
+  }
+
+  /**
+   * 알림 목록을 만든다 (최신순 · 최대 30건).
+   * input: {
+   *   posts: parsePost 배열, myUid: '' | uid,
+   *   myInquiries: parseInquiry 배열, isAdmin: boolean,
+   *   adminInquiries: parseInquiry 배열 | null(아직 안 불러옴), adminReports: parseReport 배열 | null
+   * }
+   * 각 항목: { id, kind, icon, title, body, createdAt, action: { type:'post'|'inquiries'|'reports'|'', postId?, view? } }
+   */
+  function buildNotifications(input) {
+    input = input || {};
+    var posts = Array.isArray(input.posts) ? input.posts : [];
+    var myUid = String(input.myUid == null ? '' : input.myUid);
+    var out = [];
+    var i;
+    // 1) 📢 공지 — category === '공지' 최신 5건
+    var notices = [];
+    for (i = 0; i < posts.length; i++) {
+      var p = posts[i];
+      if (p && p.category === NOTICE_CATEGORY) notices.push(p);
+    }
+    notices.sort(function (a, b) {
+      var diff = (b.createdAt || 0) - (a.createdAt || 0);
+      if (diff !== 0) return diff;
+      return String(b.id || '') < String(a.id || '') ? -1 : (String(b.id || '') > String(a.id || '') ? 1 : 0);
+    });
+    for (i = 0; i < notices.length && i < 5; i++) {
+      var n = notices[i];
+      out.push({
+        id: 'notice:' + String(n.id || ''),
+        kind: 'notice',
+        icon: '📢',
+        title: '공지 · ' + String(n.title || ''),
+        body: reportExcerpt(n.body, 80),
+        createdAt: n.createdAt || 0,
+        action: { type: 'post', postId: String(n.id || '') }
+      });
+    }
+    // 2) 💬 내 글 반응 — 로그인 상태 · 내 글 중 댓글/좋아요 > 0
+    if (myUid) {
+      var myPosts = [];
+      for (i = 0; i < posts.length; i++) {
+        var mp = posts[i];
+        if (!mp || mp.authorUid !== myUid) continue;
+        if ((mp.commentCount || 0) > 0 || (mp.likeCount || 0) > 0) myPosts.push(mp);
+      }
+      myPosts.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+      for (i = 0; i < myPosts.length && i < 10; i++) {
+        var rp = myPosts[i];
+        var parts = [];
+        if ((rp.commentCount || 0) > 0) parts.push('💬 댓글 ' + rp.commentCount);
+        if ((rp.likeCount || 0) > 0) parts.push('❤️ 좋아요 ' + rp.likeCount);
+        out.push({
+          id: 'reaction:' + String(rp.id || ''),
+          kind: 'reaction',
+          icon: '💬',
+          title: '내 글에 반응이 있어요 · ' + String(rp.title || ''),
+          body: parts.join(' · '),
+          createdAt: rp.createdAt || 0,
+          action: { type: 'post', postId: String(rp.id || '') }
+        });
+      }
+      // 3) 📬 내 문의 처리 — 내가 보낸 문의 중 완료됐거나 관리자 메모가 있는 건
+      var inqs = Array.isArray(input.myInquiries) ? input.myInquiries : [];
+      for (i = 0; i < inqs.length; i++) {
+        var iq = inqs[i];
+        if (!iq) continue;
+        var done = iq.status === INQUIRY_STATUS_DONE;
+        var note = String(iq.adminNote || '').trim();
+        if (!done && !note) continue;
+        var bits = [];
+        bits.push(done ? '완료' : '미처리');
+        if (note) bits.push('메모: ' + reportExcerpt(note, 120));
+        out.push({
+          id: 'my-inquiry:' + String(iq.id || ''),
+          kind: 'inquiry',
+          icon: '📬',
+          title: '문의 처리 소식 · ' + String(iq.title || ''),
+          body: bits.join(' · '),
+          createdAt: iq.updatedAt || iq.createdAt || 0,
+          action: { type: '' }
+        });
+      }
+    }
+    // 4) 🚨 관리자 대기 — 관리자(pjs_0616) 전용 · 미처리 문의/신고 건수
+    if (input.isAdmin) {
+      var aq = Array.isArray(input.adminInquiries) ? input.adminInquiries : null;
+      if (aq) {
+        var openQ = 0, latestQ = 0;
+        for (i = 0; i < aq.length; i++) {
+          if (aq[i] && aq[i].status !== INQUIRY_STATUS_DONE) {
+            openQ++;
+            if ((aq[i].createdAt || 0) > latestQ) latestQ = aq[i].createdAt || 0;
+          }
+        }
+        if (openQ > 0) {
+          out.push({
+            id: 'admin:inquiries',
+            kind: 'admin',
+            icon: '🚨',
+            title: '미처리 문의 ' + openQ + '건',
+            body: '문의 탭에서 확인해 주세요.',
+            createdAt: latestQ,
+            action: { type: 'inquiries', view: 'inquiries' }
+          });
+        }
+      }
+      var ar = Array.isArray(input.adminReports) ? input.adminReports : null;
+      if (ar) {
+        var openR = 0, latestR = 0;
+        for (i = 0; i < ar.length; i++) {
+          if (ar[i] && ar[i].status !== REPORT_STATUS_DONE) {
+            openR++;
+            if ((ar[i].createdAt || 0) > latestR) latestR = ar[i].createdAt || 0;
+          }
+        }
+        if (openR > 0) {
+          out.push({
+            id: 'admin:reports',
+            kind: 'admin',
+            icon: '🚨',
+            title: '미처리 신고 ' + openR + '건',
+            body: '문의 탭의 신고 세그먼트에서 확인해 주세요.',
+            createdAt: latestR,
+            action: { type: 'inquiries', view: 'reports' }
+          });
+        }
+      }
+    }
+    out.sort(function (a, b) {
+      var diff = (b.createdAt || 0) - (a.createdAt || 0);
+      if (diff !== 0) return diff;
+      return String(a.id || '') < String(b.id || '') ? -1 : (String(a.id || '') > String(b.id || '') ? 1 : 0);
+    });
+    return out.slice(0, 30);
+  }
+
+  /** 알림 목록에서 아직 읽지 않은 개수 */
+  function notifyUnreadCount(notifications, readIds) {
+    var list = Array.isArray(notifications) ? notifications : [];
+    var read = normalizeNotifyReadIds(readIds);
+    var n = 0;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && read.indexOf(list[i].id) < 0) n++;
+    }
+    return n;
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -2848,6 +3394,11 @@
     MAX_POST_BODY: MAX_POST_BODY,
     MAX_POST_COMMENT: MAX_POST_COMMENT,
     MAX_POST_FETCH: MAX_POST_FETCH,
+    POST_IMAGE_MAX_SIDE: POST_IMAGE_MAX_SIDE,
+    POST_IMAGE_JPEG_QUALITIES: POST_IMAGE_JPEG_QUALITIES,
+    MAX_POST_IMAGE_CHARS: MAX_POST_IMAGE_CHARS,
+    MAX_POST_IMAGE_RULE_CHARS: MAX_POST_IMAGE_RULE_CHARS,
+    POST_IMAGE_TOO_LARGE_MESSAGE: POST_IMAGE_TOO_LARGE_MESSAGE,
     INQUIRY_TITLE_MAX: INQUIRY_TITLE_MAX,
     INQUIRY_BODY_MAX: INQUIRY_BODY_MAX,
     INQUIRY_CONTACT_MAX: INQUIRY_CONTACT_MAX,
@@ -2856,6 +3407,25 @@
     INQUIRY_STATUS_DONE: INQUIRY_STATUS_DONE,
     INQUIRY_PLATFORM_WEB: INQUIRY_PLATFORM_WEB,
     MAX_INQUIRY_FETCH: MAX_INQUIRY_FETCH,
+    REPORT_REASONS: REPORT_REASONS,
+    PROFILE_REPORT_REASONS: PROFILE_REPORT_REASONS,
+    REPORT_REASON_LABELS: REPORT_REASON_LABELS,
+    REPORT_TARGET_POST: REPORT_TARGET_POST,
+    REPORT_TARGET_PROFILE: REPORT_TARGET_PROFILE,
+    REPORT_CATEGORY_PROFILE: REPORT_CATEGORY_PROFILE,
+    REPORT_OTHER_REASON: REPORT_OTHER_REASON,
+    REPORT_DETAIL_MAX: REPORT_DETAIL_MAX,
+    REPORT_POST_ID_MAX: REPORT_POST_ID_MAX,
+    REPORT_POST_TITLE_MAX: REPORT_POST_TITLE_MAX,
+    REPORT_POST_CATEGORY_MAX: REPORT_POST_CATEGORY_MAX,
+    REPORT_POST_AUTHOR_UID_MAX: REPORT_POST_AUTHOR_UID_MAX,
+    REPORT_POST_AUTHOR_NAME_MAX: REPORT_POST_AUTHOR_NAME_MAX,
+    REPORT_POST_EXCERPT_MAX: REPORT_POST_EXCERPT_MAX,
+    REPORT_REASONS_MAX: REPORT_REASONS_MAX,
+    REPORT_STATUS_OPEN: REPORT_STATUS_OPEN,
+    REPORT_STATUS_DONE: REPORT_STATUS_DONE,
+    REPORT_PLATFORM_WEB: REPORT_PLATFORM_WEB,
+    MAX_REPORT_FETCH: MAX_REPORT_FETCH,
     MAX_EVENT_TARGET: MAX_EVENT_TARGET,
     MAX_EVENT_SLOTS: MAX_EVENT_SLOTS,
     MAX_EVENT_CONTACT: MAX_EVENT_CONTACT,
@@ -3050,6 +3620,9 @@
     latestNotice: latestNotice,
     attachableRecords: attachableRecords,
     attachedRecordLabel: attachedRecordLabel,
+    sanitizePostImageData: sanitizePostImageData,
+    hasPostImageData: hasPostImageData,
+    postImageTargetSize: postImageTargetSize,
 
     inquiryTitleError: inquiryTitleError,
     inquiryBodyError: inquiryBodyError,
@@ -3059,11 +3632,39 @@
     buildInquiryDoc: buildInquiryDoc,
     inquiryNoteError: inquiryNoteError,
     appVersionAtLeast: appVersionAtLeast,
+    isRenamedAppVersion: isRenamedAppVersion,
+    inquiryContactVisible: inquiryContactVisible,
     parseInquiry: parseInquiry,
     inquiryStatusLabel: inquiryStatusLabel,
     inquiryPlatformLabel: inquiryPlatformLabel,
     filterInquiries: filterInquiries,
-    inquiryCounts: inquiryCounts
+    inquiryCounts: inquiryCounts,
+
+    reportReasonsFor: reportReasonsFor,
+    normalizeReportTargetType: normalizeReportTargetType,
+    reportSafeName: reportSafeName,
+    reportExcerpt: reportExcerpt,
+    reportTargetFromPost: reportTargetFromPost,
+    reportTargetFromProfile: reportTargetFromProfile,
+    reportReasonsError: reportReasonsError,
+    normalizeReportReasons: normalizeReportReasons,
+    reportDetailError: reportDetailError,
+    validateReportInput: validateReportInput,
+    reportReporterName: reportReporterName,
+    buildReportDoc: buildReportDoc,
+    parseReport: parseReport,
+    reportStatusLabel: reportStatusLabel,
+    reportTargetLabel: reportTargetLabel,
+    filterReports: filterReports,
+    reportCounts: reportCounts,
+
+    nicknameKey: nicknameKey,
+    isNicknameTaken: isNicknameTaken,
+    recordedChartCount: recordedChartCount,
+
+    normalizeNotifyReadIds: normalizeNotifyReadIds,
+    buildNotifications: buildNotifications,
+    notifyUnreadCount: notifyUnreadCount
   };
 
   global.SekaiLogic = SekaiLogic;

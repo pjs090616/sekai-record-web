@@ -1,7 +1,8 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.5.5)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
 Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다. **v1.5.1** 에서는 **`설정 → 문의하기`** 가 외부 메일 대신 **앱 안의 문의하기 모달**로 열려 바로 접수(`inquiries/{inquiryId}` · 제목 1~60자 · 내용 1~1000자 · 회신처 선택 · 비회원 가능)되고, **관리자 계정(`pjs_0616`)으로 로그인했을 때만** 탭 막대 맨 오른쪽에 **`문의` 탭**이 생겨 전체 · 미처리 · 완료 필터, 완료 처리 ↔ 미처리로 되돌리기, 관리자 메모, 삭제를 할 수 있습니다. **v1.5.2** 에서는 신규 방문(초기) 기본 화면 모드를 **라이트**로 바꿉니다(이미 저장된 사용자의 선택은 그대로 유지). **v1.5.3** 에서는 관리자 전용 **`공지` 카테고리**(관리자 글쓰기 선택지 맨 앞 · `공지` 필터 칩 · 빨간 `공지` 배지)와 **최신 공지 배너**(`게시판 | 공개 프로필` 토글 바로 아래 · 카테고리 필터 칩 위 · 제목을 누르면 그 공지글 상세 모달 열림 · 공지 0건이면 숨김), 그리고 **관리자 2차 비밀번호(패스키)**(관리자 비밀번호 인증 직후 로그인 완료 전에 2차 비밀번호 모달 · 일치 때만 관리자 세션 활성화 · 취소 시 즉시 로그아웃 · 5회 연속 실패 시 자동 로그아웃)가 들어갑니다. 화면의 문의 이메일 주소 문구(`설정 → 문의하기` 카드 · 문의 모달 · 아이디 찾기 안내)는 없앴습니다. **v1.5.4** 에서는 다른 사람에게 보이는 모든 공개 화면(공개 프로필 · 게시글 · 댓글 · 내 공유 카드 · 글쓰기 안내)에서 로그인 **`@아이디`(`@username`)를 숨기고** 닉네임만 보여 줍니다(문의 작성자 표시 이름도 닉네임 → `회원` · `비회원` 순서이며, 신규 프로필 · 글 · 댓글 문서에는 `username` · `authorUsername` 필드를 빈 문자열로 저장합니다 · 본인만 보는 `설정 → 계정` 카드의 `@아이디 로그인 중` 배지만 예외). 로그인 화면에 **`로그인 상태 유지` 체크박스**(기본 체크)를 추가해 체크하면 `LOCAL`(새로고침 · 탭 닫아도 유지), 끄면 `SESSION`(탭 닫으면 자동 로그아웃) Persistence 로 로그인하고, 새로고침 직후에도 로그인(관리자는 2차 비밀번호 통과 상태까지)이 그대로 유지됩니다. 커뮤니티 카테고리 **`친구모집` → `라이브 팟`** 이름 변경과 옛 `친구모집` 글의 `라이브 팟` 표시(하위 호환)도 들어갑니다. 관리자(`pjs_0616`)의 닉네임 옆에는 공개 프로필 · 게시글 · 댓글 · 프로필 탭 본인 배너에 **`관리자`** 칭호 배지가 표시됩니다(`isAdmin` · `authorIsAdmin` 불리언으로 저장 · 옛 문서는 `username == pjs_0616` · `공지` 글로 판별 · 로그인 아이디는 화면에 출력하지 않음). **v1.5.5** 에서는 **`통계` 탭 상단에 `요약 | 서열표` 세그먼트 토글**을 추가해, 난이도별 **서열표(상수/티어표)** 를 볼 수 있습니다 — 난이도 필터(**`MASTER`**(기본) · `EXPERT` · `APPEND`), 달성 필터(**전체 · 미달성 · CL · FC · AP** · 칩에 카운트 표시 · 정확히 그 상태인 채보만), 상단 **AP / FC / CL / 달성(AP+FC+CL)** 카운트 타일과 스택 막대, 공식 레벨(일섭 `+` 포함) 구간 헤더(**`Lv.37+` · `Lv.37` · `Lv.36+` · `Lv.36` …** + 상수 범위 + 구간별 `AP · FC · CL · 총` 카운트) 아래 **자켓 타일 그리드**(모바일 4~5열 · PC 8~9열 · 상태 테두리/배지 · 상수 배지 · 미달성은 흐리게), **타일을 누르면 바로 그 곡 · 난이도 기록 입력 모달**이 열려 저장 즉시 서열표 달성 표시가 갱신됩니다. 상수는 AP 상수 우선(없으면 FC 상수)이고, 둘 다 없는 채보는 맨 아래 **`상수 미분류`** 구간에 모읍니다(기존 `요약` 화면은 그대로 · Android v1.5.5 와 같은 규칙). 또 **Service Worker 를 네트워크 우선(navigate · 앱 셸 요청 → 실패 시 캐시 폴백)** 으로 바꿔, 다음 업데이트부터는 **새로고침 한 번**만 하면 최신 버전이 바로 뜹니다(오프라인은 캐시로 동일 동작).
+**v1.1** 에서는 전체 버전 이름을 Android v1.1 과 통일하고(기존 v1.5.5 기능 전부 포함), **커뮤니티 게시물 · 공개 프로필 신고하기**(게시물 카드·상세의 오른쪽 위 `신고` 버튼 → 한국 주요 커뮤 표준 체크박스 7종 + 상세 내용 → `reports/{reportId}`, 비회원 가능 · 본인 글·공지 글·본인/관리자 프로필에는 숨김), **관리자 `문의` 탭의 `문의 | 신고` 세그먼트 분리**(미처리 건수 배지 · 신고 카드 · `원본 글 보기`/`프로필 보기` · `글 삭제`/`프로필 삭제` · 완료 처리 ↔ 되돌리기 · 관리자 메모 · 신고 기록 삭제), **게시물 사진 1장 첨부**(글쓰기 미리보기·삭제 · 긴 변 720px 이하 JPEG 자동 압축 · 280,000자 이하 · `posts/{postId}.imageData`, 목록 썸네일 · 상세 모달에서 크게 보기), **상단 헤더 알림창(🔔)**(공지 · 내 글 반응 · 내 문의 처리 · 관리자 대기 — 기존 Firestore 데이터만 사용 · 읽은 알림 ID 는 localStorage · `모두 읽음`), **`기록된 채보` 표시 오류 수정**(DB 전체 3,389채보가 아니라 실제 기록한 채보 수 · 옛 서버 프로필도 즉시 `0` 등 실제 기록 수로 표시), **중복 닉네임 방지**(공백 제거·대소문자 무시로 다른 계정의 공개 프로필과 겹치면 저장 차단 · 본인 기존 닉네임은 허용)가 들어갑니다. 또 `sw.js` `VERSION = 'v1.1'` · `APP_VERSION = '1.1'` 로 통일했고, 예전 문의 문서(`1.5.3` 이하)의 자동 `@아이디` 회신처만 숨기고 `1.5.4` 이상 · 새 `1.1` 문서의 직접 입력 `@` 회신처는 유지합니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
@@ -18,12 +19,12 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #F3FAFE · 상대 경로)
-├── sw.js                      Service Worker (v1.5.5 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
+├── sw.js                      Service Worker (v1.1 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
-├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · inquiries · 오프라인 폴백)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 관리자 문의 탭)
+├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭)
 ├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
 ├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
 ├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
@@ -91,14 +92,18 @@ sekai-record-pwa/
   글을 쓰려면 먼저 `@아이디` 로그인이 필요하고, 로그아웃 상태에서는 **설정 탭의 계정 카드**에서 로그인하라고 친절하게 안내합니다.
 - 글쓰기: 카테고리(관리자는 맨 앞에 `공지` 추가) · 제목(1~60자) · 내용(1~1000자) · **내 기록 1곡 채보 첨부(선택)** · `이벤트런` 일 때만 모집 시간(≤40자) · 인원(≤20자) · 연락 방법(≤100자).
 - 게시글 카드: 작성자 아바타 · 닉네임 · 카테고리 배지 · 상대 시간 · 제목 · 본문 요약 · ❤️ 좋아요 수 · 💬 댓글 수. (v1.5.4: 작성자 `@아이디` 표시 제거 — 닉네임이 비면 `이름 없는 유저`)
+- **게시물 사진 1장 첨부 (v1.1)**: 글쓰기 모달의 **`사진 첨부`** 버튼으로 이미지 1장을 고르면 **미리보기 썸네일 + `사진 삭제`(✕)** 가 나타납니다. 고른 사진은 브라우저에서 **긴 변 최대 720px** 로 줄이고 **JPEG 품질 0.78 → 0.65 → 0.5** 로 압축해 **280,000자 이하**(규칙 상한 300,000자)일 때만 `posts/{postId}.imageData`(`data:image/jpeg;base64,...`)에 저장합니다. 이미지가 아니거나 너무 크면 친절한 안내를 보여 주고 첨부하지 않습니다. 목록 카드에는 **둥근 썸네일**(`object-fit: cover` · 최대 높이 220px), 상세 모달에는 원본 비율 사진이 보이고 **사진을 누르면 라이트박스로 크게 보기**(누르면 닫힘)가 열립니다. 사진이 없는 기존 글은 필드 자체가 없어 100% 호환됩니다.
+- **게시물 신고하기 (v1.1)**: 게시판 **목록 카드 오른쪽 위**와 게시글 **상세 모달 오른쪽 위**(닫기 버튼 옆)에 작은 깃발 **`신고`** 버튼이 있습니다. **본인 글 · `공지` 글에는 숨김**이며 **비회원도** 신고 모달을 열 수 있습니다. 신고 사유는 한국 주요 커뮤니티 표준 체크박스 7종 — `욕설·비하·혐오`, `음란·선정적 콘텐츠`, `폭력·잔인·자해 위험`, `스팸·광고·도배`, `사기·불법·개인정보 노출`, `저작권·도용·사칭`, `기타`(직접 작성) — 에 **1개 이상 필수 선택** + 상세 내용(선택 · 최대 500자, `기타`만 고르면 입력 안내). 제출하면 `reports/{reportId}` 문서를 만들고 토스트 `"신고가 접수됐어요. 관리자가 확인할게요."` 를 보여 줍니다. `postAuthorName` · `reporterName` 에는 닉네임만 저장하고 `@아이디` 는 절대 넣지 않습니다.
+- **공개 프로필 신고하기 (v1.1)**: 공개 프로필 상세 모달 **오른쪽 위(닫기 버튼 옆)** 의 `신고` 버튼(본인 프로필 · `관리자` 프로필에는 숨김)으로 프로필을 신고할 수 있습니다. 사유는 `부적절한 닉네임`, `부적절한 프로필 사진`, `욕설·비하·혐오`, `음란·선정적 콘텐츠`, `사칭·도용`, `스팸·광고`, `기타` 7종이고, `reports/{reportId}` 에 `targetType: 'profile'`, `postId: 'profile:{uid}'` 로 저장됩니다.
   - **`관리자` 칭호 배지 (v1.5.4)**: 관리자가 쓴 글 · 댓글, 관리자 공개 프로필(목록 카드 · 상세 모달), 프로필 탭 본인 배너의 닉네임 옆에 빨간 **`관리자`** 배지(`.admin-title-badge`)가 붙습니다. 새 글 · 댓글 · 프로필 문서에는 `authorIsAdmin` / `isAdmin` 불리언만 저장하고, 옛 문서는 `authorUsername == pjs_0616` · `category == '공지'` 로 판별합니다. 로그인 아이디(`@pjs_0616`)는 어디에도 출력하지 않습니다.
   - **`이벤트런`** 글은 **모집중**(초록) / **마감**(회색) 배지와 시간 · 인원 · 연락 정보를 카드와 상세 모달에 바로 보여 줍니다.
   - **`attachedRecord`** 가 있으면 `MASTER Lv.31 · AP · 99.85%` 같은 미니 채보 배지가 붙습니다.
 - 게시글 상세 모달: 본문 전체 · 첨부 채보 카드 · 이벤트런 정보 박스(작성자는 **모집 마감하기 ↔ 다시 열기** 토글) · **좋아요** 토글 · **글 삭제**(작성자만, 확인 대화상자) · **댓글 목록 + 댓글 입력창**(1~400자, 작성자는 자기 댓글 삭제).
 - Firestore 구조(Android v1.3 과 100% 동일, 복합 색인 불필요):
-  - `posts/{postId}` — `authorUid · authorUsername · authorIsAdmin · authorNickname · authorUnit · authorPhoto · category · title · body · attachedRecord? · eventRun? · likeCount · commentCount · createdAt · updatedAt` (`category` = `자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런`, 관리자만 `공지` — v1.5.4 부터 새 글의 `authorUsername` 은 빈 문자열 · `authorIsAdmin` 은 관리자만 true, 옛 `친구모집` 글은 `라이브 팟`으로 표시)
+  - `posts/{postId}` — `authorUid · authorUsername · authorIsAdmin · authorNickname · authorUnit · authorPhoto · category · title · body · attachedRecord? · eventRun? · likeCount · commentCount · createdAt · updatedAt` (`category` = `자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런`, 관리자만 `공지` — v1.5.4 부터 새 글의 `authorUsername` 은 빈 문자열 · `authorIsAdmin` 은 관리자만 true, 옛 `친구모집` 글은 `라이브 팟`으로 표시) · **`imageData?` (v1.1 · 사진 1장 data URL ≤ 280,000자 · 미첨부 시 생략)**
   - `posts/{postId}/comments/{commentId}` — `authorUid · authorUsername · authorIsAdmin · authorNickname · authorUnit · authorPhoto · body · createdAt` (v1.5.4 부터 새 댓글의 `authorUsername` 은 빈 문자열 · `authorIsAdmin` 은 관리자만 true)
   - `posts/{postId}/likes/{uid}` — `uid · createdAt` (좋아요 토글 시 `likeCount` 를 `FieldValue.increment(±1)` 로 원자적 갱신)
+  - `reports/{reportId}` (v1.1 신고) — `targetType('post'|'profile') · postId(프로필은 'profile:{uid}') · postTitle(≤80) · postCategory(≤20) · postAuthorUid(≤128) · postAuthorName(≤40) · postExcerpt(≤200) · reasons(라벨 배열 1~7개) · detail(≤500) · reporterUid(비회원 '') · reporterName(비회원 '') · status('open'|'done') · platform('web'|'android') · appVersion · createdAt · adminNote? · updatedAt?` — 만들기는 비회원 포함 누구나, 읽기/수정/삭제는 관리자만
   - 읽기는 `limit(50)` 으로 받아 카테고리 필터·최신순 정렬은 클라이언트에서 합니다.
 - 규칙이 아직 게시되지 않았거나 막히면(`permission-denied`) **보안 규칙 · firestore.rules 게시 안내**를 한국어로 보여 줍니다.
 
@@ -145,6 +150,16 @@ sekai-record-pwa/
 
 ---
 
+### 9. 🔔 알림창 (v1.1 · 새 컬렉션/규칙 없이 기존 데이터로 생성)
+- **위치**: 모든 탭의 **상단 헤더 오른쪽 끝**에 종 아이콘 버튼(`#notifyBellBtn`, 모바일 · PC 공통). 읽지 않은 알림이 있으면 **빨간 숫자 배지**(99개 이상은 `99+`)가 붙습니다.
+- **알림창**: 종을 누르면 모달이 열리고 **`모두 읽음`** 버튼이 있습니다. 읽은 알림 ID 는 `localStorage`(`sekai_notify_read_v1`)에 저장되어 다시 열어도 유지됩니다.
+- **알림 종류**(기존 읽기 권한만으로 자동 수집 · 최신순):
+  - **`📢 공지`** — `posts` 중 `category === '공지'` 최신 5건 → 누르면 해당 공지 상세 모달이 열립니다.
+  - **`💬 내 글 반응`** — 로그인 상태에서 내 글(`authorUid === 내 uid`) 중 댓글·좋아요가 1개 이상인 글 → 누르면 그 글 상세 모달이 열립니다.
+  - **`📬 내 문의 처리`** — 내가 보낸 문의 중 `status === 'done'` 이거나 `adminNote` 가 있는 건 → 상태/메모 요약을 표시합니다 (`inquiries` 의 `where('authorUid','==',uid)` 읽기 권한만 사용).
+  - **`🚨 관리자 대기`** — 관리자(`pjs_0616`) 전용. 미처리 `inquiries` / `reports` 건수가 있으면 표시하고, 누르면 `문의` 탭의 해당 `문의` / `신고` 세그먼트로 바로 이동합니다.
+- 알림을 누르면 그 항목은 읽음 처리되고, `모두 읽음` 을 누르면 지금 목록 전체가 읽음 처리됩니다.
+
 ## Firebase 설정 (친구 공유 켜기)
 
 Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에 이미 들어 있습니다.
@@ -162,7 +177,7 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.5.4 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -188,10 +203,11 @@ rules_version = '2';
 //      { uid, loginId, email, updatedAt }
 //      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
 //      · 삭제: 본인 또는 관리자.
-//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리)
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 ·
 //        카테고리 5종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
+//        선택 사진 imageData 는 data URL 문자열 300,000자 이하만 허용 (기존 imageData 없는 글도 그대로 허용)
 //      · 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
 //      · 삭제: 글쓴이 본인 또는 관리자
 //   5) posts/{postId}/comments/{commentId}
@@ -205,6 +221,13 @@ rules_version = '2';
 //      · 읽기: 관리자 또는 본인(authorUid == uid)
 //      · 만들기: 누구나(비회원 포함) — 제목 1~60자 · 내용 1~1000자 · status == 'open' 일 때만
 //      · 수정 · 삭제: 관리자만
+//   8) reports/{reportId}  (v1.1 게시물 · 프로필 신고)
+//      { targetType('post'|'profile'), postId(프로필은 'profile:{uid}'), postTitle, postCategory, postAuthorUid,
+//        postAuthorName, postExcerpt, reasons(라벨 배열 1~7개), detail(<=500자), reporterUid, reporterName,
+//        status('open'|'done'), platform('web'|'android'), appVersion, createdAt(ISO), adminNote?, updatedAt? }
+//      · 읽기 · 수정 · 삭제: 관리자만 (신고 목록 · 처리 상태 · 메모는 관리자만 본다)
+//      · 만들기: 누구나(비회원 포함) — postId 1~120자 문자열 · reasons 목록 1~7개 ·
+//        detail 은 없거나 500자 이하 문자열 · status == 'open' 일 때만
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -278,7 +301,8 @@ service cloud.firestore {
                     && request.resource.data.body.size() >= 1
                     && request.resource.data.body.size() <= 1000
                     && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런']
-                        || (request.resource.data.category == '공지' && isAdmin()));
+                        || (request.resource.data.category == '공지' && isAdmin()))
+                    && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 300000));
 
       allow update: if request.auth != null
                     && (
@@ -322,11 +346,25 @@ service cloud.firestore {
                     && request.resource.data.status == 'open';
       allow update, delete: if isAdmin();
     }
+
+    // v1.1 게시물 · 프로필 신고 (만들기는 비회원 포함 누구나 · 읽기/수정/삭제는 관리자만)
+    match /reports/{reportId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if request.resource.data.postId is string
+                    && request.resource.data.postId.size() >= 1
+                    && request.resource.data.postId.size() <= 120
+                    && request.resource.data.reasons is list
+                    && request.resource.data.reasons.size() >= 1
+                    && request.resource.data.reasons.size() <= 7
+                    && (!('detail' in request.resource.data) || (request.resource.data.detail is string && request.resource.data.detail.size() <= 500))
+                    && request.resource.data.status == 'open';
+    }
   }
 }
 ```
 
 - **v1.5.4 규칙(로컬 반영 · 2026-12-26)**: `posts/{postId}` 만들기 허용 카테고리의 `'친구모집'` → `'라이브 팟'` 이름 변경. Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 내용을 그대로 붙여넣고 **게시**해야 `라이브 팟` 글이 저장됩니다. (읽기 · 화면 표시는 규칙 게시 없이도 동작)
+- **v1.1 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `reports/{reportId}` 블록 추가 — 만들기는 비회원 포함 누구나(`postId` 문자열 1~120자 · `reasons` 1~7개 · `detail` 은 없거나 500자 이하 문자열 · `status == 'open'`) · 읽기/수정/삭제는 관리자(`isAdmin()`)만. `posts/{postId}` 만들기에 선택 사진 조건 `imageData`(문자열 300,000자 이하, 없는 글은 그대로 허용)를 추가했습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에서 게시해야 신고 접수와 사진 첨부 글쓰기가 동작합니다** (규칙 게시 전에도 기존 글 작성·읽기는 100% 그대로 동작).
 - **v1.5.1 규칙**의 `inquiries/{inquiryId}` 블록은 2026-12-25 Firebase 콘솔에 게시되어 실서버 REST로 잠금을 확인했습니다. (목록 읽기 · 수정 · 삭제는 관리자만 · 만들기는 비회원 포함 누구나 `status == 'open'` 일 때만)
 - **v1.5.0 규칙**은 2026-12-25 Firebase 콘솔에 게시되어 실서버에서 확인했습니다. (`/posts?pageSize=1` 200 · `/accountIndex/probe-nonexistent-check` 404 · `/accountRecovery/...` 403 · `/profiles/...` 403)
 - 공개 목록과 친구 코드 검색은 모두 `where('isPublic', '==', true)` 조건을 붙인 쿼리라서 위 규칙과 정확히 맞물립니다. (복합 색인 불필요)
@@ -390,10 +428,13 @@ service cloud.firestore {
 - 상세 모달: 제목 · 전체 내용 · 작성자 · 회신처 · 플랫폼 · 버전 · 접수/처리 시간 · **`완료 처리` ↔ `미처리로 되돌리기`**(`status` · `updatedAt` 저장) · **관리자 메모**(`adminNote` 저장) · 빨간 **삭제** 버튼(확인 후 `deleteDoc`).
 - 모바일 6탭일 때도 390px 너비에서 라벨이 잘리거나 넘치지 않게 폰트 · 패딩을 살짝 조정합니다(`.tabbar.has-admin-tab`).
 
+- **`문의 | 신고` 세그먼트 토글 (v1.1)**: `문의` 탭 상단에 세그먼트가 생겨 **`문의`**(기존 그대로: `전체 · 미처리 · 완료`, 메모, 완료/되돌리기, 삭제)와 **`신고`** 를 나눠 봅니다. 각 세그먼트에는 **미처리 건수 빨간 배지**가 붙습니다.
+- **`신고` 세그먼트 (v1.1)**: 필터 칩 `전체 · 미처리 · 완료` · 최신순 카드(PC 2열) — 각 카드에 **`게시물` / `프로필` 대상 배지**, 신고 사유 칩, 상세 내용, 신고 대상(제목 · 카테고리 · 작성자 · 미리보기), 신고자 · 플랫폼 · 날짜, 상태 배지.
+- **신고 상세 모달 (v1.1)**: 신고 대상 · 사유 · 상세 · 신고자/시간과 **관리자 메모**, 그리고 — 게시물 신고는 **`원본 글 보기`**(커뮤 게시판 상세 열기 · 사진도 그대로 표시) · **`글 삭제`**(확인 후 `posts/{postId}` 삭제 · 댓글·좋아요 best-effort 정리), 프로필 신고는 **`프로필 보기`** · **`프로필 삭제`**(확인 후 `profiles/{uid}` 삭제) — **`완료 처리` ↔ `미처리로 되돌리기`**, **`신고 기록 삭제`**.
 ### 3-1. 프로필 탭 — 프로필 배너 · 사진 · 편집 · 테마 (v1.4.2)
 - **프로필 배너**: 최애 유닛 그라디언트 위에 아바타 · 닉네임 · 랭크 · 유닛 · 최애 캐릭터 · 한 줄 메모 미리보기
 - **프로필 사진**: 카드 맨 위에서 사진 선택 · 미리보기 · 삭제 (정사각형 160×160 JPEG, 자동 저장). 로그인 전에도 바로 바꿀 수 있어요.
-- **프로필 편집**: 닉네임(기본 `이치카 팬`), 플레이어 랭크, 즐겨찾는 유닛(기본 `Leo/need`), 최애 캐릭터(기본 `호시노 이치카`), 한 줄 메모 · 프로필 저장 (설정 탭에서 이동)
+- **프로필 편집**: 닉네임(기본 `이치카 팬`), 플레이어 랭크, 즐겨찾는 유닛(기본 `Leo/need`), 최애 캐릭터(기본 `호시노 이치카`), 한 줄 메모 · 프로필 저장 (설정 탭에서 이동) (**v1.1 중복 닉네임 방지**: 공백을 지우고 대소문자를 무시했을 때 다른 계정의 공개 프로필과 닉네임이 같으면 저장을 막고 *"이미 사용 중인 닉네임이에요. 다른 닉네임을 써 주세요."* 를 보여 줍니다. 본인 기존 닉네임은 그대로 허용하고, 오프라인 등으로 확인하지 못하면 그대로 저장합니다)
 - **테마 설정**: 유닛 강조 테마 6종(기본 Leo/need 별하늘 블루 `#33AAEE` / `#0D1B2A`), 화면 모드 **시스템 · 다크 · 라이트**(v1.5.2부터 신규 방문 기본은 **라이트**, 이미 저장된 선택은 그대로 유지). 바꾸면 즉시 저장되고 공유 중일 때 자동 동기화됩니다.
 - 설정 탭에는 사진 · 편집 · 테마를 중복으로 두지 않고, 계정 · 내 공유 카드 · 데이터 백업/복원 · 한섭 전곡 DB 재동기화 · 문의하기 · 버전 정보 · 설치 안내만 깔끔하게 유지합니다.
 

@@ -3,11 +3,11 @@
  *
  * 모든 경로를 self.location 기준 상대 경로로 풀기 때문에
  * https://<계정>.github.io/sekai-record-web/ 같은 하위 경로에서도 그대로 동작한다.
- * v1.5.5 부터 페이지(index.html)와 앱 셸(JS · CSS · 아이콘 · 데이터)은 네트워크 우선(실패 시 캐시)이라
+ * v1.1 부터 페이지(index.html)와 앱 셸(JS · CSS · 아이콘 · 데이터)은 네트워크 우선(실패 시 캐시)이라
  * 새 버전을 올린 뒤에는 새로고침 한 번이면 바로 최신 버전이 뜬다. (오프라인에선 캐시로 그대로 동작)
  * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.5.5';
+const VERSION = 'v1.1';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 

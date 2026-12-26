@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.5.4 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -26,10 +26,11 @@ rules_version = '2';
 //      { uid, loginId, email, updatedAt }
 //      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
 //      · 삭제: 본인 또는 관리자.
-//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리)
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 ·
 //        카테고리 5종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
+//        선택 사진 imageData 는 data URL 문자열 300,000자 이하만 허용 (기존 imageData 없는 글도 그대로 허용)
 //      · 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
 //      · 삭제: 글쓴이 본인 또는 관리자
 //   5) posts/{postId}/comments/{commentId}
@@ -43,6 +44,13 @@ rules_version = '2';
 //      · 읽기: 관리자 또는 본인(authorUid == uid)
 //      · 만들기: 누구나(비회원 포함) — 제목 1~60자 · 내용 1~1000자 · status == 'open' 일 때만
 //      · 수정 · 삭제: 관리자만
+//   8) reports/{reportId}  (v1.1 게시물 · 프로필 신고)
+//      { targetType('post'|'profile'), postId(프로필은 'profile:{uid}'), postTitle, postCategory, postAuthorUid,
+//        postAuthorName, postExcerpt, reasons(라벨 배열 1~7개), detail(<=500자), reporterUid, reporterName,
+//        status('open'|'done'), platform('web'|'android'), appVersion, createdAt(ISO), adminNote?, updatedAt? }
+//      · 읽기 · 수정 · 삭제: 관리자만 (신고 목록 · 처리 상태 · 메모는 관리자만 본다)
+//      · 만들기: 누구나(비회원 포함) — postId 1~120자 문자열 · reasons 목록 1~7개 ·
+//        detail 은 없거나 500자 이하 문자열 · status == 'open' 일 때만
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -116,7 +124,8 @@ service cloud.firestore {
                     && request.resource.data.body.size() >= 1
                     && request.resource.data.body.size() <= 1000
                     && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런']
-                        || (request.resource.data.category == '공지' && isAdmin()));
+                        || (request.resource.data.category == '공지' && isAdmin()))
+                    && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 300000));
 
       allow update: if request.auth != null
                     && (
@@ -159,6 +168,19 @@ service cloud.firestore {
                     && request.resource.data.title.size() <= 60
                     && request.resource.data.status == 'open';
       allow update, delete: if isAdmin();
+    }
+
+    // v1.1 게시물 · 프로필 신고 (만들기는 비회원 포함 누구나 · 읽기/수정/삭제는 관리자만)
+    match /reports/{reportId} {
+      allow read, update, delete: if isAdmin();
+      allow create: if request.resource.data.postId is string
+                    && request.resource.data.postId.size() >= 1
+                    && request.resource.data.postId.size() <= 120
+                    && request.resource.data.reasons is list
+                    && request.resource.data.reasons.size() >= 1
+                    && request.resource.data.reasons.size() <= 7
+                    && (!('detail' in request.resource.data) || (request.resource.data.detail is string && request.resource.data.detail.size() <= 500))
+                    && request.resource.data.status == 'open';
     }
   }
 }
