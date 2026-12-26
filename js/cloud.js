@@ -961,6 +961,34 @@
     });
   }
 
+  /**
+   * v1.1.1 공개(isPublic == true) 프로필 하나를 uid 로 찾는다. 없음 · 비공개 · 삭제됐으면 null.
+   * 비공개 문서는 규칙상 읽을 수 없어(permission-denied) 공개 목록 질의(isPublic == true)로만 찾는다.
+   */
+  function fetchPublicProfile(uid) {
+    var L = global.SekaiLogic;
+    if (!L) return Promise.reject(makeError('internal', 'logic missing'));
+    var id = String(uid == null ? '' : uid).trim().slice(0, 128);
+    if (!id) return Promise.resolve(null);
+    return loadSdk().then(function (f) {
+      return f.db.collection(COLLECTION)
+        .where('isPublic', '==', true)
+        .where('uid', '==', id)
+        .limit(1)
+        .get()
+        .then(function (snap) {
+          if (!snap || snap.empty) return null;
+          var doc = snap.docs[0];
+          var raw = doc.data() || {};
+          raw.uid = raw.uid || doc.id;
+          if (raw.isPublic !== true) return null;
+          return L.parseSharedProfile(raw);
+        });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   /** 공개(isPublic) 프로필 전체 조회 — 최신 동기화순 (닉네임 중복 확인용 · 최대 PUBLIC_LIST_FETCH명). */
   function fetchPublicProfiles() {
     var L = global.SekaiLogic;
@@ -1454,6 +1482,7 @@
     publish: publish,
     setPublic: setPublic,
     fetchByCode: fetchByCode,
+    fetchPublicProfile: fetchPublicProfile,
     fetchPublicList: fetchPublicList,
     fetchPublicProfiles: fetchPublicProfiles,
     fetchMyProfile: fetchMyProfile,

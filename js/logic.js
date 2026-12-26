@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1: 전체 버전 리네임 (Android v1.1 과 같은 버전 이름 · 기존 v1.5.5 기능 포함)
-  var APP_VERSION = '1.1';
+  // v1.1.1: 전체 버전 리네임 (Android v1.1.1 과 같은 버전 이름 · v1.1 기능 포함 · 커뮤 공지/게시판/공개 프로필 분리)
+  var APP_VERSION = '1.1.1';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -41,6 +41,8 @@
   var NOTICE_CATEGORY = '공지';
   /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 */
   var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '라이브 팟', '이벤트런'];
+  /** v1.1.1 게시판 탭 필터 칩 순서 — 공지는 별도 `공지` 탭으로 분리되어 게시판 칩에는 넣지 않는다 (전체 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) */
+  var BOARD_FILTER_CATEGORIES = ['자랑', '질문', '잡담', '라이브 팟', '이벤트런'];
   /** v1.5.4 하위 호환: 예전에 저장된 '친구모집' 글은 '라이브 팟'으로 읽어 화면에 보여 준다 (새로 저장은 '라이브 팟'만) */
   var LEGACY_POST_CATEGORY_MAP = { '친구모집': '라이브 팟' };
   function normalizePostCategory(category) {
@@ -48,7 +50,11 @@
     return LEGACY_POST_CATEGORY_MAP[c] || c;
   }
   var MAX_POST_TITLE = 60;
-  var MAX_POST_BODY = 1000;
+  // v1.1.1 본문 글자 수 제한: 일반 게시물 500자 · 공지만 1,000자 (이전에는 모두 1,000자)
+  var POST_BODY_MAX_LENGTH = 500;
+  var NOTICE_BODY_MAX_LENGTH = 1000;
+  /** @deprecated v1.1.1 부터는 카테고리별 상한(postBodyMaxLength)을 쓴다. 읽기 상한(공지 최대)으로 남겨 둔다. */
+  var MAX_POST_BODY = NOTICE_BODY_MAX_LENGTH;
   var MAX_POST_COMMENT = 400;
 
   // v1.5.1 앱 내 문의 (Firestore inquiries/{inquiryId}) — 규칙: title 1~60자 · body 1~1000자 · status == 'open'
@@ -2477,6 +2483,11 @@
     return isAdmin ? [NOTICE_CATEGORY].concat(POST_CATEGORIES) : POST_CATEGORIES.slice();
   }
 
+  /** v1.1.1 본문 최대 글자 수: 공지 1,000자 · 일반 게시물(자랑·질문·잡담·라이브 팟·이벤트런) 500자 */
+  function postBodyMaxLength(category) {
+    return isNoticeCategory(category) ? NOTICE_BODY_MAX_LENGTH : POST_BODY_MAX_LENGTH;
+  }
+
   function isAdminOption(opts) {
     if (opts === true) return true;
     return !!(opts && opts.isAdmin === true);
@@ -2495,7 +2506,8 @@
     if (title.length > MAX_POST_TITLE) return '제목은 ' + MAX_POST_TITLE + '자 이하로 입력해 주세요.';
     var body = String(fields.body == null ? '' : fields.body).trim();
     if (!body) return '내용을 입력해 주세요.';
-    if (body.length > MAX_POST_BODY) return '내용은 ' + MAX_POST_BODY + '자 이하로 입력해 주세요.';
+    var maxBody = postBodyMaxLength(rawCategory);
+    if (body.length > maxBody) return '내용은 ' + maxBody + '자 이하로 입력해 주세요.';
     var img = fields.imageData;
     if (img != null && img !== '' && !hasPostImageData(img)) return POST_IMAGE_ERROR_MESSAGE;
     return null;
@@ -2571,7 +2583,7 @@
       authorPhoto: sanitizePhotoData(author.photoData),
       category: fields.category,
       title: String(fields.title).trim().slice(0, MAX_POST_TITLE),
-      body: String(fields.body).trim().slice(0, MAX_POST_BODY),
+      body: String(fields.body).trim().slice(0, postBodyMaxLength(fields.category)),
       likeCount: 0,
       commentCount: 0,
       createdAt: now,
@@ -2693,6 +2705,25 @@
       if (a > b || (a === b && String(p.id || '') > String(best.id || ''))) best = p;
     }
     return best;
+  }
+
+  /** v1.1.1 게시판 탭 목록: 일반 글만(공지 제외) + 카테고리 필터 · 최신순 정렬. 공지 카테고리를 넘기면 일반 글이 아니라 빈 목록. */
+  function filterBoardPosts(posts, opts) {
+    opts = opts || {};
+    var category = String(opts.category == null ? '' : opts.category);
+    if (category === NOTICE_CATEGORY) return [];
+    var list = filterPosts(posts, { category: category, query: opts.query });
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].category !== NOTICE_CATEGORY) out.push(list[i]);
+    }
+    return out;
+  }
+
+  /** v1.1.1 공지 탭 목록: category === '공지' 글만 최신순 정렬 */
+  function filterNoticePosts(posts, opts) {
+    opts = opts || {};
+    return filterPosts(posts, { category: NOTICE_CATEGORY, query: opts.query });
   }
 
   /** 카테고리 필터 + 최신순 정렬 (색인 없이 클라이언트에서 처리) */
@@ -3420,7 +3451,10 @@
     POST_CATEGORIES: POST_CATEGORIES,
     NOTICE_CATEGORY: NOTICE_CATEGORY,
     POST_FILTER_CATEGORIES: POST_FILTER_CATEGORIES,
+    BOARD_FILTER_CATEGORIES: BOARD_FILTER_CATEGORIES,
     MAX_POST_TITLE: MAX_POST_TITLE,
+    POST_BODY_MAX_LENGTH: POST_BODY_MAX_LENGTH,
+    NOTICE_BODY_MAX_LENGTH: NOTICE_BODY_MAX_LENGTH,
     MAX_POST_BODY: MAX_POST_BODY,
     MAX_POST_COMMENT: MAX_POST_COMMENT,
     MAX_POST_FETCH: MAX_POST_FETCH,
@@ -3641,6 +3675,7 @@
     isNoticeCategory: isNoticeCategory,
     isKnownPostCategory: isKnownPostCategory,
     postCategoryChoices: postCategoryChoices,
+    postBodyMaxLength: postBodyMaxLength,
     validatePostInput: validatePostInput,
     buildAttachedRecord: buildAttachedRecord,
     buildEventRun: buildEventRun,
@@ -3651,6 +3686,8 @@
     parsePost: parsePost,
     parseComment: parseComment,
     filterPosts: filterPosts,
+    filterBoardPosts: filterBoardPosts,
+    filterNoticePosts: filterNoticePosts,
     latestNotice: latestNotice,
     attachableRecords: attachableRecords,
     attachedRecordLabel: attachedRecordLabel,

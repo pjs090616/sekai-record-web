@@ -1457,6 +1457,51 @@ html[data-theme="light"] .friend-message.is-error { background: rgba(217, 48, 79
 }
 .notice-chev { flex-shrink: 0; color: var(--notice); }
 
+/* v1.1.1 커뮤니티 3단 세그먼트(공지 | 게시판 | 공개 프로필) · 공지 탭 헤더 버튼 · 작성자 클릭 → 공개 프로필 */
+.community-header-buttons { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.notice-write-btn { flex-shrink: 0; padding: 9px 12px; gap: 4px; }
+.post-author-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 10px;
+  -webkit-tap-highlight-color: transparent;
+}
+.post-author-btn:active { opacity: 0.75; }
+.post-author-btn:focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; }
+.post-author-btn .post-card-author { flex: 1; min-width: 0; }
+.comment-avatar-btn,
+.comment-name-btn {
+  background: transparent;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+.comment-avatar-btn { flex-shrink: 0; display: inline-flex; border-radius: 999px; }
+.comment-name-btn { display: inline-flex; align-items: baseline; max-width: 100%; }
+.comment-avatar-btn:active, .comment-name-btn:active { opacity: 0.7; }
+.comment-avatar-btn:focus-visible, .comment-name-btn:focus-visible { outline: 2px solid var(--hi); outline-offset: 2px; }
+.notice-list { margin-top: 12px; }
+/* v1.1.1 글쓰기 본문 카운터 — 공지 1,000자 · 일반 게시물 500자 */
+.compose-body-label { display: flex; align-items: baseline; gap: 4px; }
+.compose-body-label .char-count { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--sub); font-variant-numeric: tabular-nums; }
+.compose-body-label .char-count.is-over { color: var(--danger); }
+
 .community-toolbar { display: flex; align-items: center; gap: 8px; }
 .community-chips { flex: 1; min-width: 0; }
 .community-write-btn { flex-shrink: 0; padding: 9px 12px; gap: 4px; }

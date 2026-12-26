@@ -2388,9 +2388,10 @@
     var mine = !!myUid && c.authorUid === myUid;
     var canDelete = mine || !!admin;
     return '<div class="comment-item" data-comment-id="' + esc(c.id) + '">' +
-        avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') +
+        '<button type="button" class="comment-avatar-btn"' + authorOpenAttrs(c) + '>' + avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') + '</button>' +
         '<div class="comment-body">' +
-          '<div class="comment-head"><span class="comment-name">' + adminDisplayNameHtml(c.authorNickname, L.isAdminAuthor(c)) + '</span>' +
+          '<div class="comment-head">' +
+            '<button type="button" class="comment-name-btn"' + authorOpenAttrs(c) + '><span class="comment-name">' + adminDisplayNameHtml(c.authorNickname, L.isAdminAuthor(c)) + '</span></button>' +
             '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
             (canDelete ? '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>' : '') +
           '</div>' +
@@ -2773,10 +2774,14 @@
     setSettingsMessage(ui.settingsMessage);
   }
 
-  /** 커뮤니티 허브 (v1.3.2 — 상단 세그먼트: 게시판 | 공개 프로필) */
+  /** 커뮤니티 허브 (v1.1.1 — 상단 세그먼트: 공지 | 게시판 | 공개 프로필) */
+  function normalizeCommunitySegment(seg) {
+    return seg === 'notice' || seg === 'profiles' ? seg : 'board';
+  }
+
   function communitySegmentInner() {
-    var seg = ui.community.segment === 'profiles' ? 'profiles' : 'board';
-    var defs = [{ id: 'board', label: '게시판' }, { id: 'profiles', label: '공개 프로필' }];
+    var seg = normalizeCommunitySegment(ui.community.segment);
+    var defs = [{ id: 'notice', label: '공지' }, { id: 'board', label: '게시판' }, { id: 'profiles', label: '공개 프로필' }];
     return defs.map(function (d) {
       var on = seg === d.id;
       return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="community-segment" data-segment="' + d.id + '">' + d.label + '</button>';
@@ -2784,19 +2789,34 @@
   }
 
   function isCommunityProfiles() {
-    return ui.tab === 'community' && ui.community.segment === 'profiles';
+    return ui.tab === 'community' && normalizeCommunitySegment(ui.community.segment) === 'profiles';
+  }
+
+  function isCommunityNotice() {
+    return ui.tab === 'community' && normalizeCommunitySegment(ui.community.segment) === 'notice';
+  }
+
+  /** v1.1.1 커뮤니티 헤더 오른쪽 버튼 — 공개 프로필: 없음 · 공지: 새로고침 + (관리자만) 공지 쓰기 · 게시판: 새로고침 + 글쓰기 */
+  function communityHeaderButtonsHtml(seg) {
+    if (seg === 'profiles') return '';
+    var refresh = '<button type="button" class="icon-btn community-refresh-btn" data-action="community-refresh" aria-label="커뮤니티 새로고침"' + (ui.community.loading ? ' disabled' : '') + '>' + icon('refresh', 19) + '</button>';
+    if (seg === 'notice') {
+      if (!authUserIsAdmin()) return refresh;
+      return refresh + '<button type="button" class="btn-primary btn-sm community-write-btn notice-write-btn" data-action="post-compose" data-category="공지">' + icon('edit', 15) + '공지 쓰기</button>';
+    }
+    return refresh + '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>';
   }
 
   function renderCommunityScreen() {
-    var isProfiles = ui.community.segment === 'profiles';
+    var seg = normalizeCommunitySegment(ui.community.segment);
+    var isProfiles = seg === 'profiles';
+    var sub = isProfiles ? '친구 코드로 서로의 채보 기록을 구경해요' : (seg === 'notice' ? '운영진이 올린 공지를 확인해요' : '채보 자랑 · 질문 · 이벤트런 모집');
     $('screen').innerHTML =
       '<div class="screen-col">' +
         '<header class="topbar community-top">' +
           '<div class="title-row">' +
-            '<div class="title-text"><h1 class="page-title">커뮤니티</h1><p class="page-sub">' + (isProfiles ? '친구 코드로 서로의 채보 기록을 구경해요' : '채보 자랑 · 질문 · 이벤트런 모집') + '</p></div>' +
-            (isProfiles ? '' :
-              '<button type="button" class="icon-btn community-refresh-btn" data-action="community-refresh" aria-label="커뮤니티 새로고침"' + (ui.community.loading ? ' disabled' : '') + '>' + icon('refresh', 19) + '</button>' +
-              '<button type="button" class="btn-primary btn-sm community-write-btn" data-action="post-compose">' + icon('edit', 15) + '글쓰기</button>') +
+            '<div class="title-text"><h1 class="page-title">커뮤니티</h1><p class="page-sub">' + sub + '</p></div>' +
+            '<span id="communityHeaderButtons" class="community-header-buttons">' + communityHeaderButtonsHtml(seg) + '</span>' +
           '</div>' +
           '<div class="segment-row compact" role="tablist" aria-label="커뮤니티 보기">' + communitySegmentInner() + '</div>' +
         '</header>' +
@@ -2818,9 +2838,10 @@
   }
 
   function switchCommunitySegment(seg) {
-    var next = seg === 'profiles' ? 'profiles' : 'board';
-    if (ui.community.segment === next) return;
+    var next = normalizeCommunitySegment(seg);
+    if (normalizeCommunitySegment(ui.community.segment) === next) return;
     ui.community.segment = next;
+    if (next === 'notice' || next === 'profiles') ui.community.category = null;
     if (ui.tab === 'community') {
       renderCommunityScreen();
       var sc = $('pageScroll');
@@ -2831,8 +2852,8 @@
   // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
 
   function communityCategories() {
-    // v1.5.4: 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런
-    return [{ value: '', label: '전체' }].concat(L.POST_FILTER_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
+    // v1.1.1: 게시판 탭은 일반 글 전용 — 공지는 `공지` 탭으로 분리해 칩에서 뺀다 (전체 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런)
+    return [{ value: '', label: '전체' }].concat(L.BOARD_FILTER_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
   }
 
   /** v1.5.3 최신 공지글 배너 — 게시판 | 공개 프로필 토글 바로 아래 · 카테고리 필터 칩 바로 위.
@@ -2855,6 +2876,12 @@
   }
 
   function communityPanelInner() {
+    var seg = normalizeCommunitySegment(ui.community.segment);
+    if (seg === 'notice') {
+      // v1.1.1 공지 탭: 공지 배너 · 카테고리 필터 칩 없이 공지 글만 최신순으로 깔끔하게
+      return '<div id="communityMessage"></div>' +
+        '<div id="communityPostList" class="post-list notice-list">' + communityListInner() + '</div>';
+    }
     return '<div id="noticeBannerSlot" class="notice-banner-slot">' + noticeBannerHtml() + '</div>' +
       '<div class="community-toolbar">' +
         '<div class="chip-row community-chips" id="communityChips">' + communityChipsHtml() + '</div>' +
@@ -2871,13 +2898,25 @@
       return '<p class="hint">' + esc(ui.community.error) + '</p>' +
         '<button type="button" class="btn-outline btn-block" data-action="community-retry">다시 불러오기</button>';
     }
-    var list = L.filterPosts(ui.community.posts, { category: ui.community.category });
+    var seg = normalizeCommunitySegment(ui.community.segment);
+    var isNotice = seg === 'notice';
+    // v1.1.1: 공지 탭은 공지 글만, 게시판 탭은 일반 글만 (공지는 배너 + `공지` 탭으로)
+    var list = isNotice
+      ? L.filterNoticePosts(ui.community.posts)
+      : L.filterBoardPosts(ui.community.posts, { category: ui.community.category });
     if (!list.length) {
-      var msg = ui.community.category
-        ? '\'' + ui.community.category + '\' 카테고리에 아직 글이 없어요.\n첫 글을 남겨 보세요!'
-        : '아직 커뮤니티 글이 없어요.\n첫 글을 남겨 보세요!';
       if (ui.community.loading) {
         return '<div class="friend-list-state"><div class="spinner" aria-hidden="true"></div><div class="hint">커뮤니티 글을 불러오는 중이에요…</div></div>';
+      }
+      var msg;
+      if (isNotice) {
+        msg = authUserIsAdmin()
+          ? '아직 올라온 공지가 없어요.\n위의 공지 쓰기 버튼으로 첫 공지를 올려 보세요!'
+          : '아직 올라온 공지가 없어요.';
+      } else if (ui.community.category) {
+        msg = '\'' + ui.community.category + '\' 카테고리에 아직 글이 없어요.\n첫 글을 남겨 보세요!';
+      } else {
+        msg = '아직 커뮤니티 글이 없어요.\n첫 글을 남겨 보세요!';
       }
       return '<p class="hint community-empty">' + esc(msg) + '</p>';
     }
@@ -2914,18 +2953,29 @@
     return '<button type="button" class="post-report-btn profile-report-btn' + (extraCls ? ' ' + extraCls : '') + '" data-action="friend-report" data-profile-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname || '') + ' 프로필 신고하기" title="신고">' + icon('flag', 13) + '<span>신고</span></button>';
   }
 
+  /** v1.1.1 작성자 프로필 열기 버튼 속성 — 게시물 목록 카드 · 게시글 상세 헤더 · 댓글 공용.
+   *  authorUid 로 공개 프로필을 찾고, 관리자 작성자는 data-author-admin="1" 로 표시한다. */
+  function authorOpenAttrs(author) {
+    var a = author || {};
+    var admin = L.isAdminAuthor(a);
+    var name = L.adminDisplayName(a.authorNickname || '이름 없는 유저', admin);
+    return ' data-action="author-open" data-author-uid="' + esc(a.authorUid || '') + '" data-author-admin="' + (admin ? '1' : '0') + '" aria-label="' + esc(name) + ' 프로필 보기"';
+  }
+
   function postCardHtml(post) {
     var isEvent = post.category === '이벤트런';
     var snippet = String(post.body || '').replace(/\s+/g, ' ').trim();
     if (snippet.length > 140) snippet = snippet.slice(0, 140) + '…';
     return '<article class="post-card" data-post-id="' + esc(post.id) + '" data-action="post-open" tabindex="0" role="button" aria-label="' + esc(post.title) + ' 자세히 보기">' +
         '<div class="post-card-top">' +
-          avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
-          '<div class="post-card-author">' +
-            '<div class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span></div>' +
-            '<div class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
-              '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></div>' +
-          '</div>' +
+          '<button type="button" class="post-author-btn"' + authorOpenAttrs(post) + '>' +
+            avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
+            '<span class="post-card-author">' +
+              '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span></span>' +
+              '<span class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
+                '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></span>' +
+            '</span>' +
+          '</button>' +
           postReportBtnHtml(post, 'post-card-report') +
         '</div>' +
         '<h3 class="post-title">' + esc(post.title) + '</h3>' +
@@ -3049,12 +3099,14 @@
       var ev = p.category === '이벤트런' && p.eventRun ? p.eventRun : null;
       return '<div class="modal-head post-detail-head">' +
           '<div class="post-card-top">' +
-            avatarHtml(p.authorPhoto, p.authorUnit, 38, 'post-avatar') +
-            '<div class="post-card-author">' +
-              '<div class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(p.authorNickname, L.isAdminAuthor(p)) + '</span></div>' +
-              '<div class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
-                '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></div>' +
-            '</div>' +
+            '<button type="button" class="post-author-btn"' + authorOpenAttrs(p) + '>' +
+              avatarHtml(p.authorPhoto, p.authorUnit, 38, 'post-avatar') +
+              '<span class="post-card-author">' +
+                '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(p.authorNickname, L.isAdminAuthor(p)) + '</span></span>' +
+                '<span class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
+                  '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></span>' +
+              '</span>' +
+            '</button>' +
             postReportBtnHtml(p, 'post-detail-report') +
             '<button type="button" class="icon-btn post-close" data-action="post-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
           '</div>' +
@@ -3267,6 +3319,7 @@
       if (!a) return;
       var action = a.dataset.action;
       if (action === 'post-close') { closeModal(entry); return; }
+      if (action === 'author-open') { openAuthorProfileFromEl(a); return; }
       if (action === 'post-report') { openReportModal({ targetType: L.REPORT_TARGET_POST, post: state.post }); return; }
       if (action === 'post-image-open') { openImageLightbox(state.post.imageData); return; }
       if (action === 'post-like') { toggleLike(); return; }
@@ -3531,27 +3584,86 @@
     });
   }
 
-  /** 알림 · 신고에서 원본 게시글을 커뮤니티 게시판 상세 모달로 연다. */
+  /** 알림 · 신고에서 원본 게시글을 커뮤니티(공지/게시판) 상세 모달로 연다. */
   function openCommunityPostById(postId) {
     var id = String(postId == null ? '' : postId);
     if (!id) return;
-    ui.community.segment = 'board';
     ui.community.category = null;
+    var known = findCommunityPost(id);
+    if (known) { showCommunityPostDetail(known); return; }
+    ui.community.segment = 'board';
     if (ui.tab !== 'community') switchTab('community');
     else renderCommunityScreen();
-    var post = findCommunityPost(id);
-    if (post) { openPostDetail(post); return; }
     if (!cloudAvailable()) { showToast('원본 글을 찾을 수 없어요. 이미 삭제됐을 수 있어요.'); return; }
     window.SekaiCloud.fetchPosts().then(function (posts) {
       ui.community.posts = posts || [];
       ui.community.loaded = true;
-      refreshCommunityList();
       var found = findCommunityPost(id);
-      if (found) openPostDetail(found);
-      else showToast('원본 글을 찾을 수 없어요. 이미 삭제됐을 수 있어요.');
+      if (found) { showCommunityPostDetail(found); return; }
+      refreshCommunityList();
+      showToast('원본 글을 찾을 수 없어요. 이미 삭제됐을 수 있어요.');
     }, function (err) {
       showToast(cloudFriendly(err));
     });
+  }
+
+  /** v1.1.1 게시글 상세를 여시오 그 뒤 탭을 맞춘다 — 공지 글은 `공지` 탭, 일반 글은 `게시판` 탭. */
+  function showCommunityPostDetail(post) {
+    if (!post) return;
+    var seg = post.category === L.NOTICE_CATEGORY ? 'notice' : 'board';
+    ui.community.segment = seg;
+    if (ui.tab !== 'community') switchTab('community');
+    else renderCommunityScreen();
+    openPostDetail(post);
+  }
+
+  /** v1.1.1 작성자 아바타/이름 클릭 → 그 사람의 공개 프로필 상세 모달.
+   *  · friends.list 에 이미 있으면 바로 열고, 없으면 fetchPublicProfile(uid) 로 공개 프로필만 조회한다.
+   *  · 비공개 · 미업로드 · 본인 비공개 → 토스트 안내. 본인 공개 프로필이면 그대로 열고, 관리자 계정은 공개일 때만 연다. */
+  var authorProfilePendingUid = '';
+
+  function authorProfileMissingToast(authorUid, isAdminAuthor) {
+    var uid = String(authorUid == null ? '' : authorUid);
+    var me = currentAuthUser();
+    if (uid && me && me.uid && me.uid === uid) {
+      showToast("내 프로필은 '프로필' 탭에서 확인할 수 있어요.\n공개로 설정하면 다른 사람에게도 보여요.");
+      return;
+    }
+    if (isAdminAuthor) {
+      showToast('관리자는 공개 프로필을 켰을 때만 볼 수 있어요.');
+      return;
+    }
+    showToast('아직 공개 프로필을 올리지 않은 유저예요.');
+  }
+
+  function openAuthorProfile(authorUid, isAdminAuthor) {
+    var uid = String(authorUid == null ? '' : authorUid).trim();
+    if (!uid) {
+      showToast('아직 공개 프로필을 올리지 않은 유저예요.');
+      return;
+    }
+    // 1) 이미 불러 둔 공개 프로필 목록에서 먼저 찾는다
+    for (var i = 0; i < (ui.friends.list || []).length; i++) {
+      if (ui.friends.list[i] && ui.friends.list[i].uid === uid) { openFriendProfile(ui.friends.list[i]); return; }
+    }
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 공개 프로필을 볼 수 없어요.'); return; }
+    if (authorProfilePendingUid === uid) return;
+    authorProfilePendingUid = uid;
+    window.SekaiCloud.fetchPublicProfile(uid).then(function (profile) {
+      authorProfilePendingUid = '';
+      if (profile) { openFriendProfile(profile); return; }
+      authorProfileMissingToast(uid, isAdminAuthor);
+    }, function (err) {
+      authorProfilePendingUid = '';
+      var code = err && err.code ? String(err.code) : '';
+      if (code.indexOf('permission-denied') >= 0) { authorProfileMissingToast(uid, isAdminAuthor); return; }
+      showToast(cloudFriendly(err));
+    });
+  }
+
+  function openAuthorProfileFromEl(el) {
+    if (!el || !el.dataset) return;
+    openAuthorProfile(el.dataset.authorUid || '', el.dataset.authorAdmin === '1');
   }
 
   /** 신고 · 알림에서 프로필을 커뮤니티 공개 프로필 상세 모달로 연다. */
@@ -3580,7 +3692,7 @@
     });
   }
 
-  function openPostCompose() {
+  function openPostCompose(defaultCategory) {
     if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
     var user = currentAuthUser();
     if (!user) {
@@ -3588,6 +3700,8 @@
       return;
     }
     var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, imageData: '', photoBusy: false, busy: false, message: '' };
+    // v1.1.1: `공지` 탭의 공지 쓰기 버튼은 관리자에게 공지 카테고리를 미리 골라 둔다
+    if (defaultCategory === L.NOTICE_CATEGORY && authUserIsAdmin()) form.category = L.NOTICE_CATEGORY;
     var layer = createModalLayer();
     var card = layer.querySelector('.modal-card');
     card.classList.add('form-card');
@@ -3603,17 +3717,21 @@
       }).join('');
       var isEvent = form.category === '이벤트런';
       var isNotice = form.category === L.NOTICE_CATEGORY && adminNow;
+      // v1.1.1 본문 제한: 공지 1,000자 · 일반 게시물 500자 (카테고리를 바꾸면 카운터·안내·maxlength 가 바로 바뀐다)
+      var bodyLimit = L.postBodyMaxLength(isNotice ? L.NOTICE_CATEGORY : form.category);
+      var bodyLimitLabel = bodyLimit === L.NOTICE_BODY_MAX_LENGTH ? '1,000' : String(bodyLimit);
+      var bodyLen = String(form.body || '').length;
       var rec = form.attachedRecord;
       return '<div class="modal-scroll form-body compose-scroll">' +
           '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
           '<div class="caption">' + (adminNow ? L.ADMIN_DISPLAY_NAME + '로 올라가요.' : esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.') + '</div>' +
           '<div class="field-label">카테고리</div>' +
           '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
-          (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
+          (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 공지 탭과 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
           '<label class="field-label" for="postTitleInput">제목 (필수 · ' + L.MAX_POST_TITLE + '자 이하)</label>' +
           '<input class="input" id="postTitleInput" type="text" maxlength="' + L.MAX_POST_TITLE + '" autocomplete="off" placeholder="예: MASTER 로키 AP 찍었어요!" value="' + esc(form.title) + '">' +
-          '<label class="field-label" for="postBodyInput">내용 (필수 · ' + L.MAX_POST_BODY + '자 이하)</label>' +
-          '<textarea class="textarea" id="postBodyInput" rows="5" maxlength="' + L.MAX_POST_BODY + '" placeholder="자유롭게 적어 주세요">' + esc(form.body) + '</textarea>' +
+          '<label class="field-label compose-body-label" for="postBodyInput">내용 (필수 · ' + bodyLimitLabel + '자 이하)<span class="char-count' + (bodyLen > bodyLimit ? ' is-over' : '') + '" id="postBodyCount">' + bodyLen + ' / ' + bodyLimit + '</span></label>' +
+          '<textarea class="textarea" id="postBodyInput" rows="5" maxlength="' + bodyLimit + '" placeholder="자유롭게 적어 주세요">' + esc(form.body) + '</textarea>' +
           (isEvent ?
             '<div class="eventrun-form">' +
               '<div class="field-label">이벤트런 모집 정보</div>' +
@@ -3658,6 +3776,19 @@
       card.innerHTML = composeInner();
       var sc = card.querySelector('.compose-scroll');
       if (sc) sc.scrollTop = keep;
+    }
+
+    /** v1.1.1 본문 글자 수 카운터 — 현재 카테고리 상한(공지 1,000 · 일반 500) 기준으로 바로 갱신 */
+    function updateBodyCount() {
+      var b = card.querySelector('#postBodyInput');
+      var cnt = card.querySelector('#postBodyCount');
+      if (!cnt) return;
+      var adminNow = authUserIsAdmin();
+      var isNoticeNow = form.category === L.NOTICE_CATEGORY && adminNow;
+      var limit = L.postBodyMaxLength(isNoticeNow ? L.NOTICE_CATEGORY : form.category);
+      var len = b ? b.value.length : String(form.body || '').length;
+      cnt.textContent = len + ' / ' + limit;
+      cnt.classList.toggle('is-over', len > limit);
     }
 
     function pickRecord() {
@@ -3757,6 +3888,7 @@
     card.addEventListener('input', function (e) {
       if (form.message && e.target && e.target.id) { form.message = ''; }
       syncFormFromDom();
+      updateBodyCount();
       if (form.message === '') {
         var msgEl = card.querySelector('#composeMessage');
         if (msgEl) { msgEl.hidden = true; msgEl.textContent = ''; }
@@ -4682,6 +4814,11 @@
   function onAuthChanged() {
     ensureAdminTabButton();
     var admin = authUserIsAdmin();
+    // v1.1.1: 커뮤니티 `공지` 탭 헤더의 `공지 쓰기` 버튼은 관리자 로그인 상태에 따라 바뀐다 (헤더 버튼만 갈아 끼운다)
+    if (isCommunityNotice() && ui.renderedTab === 'community') {
+      var hdrBtns = $('communityHeaderButtons');
+      if (hdrBtns) hdrBtns.innerHTML = communityHeaderButtonsHtml('notice');
+    }
     if (!admin && (ui.inquiries.list.length || ui.inquiries.loaded || ui.inquiries.error || ui.inquiries.filter !== 'all')) {
       // 관리자 권한이 사라지면 문의 목록 · 관리자 메모를 메모리에서도 비운다
       ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
@@ -5467,7 +5604,7 @@
     tasks.push(window.SekaiCloud.fetchPosts().then(function (posts) {
       ui.community.posts = posts || [];
       ui.community.loaded = true;
-      if (ui.tab === 'community' && ui.community.segment === 'board') refreshCommunityList();
+      if (ui.tab === 'community' && normalizeCommunitySegment(ui.community.segment) !== 'profiles') refreshCommunityList();
     }, function () {}));
     if (myUid) {
       if (authUserIsAdmin()) {
@@ -5507,6 +5644,8 @@
   }
 
   function refreshNotifyBell() {
+    // 창이 닫혔거나(테스트) 화면이 사라졌으면 아무 것도 하지 않는다
+    if (typeof document === 'undefined' || !document || typeof document.querySelector !== 'function') return;
     var holder = document.querySelector('#screen .notify-bell-slot');
     if (!holder) return;
     holder.innerHTML = notifyBellHtml();
@@ -5795,7 +5934,8 @@
       case 'community-category': ui.community.category = target.dataset.category || null; refreshCommunityList(); break;
       case 'community-retry': ensureCommunityPosts(true); break;
       case 'community-refresh': ensureCommunityPosts(true); break;
-      case 'post-compose': openPostCompose(); break;
+      case 'post-compose': openPostCompose(target.dataset.category || ''); break;
+      case 'author-open': openAuthorProfileFromEl(target); break;
       case 'post-open': {
         var postEl = target.closest('[data-post-id]');
         if (postEl) openPostDetail(findCommunityPost(postEl.dataset.postId));
