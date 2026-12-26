@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.4';
+  var APP_VERSION = '1.5.5';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -733,6 +733,192 @@
   function ratingSummary(songs, opts) {
     var r = computeRating(songs, opts);
     return { geobyeongScore: r.geobyeong.score, muneoScore: r.muneo.score };
+  }
+
+  // ---------------------------------------------------------------- 서열표 (v1.5.5 · 통계 탭 상수/티어표)
+  //
+  // Android v1.5.5 TierTable.kt 와 같은 규칙으로 묶는다.
+  //  · 기준 상수 = 그 난이도의 AP 상수(ex_ap / mas_ap / apd_ap) 우선 → 없으면 FC 상수(ex_fc / mas_fc / apd_fc)
+  //    둘 다 없으면 상수 없음 → 맨 아래 '상수 미분류' 그룹
+  //  · 구간 = 공식 레벨 표기(일섭 공식 + 반영: Lv.37+ · Lv.37 · Lv.36+ …). 레벨 높은 순, 같은 레벨이면 '+' 먼저
+  //  · 구간 안 정렬 = 기준 상수 내림차순 → 레벨 내림차순 → 공식 musicId 오름차순
+  //  · 달성 필터는 정확히 그 상태인 채보만: 전체 · 미달성(NONE) · CL(CLEAR) · FC · AP
+  //  · 카운트도 상태별 정확 카운트: AP · FC · CL · 총(전체) / 달성 = AP+FC+CL
+  var TIER_DIFFICULTIES = ['MASTER', 'EXPERT', 'APPEND'];
+  var TIER_FILTERS = [
+    { name: 'ALL', label: '전체' },
+    { name: 'NONE', label: '미달성' },
+    { name: 'CLEAR', label: 'CL' },
+    { name: 'FC', label: 'FC' },
+    { name: 'AP', label: 'AP' }
+  ];
+  var TIER_UNCLASSIFIED_KEY = 'UNCLASSIFIED';
+  var TIER_UNCLASSIFIED_LABEL = '상수 미분류';
+  var TIER_NO_CONSTANT_TEXT = '상수없음';
+
+  /** 채보의 서열표 기준 상수: AP 상수 우선 → FC 상수 → 없음(null). */
+  function tierChartConstant(songId, difficulty, constants) {
+    var fields = RATING_CONSTANT_FIELDS[difficulty];
+    if (!fields) return null;
+    var c = constants !== undefined ? constants : ratingConstants;
+    if (!c || !c.entries) return null;
+    var ent = c.entries[String(songId == null ? '' : songId)];
+    if (!ent) return null;
+    var fc = ent[fields.FC];
+    var ap = ent[fields.AP];
+    var fcOk = typeof fc === 'number' && isFinite(fc) && fc > 0;
+    var apOk = typeof ap === 'number' && isFinite(ap) && ap > 0;
+    if (!fcOk && !apOk) return null;
+    return {
+      value: apOk ? ap : fc,
+      key: apOk ? 'AP' : 'FC',
+      fc: fcOk ? fc : null,
+      ap: apOk ? ap : null
+    };
+  }
+
+  /** 공식 레벨 표기(일섭 + 반영)로 구간을 만든다: 37+ → key '37+', label 'Lv.37+' · 37 → key '37', label 'Lv.37'. */
+  function tierLevelGroupOf(songId, difficulty, level, meta) {
+    var n = Math.floor(Number(level) || 0);
+    if (n <= 0) return null;
+    var plus = songHasPlus(songId, difficulty, n, meta);
+    var key = plus ? (n + '+') : String(n);
+    return { key: key, label: 'Lv.' + key, number: n, plus: plus };
+  }
+
+  /** 달성 상태 개수(정확 카운트 + 달성 = AP+FC+CL) */
+  function tierCountsOf(charts) {
+    var ap = 0, fc = 0, clear = 0, none = 0;
+    var list = charts || [];
+    for (var i = 0; i < list.length; i++) {
+      switch (statusFromName(list[i] && list[i].status)) {
+        case 'AP': ap++; break;
+        case 'FC': fc++; break;
+        case 'CLEAR': clear++; break;
+        default: none++; break;
+      }
+    }
+    return { ap: ap, fc: fc, clear: clear, none: none, total: ap + fc + clear + none, achieved: ap + fc + clear };
+  }
+
+  /**
+   * 서열표를 만든다. songs(data.songs) · difficulty('MASTER'|'EXPERT'|'APPEND') · opts.constants · opts.meta(기본: setSongMeta 값)
+   * 반환: { difficulty, constantsLoaded, groups:[{ key, label, number, plus, isUnclassified, constMin, constMax, counts, charts }], counts, charts }
+   */
+  function buildTierTable(songs, difficulty, opts) {
+    opts = opts || {};
+    var diff = TIER_DIFFICULTIES.indexOf(difficulty) >= 0 ? difficulty : 'MASTER';
+    var constants = opts.constants !== undefined ? opts.constants : ratingConstants;
+    var meta = opts.meta !== undefined ? opts.meta : songMeta;
+    var map = {};
+    var groups = [];
+    var list = songs || [];
+    for (var i = 0; i < list.length; i++) {
+      var song = list[i];
+      if (!song || !song.records) continue;
+      var rec = song.records[diff];
+      if (!rec || !(rec.level > 0)) continue; // 이 난이도 채보가 없는 곡
+      var status = statusFromName(rec.status);
+      var c = tierChartConstant(song.id, diff, constants);
+      var lg = tierLevelGroupOf(song.id, diff, rec.level, meta);
+      var key = c ? (lg ? lg.key : String(rec.level)) : TIER_UNCLASSIFIED_KEY;
+      if (!map[key]) {
+        map[key] = {
+          key: key,
+          label: c ? (lg ? lg.label : ('Lv.' + rec.level)) : TIER_UNCLASSIFIED_LABEL,
+          number: c ? (lg ? lg.number : rec.level) : 0,
+          plus: c ? !!(lg && lg.plus) : false,
+          isUnclassified: !c,
+          constMin: null,
+          constMax: null,
+          counts: null,
+          charts: []
+        };
+        groups.push(map[key]);
+      }
+      map[key].charts.push({
+        songId: String(song.id),
+        musicId: ratingMusicId(song.id),
+        title: String(song.title == null ? '' : song.title),
+        altTitle: String(song.altTitle == null ? '' : song.altTitle),
+        artist: String(song.artist == null ? '' : song.artist),
+        unit: unitFromName(song.unit),
+        difficulty: diff,
+        level: rec.level,
+        levelLabel: lg ? lg.key : String(rec.level),
+        status: status,
+        constant: c ? c.value : null,
+        constantKey: c ? c.key : '',
+        fc: c ? c.fc : null,
+        ap: c ? c.ap : null,
+        groupKey: key,
+        groupLabel: c ? (lg ? lg.label : ('Lv.' + rec.level)) : TIER_UNCLASSIFIED_LABEL,
+        unclassified: !c
+      });
+    }
+    groups.sort(function (a, b) {
+      if (a.isUnclassified !== b.isUnclassified) return a.isUnclassified ? 1 : -1;
+      if (b.number !== a.number) return b.number - a.number;
+      if (a.plus !== b.plus) return a.plus ? -1 : 1;
+      return 0;
+    });
+    var allCharts = [];
+    for (var g = 0; g < groups.length; g++) {
+      var grp = groups[g];
+      grp.charts.sort(function (a, b) {
+        var ac = a.constant != null ? a.constant : -1;
+        var bc = b.constant != null ? b.constant : -1;
+        if (bc !== ac) return bc - ac;
+        if (b.level !== a.level) return b.level - a.level;
+        return a.musicId - b.musicId;
+      });
+      grp.counts = tierCountsOf(grp.charts);
+      for (var k = 0; k < grp.charts.length; k++) {
+        var ch = grp.charts[k];
+        if (ch.constant != null) {
+          if (grp.constMin === null || ch.constant < grp.constMin) grp.constMin = ch.constant;
+          if (grp.constMax === null || ch.constant > grp.constMax) grp.constMax = ch.constant;
+        }
+        allCharts.push(ch);
+      }
+    }
+    var counts = tierCountsOf(allCharts);
+    counts.withConstant = allCharts.length - (map[TIER_UNCLASSIFIED_KEY] ? map[TIER_UNCLASSIFIED_KEY].charts.length : 0);
+    counts.unclassified = map[TIER_UNCLASSIFIED_KEY] ? map[TIER_UNCLASSIFIED_KEY].charts.length : 0;
+    counts.groups = groups.length;
+    return {
+      difficulty: diff,
+      constantsLoaded: !!(constants && constants.entries),
+      groups: groups,
+      counts: counts,
+      charts: allCharts
+    };
+  }
+
+  /** 달성 필터(정확 일치): ALL 전체 · NONE 미달성 · CLEAR 클리어 · FC 풀콤보 · AP 올퍼펙트 */
+  function tierChartMatches(chart, filter) {
+    var st = statusFromName(chart && chart.status);
+    if (filter === 'NONE') return st === 'NONE';
+    if (filter === 'CLEAR') return st === 'CLEAR';
+    if (filter === 'FC') return st === 'FC';
+    if (filter === 'AP') return st === 'AP';
+    return true;
+  }
+
+  /** 서열표 그룹을 달성 필터로 거른다(빈 구간은 빼고, 구간 counts · constMin/Max 는 구간 전체 기준 유지). */
+  function filterTierGroups(groups, filter) {
+    var out = [];
+    var list = groups || [];
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i];
+      var charts = [];
+      for (var j = 0; j < g.charts.length; j++) {
+        if (tierChartMatches(g.charts[j], filter)) charts.push(g.charts[j]);
+      }
+      if (!charts.length) continue;
+      out.push(Object.assign({}, g, { charts: charts }));
+    }
+    return out;
   }
 
   /** 곡 유튜브 검색어: '프로젝트 세카이 ' + (원제 altTitle || 곡명 title) (+ 한국어 곡명이 다르면 함께) */
@@ -2537,6 +2723,20 @@
     return null;
   }
 
+  /** '1.5.4' 같은 앱 버전 비교: a 가 b 이상이면 true (숫자가 없으면 false). */
+  function appVersionAtLeast(a, b) {
+    function parts(v) {
+      var m = String(v == null ? '' : v).trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+      return m ? [parseInt(m[1], 10), parseInt(m[2] || '0', 10), parseInt(m[3] || '0', 10)] : null;
+    }
+    var pa = parts(a), pb = parts(b);
+    if (!pa || !pb) return false;
+    for (var i = 0; i < 3; i++) {
+      if (pa[i] !== pb[i]) return pa[i] > pb[i];
+    }
+    return true;
+  }
+
   /** 문의 문서를 화면용으로 다듬는다. 잘못된 문서면 null. */
   function parseInquiry(o, id) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
@@ -2548,9 +2748,9 @@
     var rawAuthorName = optString(o, 'authorName').trim();
     var authorName = rawAuthorName.charAt(0) === '@' ? '회원' : (rawAuthorName.slice(0, MAX_AUTHOR_NICKNAME + 32) || '비회원');
     // v1.5.4 이전 버전이 합성 이메일 계정에 자동으로 채워 넣던 '@아이디' 회신처는 숨긴다.
-    // (v1.5.4 부터는 사용자가 직접 적은 값만 저장하므로 그대로 보여 준다)
+    // (v1.5.4 부터는 사용자가 직접 적은 값만 저장하므로 그대로 보여 준다 — 이후 버전에서도 1.5.4 이상이면 유지)
     var contact = optString(o, 'contact').trim().slice(0, INQUIRY_CONTACT_MAX);
-    if (contact.charAt(0) === '@' && appVersion !== APP_VERSION) contact = '';
+    if (contact.charAt(0) === '@' && !appVersionAtLeast(appVersion, '1.5.4')) contact = '';
     return {
       id: docId,
       title: optString(o, 'title').trim().slice(0, INQUIRY_TITLE_MAX) || '(제목 없음)',
@@ -2791,6 +2991,17 @@
     RATING_TOP_MAIN: RATING_TOP_MAIN,
     RATING_TOP_APPEND: RATING_TOP_APPEND,
     RATING_EXCLUDED_MUSIC_IDS: RATING_EXCLUDED_MUSIC_IDS,
+    TIER_DIFFICULTIES: TIER_DIFFICULTIES,
+    TIER_FILTERS: TIER_FILTERS,
+    TIER_UNCLASSIFIED_KEY: TIER_UNCLASSIFIED_KEY,
+    TIER_UNCLASSIFIED_LABEL: TIER_UNCLASSIFIED_LABEL,
+    TIER_NO_CONSTANT_TEXT: TIER_NO_CONSTANT_TEXT,
+    tierChartConstant: tierChartConstant,
+    tierLevelGroupOf: tierLevelGroupOf,
+    tierCountsOf: tierCountsOf,
+    buildTierTable: buildTierTable,
+    tierChartMatches: tierChartMatches,
+    filterTierGroups: filterTierGroups,
     recHasPlayerData: recHasPlayerData,
     sharedRecordEntries: sharedRecordEntries,
     sharedRecentPlays: sharedRecentPlays,
@@ -2847,6 +3058,7 @@
     inquiryDefaultContact: inquiryDefaultContact,
     buildInquiryDoc: buildInquiryDoc,
     inquiryNoteError: inquiryNoteError,
+    appVersionAtLeast: appVersionAtLeast,
     parseInquiry: parseInquiry,
     inquiryStatusLabel: inquiryStatusLabel,
     inquiryPlatformLabel: inquiryPlatformLabel,

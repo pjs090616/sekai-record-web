@@ -145,6 +145,12 @@
     settingsMessage: '',
     installPrompt: null,
     scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
+    // v1.5.5 통계 탭 보기: 요약 | 서열표 (서열표 난이도 · 달성 필터)
+    stats: {
+      view: 'summary',
+      tierDiff: 'MASTER',
+      tierFilter: 'ALL'
+    },
     friends: {
       listLoaded: false,
       listLoading: false,
@@ -810,6 +816,15 @@
 
   /** 난이도 기록 저장·수정·삭제처럼 곡 내용이 바뀐 뒤: 카드 한 장만 바꾸거나, 순서가 바뀌면 목록을 다시 그린다. */
   function refreshAfterSongChange(songId) {
+    // v1.5.5: 통계(서열표 포함)에서 기록을 바꿨으면 통계 화면을 바로 다시 그린다 (스크롤 위치 유지)
+    if (ui.tab === 'stats') {
+      var statsSc = $('pageScroll');
+      var statsTop = statsSc ? statsSc.scrollTop : 0;
+      renderStatsScreen();
+      var statsSc2 = $('pageScroll');
+      if (statsSc2) statsSc2.scrollTop = statsTop;
+      return;
+    }
     if (ui.tab !== 'songs') return;
     var sc = $('songScroll');
     var top = sc ? sc.scrollTop : 0;
@@ -1388,7 +1403,215 @@
       '</section>';
   }
 
+  // ------------------------------------------------ v1.5.5 서열표 (상수/티어표 · Android v1.5.5 TierTable 과 같은 규칙)
+
+  function statsSegmentInner() {
+    var view = ui.stats.view === 'tier' ? 'tier' : 'summary';
+    var defs = [{ id: 'summary', label: '요약' }, { id: 'tier', label: '서열표' }];
+    return defs.map(function (d) {
+      var on = view === d.id;
+      return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="stats-view" data-view="' + d.id + '">' + d.label + '</button>';
+    }).join('');
+  }
+
+  function statsHeaderHtml(isTier) {
+    return '<header class="topbar stats-top">' +
+        '<div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">' +
+          (isTier ? '난이도 상수 서열표에서 내 AP · FC · CL 달성 현황을 봐요' : '등록한 채보 기록을 한눈에 정리했어요') +
+        '</p></div>' +
+        '<div class="segment-row compact stats-segment" role="tablist" aria-label="통계 보기">' + statsSegmentInner() + '</div>' +
+      '</header>';
+  }
+
+  function tierDiffChipsHtml() {
+    return L.TIER_DIFFICULTIES.map(function (d) {
+      var on = ui.stats.tierDiff === d;
+      return '<button type="button" class="chip tier-diff-chip diff-chip-' + d + (on ? ' selected' : '') + '" data-action="tier-diff" data-diff="' + d + '" aria-pressed="' + on + '">' + d + '</button>';
+    }).join('');
+  }
+
+  function tierFilterCountOf(counts, name) {
+    if (name === 'ALL') return counts.total;
+    if (name === 'NONE') return counts.none;
+    if (name === 'CLEAR') return counts.clear;
+    if (name === 'FC') return counts.fc;
+    if (name === 'AP') return counts.ap;
+    return counts.total;
+  }
+
+  function tierFilterChipsHtml(counts) {
+    var sel = ui.stats.tierFilter || 'ALL';
+    return L.TIER_FILTERS.map(function (f) {
+      var on = sel === f.name;
+      var n = counts ? tierFilterCountOf(counts, f.name) : null;
+      return '<button type="button" class="chip tier-filter-chip flt-' + f.name + (on ? ' selected' : '') + '" data-action="tier-filter" data-filter="' + f.name + '" aria-pressed="' + on + '">' +
+        esc(f.label) + (n != null ? ' <span class="chip-count">' + L.formatNumber(n) + '</span>' : '') + '</button>';
+    }).join('');
+  }
+
+  function tierFilterLabel(name) {
+    for (var i = 0; i < L.TIER_FILTERS.length; i++) if (L.TIER_FILTERS[i].name === name) return L.TIER_FILTERS[i].label;
+    return '전체';
+  }
+
+  function tierConstantsSourceText() {
+    var c = L.getRatingConstants();
+    if (!c || !c.entries) return '';
+    return (c.sourceLabel || '셐포스 난이도 상수(Level+)') + (c.updatedAt ? ' · ' + c.updatedAt + ' 기준' : '');
+  }
+
+  function tierStatTileHtml(cls, label, count, total) {
+    var pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    return '<div class="tier-stat ' + cls + '">' +
+        '<span class="tier-stat-label">' + label + '</span>' +
+        '<b class="tier-stat-count">' + L.formatNumber(count) + '</b>' +
+        '<span class="tier-stat-pct">' + pct + '%</span>' +
+      '</div>';
+  }
+
+  function tierSummaryCardHtml(table) {
+    var c = table.counts;
+    var total = c.total;
+    var d = L.DIFFICULTY_BY_NAME[table.difficulty];
+    var source = tierConstantsSourceText();
+    var note = source
+      ? '서열표 상수: ' + esc(source) + ' · AP 상수 우선(없으면 FC 상수) 기준이에요. 달성 필터와 카운트는 AP · FC · CL · 미달성 상태를 정확히 나눠 센 값이고, 상수가 없는 채보는 맨 아래 <b>상수 미분류</b>에 모아요.'
+      : '서열표 상수(Level+)를 불러오지 못해 모든 채보를 <b>상수 미분류</b>에 모았어요. 온라인이 되면 다시 불러와 주세요.';
+    return '<section class="section-card tier-summary-card" id="tierSummary">' +
+        '<div class="tier-summary-head">' +
+          '<div class="card-title"><span class="diff-badge diff-' + d.name + '">' + d.label + '</span><span class="tier-summary-title">달성 현황</span></div>' +
+          '<div class="tier-summary-total">총 <b>' + L.formatNumber(total) + '</b>채보 · 상수 <b>' + L.formatNumber(c.withConstant) + '</b>' +
+            (c.unclassified > 0 ? ' · 상수 미분류 ' + L.formatNumber(c.unclassified) : '') + '</div>' +
+        '</div>' +
+        '<div class="tier-stat-grid">' +
+          tierStatTileHtml('ts-ap', 'AP', c.ap, total) +
+          tierStatTileHtml('ts-fc', 'FC', c.fc, total) +
+          tierStatTileHtml('ts-cl', 'CL', c.clear, total) +
+          tierStatTileHtml('ts-ach', '달성', c.achieved, total) +
+        '</div>' +
+        '<div class="stacked-bar tier-summary-bar">' +
+          (total > 0
+            ? (c.ap > 0 ? '<span style="flex:' + c.ap + ' 1 0px;background:var(--st-ap)"></span>' : '') +
+              (c.fc > 0 ? '<span style="flex:' + c.fc + ' 1 0px;background:var(--st-fc)"></span>' : '') +
+              (c.clear > 0 ? '<span style="flex:' + c.clear + ' 1 0px;background:var(--st-clear)"></span>' : '') +
+              (c.none > 0 ? '<span style="flex:' + c.none + ' 1 0px;background:var(--sub-45)"></span>' : '')
+            : '') +
+        '</div>' +
+        legendHtml() +
+        '<p class="hint tier-note">' + note + '</p>' +
+      '</section>';
+  }
+
+  function tierTileHtml(ch) {
+    var st = ch.status;
+    var constText = ch.constant != null ? formatLevelPlus(ch.constant) : '';
+    var title = ch.title || '';
+    var cparts = [];
+    if (ch.ap != null) cparts.push('AP 상수 ' + formatLevelPlus(ch.ap));
+    if (ch.fc != null) cparts.push('FC 상수 ' + formatLevelPlus(ch.fc));
+    if (!cparts.length) cparts.push(L.TIER_NO_CONSTANT_TEXT);
+    var tip = title + ' · ' + ch.difficulty + ' · 공식 Lv.' + ch.levelLabel + ' · ' + cparts.join(' · ');
+    var aria = tip + ' · ' + (st === 'NONE' ? '미달성' : statusShortLabel(st)) + ' · 눌러서 기록 입력';
+    var badge = st !== 'NONE' ? statusPillHtml(st, 'sm', 'tier-badge') : '';
+    var constBadge = '<span class="tier-const' + (ch.unclassified ? ' is-unclassified' : '') + '" title="' +
+      esc(constText ? (ch.constantKey === 'AP' ? 'AP 상수 ' : 'FC 상수 ') + constText : L.TIER_NO_CONSTANT_TEXT) + '">' +
+      (constText || esc(L.TIER_NO_CONSTANT_TEXT)) + '</span>';
+    return '<button type="button" class="tier-tile st-' + st + (ch.unclassified ? ' is-unclassified' : '') + '" data-action="tier-open" data-song-id="' + esc(ch.songId) + '" data-diff="' + ch.difficulty + '" data-status="' + st + '" data-const="' + esc(constText) + '" title="' + esc(tip) + '" aria-label="' + esc(aria) + '">' +
+        '<span class="tier-jacket-wrap">' +
+          jacketHtml(ch.songId, ch.unit, 'tier') +
+          badge +
+          constBadge +
+        '</span>' +
+        '<span class="tier-title">' + esc(title) + '</span>' +
+      '</button>';
+  }
+
+  function tierConstRangeText(group) {
+    if (group.isUnclassified) return '상수 없음 · 공식 레벨순';
+    if (group.constMax == null) return '';
+    if (group.constMax === group.constMin) return '상수 ' + formatLevelPlus(group.constMax);
+    return '상수 ' + formatLevelPlus(group.constMax) + ' ~ ' + formatLevelPlus(group.constMin);
+  }
+
+  function tierGroupHtml(group) {
+    var c = group.counts;
+    var cnt = '<span class="tier-cnt tc-ap" title="올퍼펙트">AP <b>' + c.ap + '</b></span>' +
+      '<span class="tier-cnt tc-fc" title="풀콤보">FC <b>' + c.fc + '</b></span>' +
+      '<span class="tier-cnt tc-clear" title="클리어">CL <b>' + c.clear + '</b></span>' +
+      '<span class="tier-cnt tc-total">총 <b>' + c.total + '</b></span>';
+    return '<section class="tier-group' + (group.isUnclassified ? ' is-unclassified' : '') + '" data-band="' + esc(group.key) + '">' +
+        '<div class="tier-group-head">' +
+          '<div class="tier-band-wrap"><span class="tier-band">' + esc(group.label) + '</span><span class="tier-band-sub">' + esc(tierConstRangeText(group)) + '</span></div>' +
+          '<div class="tier-band-counts">' + cnt + '</div>' +
+        '</div>' +
+        '<div class="tier-grid">' + group.charts.map(tierTileHtml).join('') + '</div>' +
+      '</section>';
+  }
+
+  function tierDynamicInner(table) {
+    table = table || L.buildTierTable(data.songs, ui.stats.tierDiff);
+    var filter = ui.stats.tierFilter || 'ALL';
+    var groups = L.filterTierGroups(table.groups, filter);
+    var body;
+    if (table.counts.total === 0) {
+      body = '<div class="section-card tier-empty"><p class="hint">이 난이도 채보가 없어요.</p></div>';
+    } else if (!groups.length) {
+      body = '<div class="section-card tier-empty"><p class="hint">\'' + esc(tierFilterLabel(filter)) + '\' 상태인 채보가 없어요.\n다른 달성 필터를 골라 보세요.</p></div>';
+    } else {
+      var shown = 0;
+      for (var i = 0; i < groups.length; i++) shown += groups[i].charts.length;
+      var showingLine = filter !== 'ALL'
+        ? '<p class="hint tier-showing" id="tierShowing">\'' + esc(tierFilterLabel(filter)) + '\' 필터 · <b>' + L.formatNumber(shown) + '</b>채보 표시 중 (전체 ' + L.formatNumber(table.counts.total) + '채보)</p>'
+        : '';
+      body = showingLine + groups.map(tierGroupHtml).join('');
+    }
+    return tierSummaryCardHtml(table) + '<div class="tier-groups" id="tierGroups">' + body + '</div>';
+  }
+
+  function renderStatsTierScreen() {
+    var table = L.buildTierTable(data.songs, ui.stats.tierDiff);
+    $('screen').innerHTML = '<div class="screen-col">' +
+      statsHeaderHtml(true) +
+      '<div class="scroll-area" id="pageScroll"><div class="page-pad tier-pad">' +
+        '<section class="section-card tier-controls" id="tierControls">' +
+          '<div class="tier-control-row"><div class="tier-control-label">난이도</div>' +
+            '<div class="chip-row wrap tier-chips" id="tierDiffChips" role="group" aria-label="서열표 난이도">' + tierDiffChipsHtml() + '</div></div>' +
+          '<div class="tier-control-row"><div class="tier-control-label">달성 필터</div>' +
+            '<div class="chip-row wrap tier-chips" id="tierFilterChips" role="group" aria-label="달성 필터">' + tierFilterChipsHtml(table.counts) + '</div></div>' +
+        '</section>' +
+        '<div id="tierDynamic">' + tierDynamicInner(table) + '</div>' +
+      '</div></div>' +
+    '</div>';
+  }
+
+  /** 서열표 필터·난이도 변경: 칩 상태와 아래 내용만 다시 그린다 (스크롤 위치 유지 옵션). */
+  function refreshTierDynamic(keepScroll) {
+    var dyn = $('tierDynamic');
+    if (!dyn) { if (ui.tab === 'stats') renderStatsScreen(); return; }
+    var sc = $('pageScroll');
+    var top = sc ? sc.scrollTop : 0;
+    var table = L.buildTierTable(data.songs, ui.stats.tierDiff);
+    dyn.innerHTML = tierDynamicInner(table);
+    var diffWrap = $('tierDiffChips');
+    if (diffWrap) diffWrap.innerHTML = tierDiffChipsHtml();
+    var fltWrap = $('tierFilterChips');
+    if (fltWrap) fltWrap.innerHTML = tierFilterChipsHtml(table.counts);
+    if (sc) sc.scrollTop = keepScroll ? top : 0;
+  }
+
+  function switchStatsView(view) {
+    var next = view === 'tier' ? 'tier' : 'summary';
+    if (ui.stats.view === next) return;
+    ui.stats.view = next;
+    if (ui.tab === 'stats') {
+      renderStatsScreen();
+      var sc = $('pageScroll');
+      if (sc) sc.scrollTop = 0;
+    }
+  }
+
   function renderStatsScreen() {
+    if (ui.stats.view === 'tier') { renderStatsTierScreen(); return; }
     var songs = data.songs;
     var overall = L.overallStats(songs);
     var diffStats = L.difficultyStats(songs);
@@ -1440,7 +1663,7 @@
         }).join('');
 
     $('screen').innerHTML = '<div class="screen-col">' +
-      '<header class="topbar"><div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">등록한 채보 기록을 한눈에 정리했어요</p></div></header>' +
+      statsHeaderHtml(false) +
       '<div class="scroll-area" id="pageScroll"><div class="page-pad stats-grid">' +
         ratingCardHtml() +
         '<section class="section-card">' +
@@ -4395,6 +4618,23 @@
       case 'pick-difficulty': openDifficultySheet(); break;
       case 'pick-status': openStatusSheet(); break;
       case 'pick-sort': openSortSheet(); break;
+      // ---- 통계 · 서열표 (v1.5.5)
+      case 'stats-view': switchStatsView(target.dataset.view); break;
+      case 'tier-diff':
+        if (target.dataset.diff && ui.stats.tierDiff !== target.dataset.diff) {
+          ui.stats.tierDiff = target.dataset.diff;
+          refreshTierDynamic(false);
+        }
+        break;
+      case 'tier-filter':
+        if (target.dataset.filter && ui.stats.tierFilter !== target.dataset.filter) {
+          ui.stats.tierFilter = target.dataset.filter;
+          refreshTierDynamic(true);
+        }
+        break;
+      case 'tier-open':
+        if (target.dataset.songId && target.dataset.diff) openRecordEditModal(target.dataset.songId, target.dataset.diff);
+        break;
       case 'toggle-favonly': ui.songs.favoriteOnly = !ui.songs.favoriteOnly; applyFilterChange(); break;
       case 'pick-level': openLevelFilterModal(); break;
       case 'reset-filters': resetFilters(); break;

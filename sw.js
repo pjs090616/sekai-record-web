@@ -1,12 +1,13 @@
 /*!
- * 세카이 레코드 — Service Worker (오프라인 지원)
+ * 세카이 레코드 — Service Worker (오프라인 지원 + 항상 최신 우선)
  *
  * 모든 경로를 self.location 기준 상대 경로로 풀기 때문에
  * https://<계정>.github.io/sekai-record-web/ 같은 하위 경로에서도 그대로 동작한다.
- * 정적 파일은 캐시 우선, 한섭 전곡 DB(songs_kr.json)는 최신 우선(실패 시 캐시)으로 응답한다.
+ * v1.5.5 부터 페이지(index.html)와 앱 셸(JS · CSS · 아이콘 · 데이터)은 네트워크 우선(실패 시 캐시)이라
+ * 새 버전을 올린 뒤에는 새로고침 한 번이면 바로 최신 버전이 뜬다. (오프라인에선 캐시로 그대로 동작)
  * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.5.4';
+const VERSION = 'v1.5.5';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 
@@ -53,6 +54,17 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/** 네트워크에서 최신을 받아 온다 (브라우저 HTTP 캐시에 묵은 사본이 있어도 서버에 다시 확인). */
+function fetchFresh(url) {
+  return fetch(new Request(url, { cache: 'no-cache', credentials: 'same-origin' }));
+}
+
+function putCache(req, res) {
+  if (!res || !res.ok) return;
+  const copy = res.clone();
+  caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -68,22 +80,23 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.indexOf(SCOPE_URL.pathname) !== 0) return; // 이 앱의 범위(scope) 밖
 
-  // 1) 페이지 이동(HTML): 캐시 우선 → 없으면 네트워크 → 그래도 실패하면 캐시된 index.html
+  // 1) 페이지 이동(HTML): 네트워크 우선(최신 index.html) → 실패(오프라인)하면 캐시된 index.html
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
-      const cached = await caches.match(INDEX_URL);
-      const network = fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(INDEX_URL, copy)).catch(() => {});
+      try {
+        const fresh = await fetchFresh(req.url);
+        if (fresh && fresh.ok) {
+          putCache(INDEX_URL, fresh);
+          return fresh;
         }
-        return res;
-      }).catch(() => null);
-      if (cached) return cached;
-      const fresh = await network;
-      if (fresh) return fresh;
-      const root = await caches.match(ROOT_URL);
-      return root || Response.error();
+        const cached = await caches.match(INDEX_URL) || await caches.match(ROOT_URL);
+        if (cached) return cached;
+        return fresh || Response.error();
+      } catch (e) {
+        const cached = await caches.match(INDEX_URL) || await caches.match(ROOT_URL);
+        if (cached) return cached;
+        return Response.error();
+      }
     })());
     return;
   }
@@ -94,8 +107,7 @@ self.addEventListener('fetch', (event) => {
       try {
         const res = await fetch(req);
         if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(CATALOG_URL, copy)).catch(() => {});
+          putCache(CATALOG_URL, res);
           return res;
         }
         throw new Error('catalog http ' + (res ? res.status : 'error'));
@@ -108,18 +120,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3) 그 밖의 정적 자산(CSS · JS · 아이콘 · manifest): 캐시 우선
+  // 3) 그 밖의 앱 셸(CSS · JS · 아이콘 · manifest · 상수/자켓/메타 JSON):
+  //    네트워크 우선(최신 버전 반영) → 실패(오프라인)하면 캐시
   event.respondWith((async () => {
-    const cached = await caches.match(req, { ignoreSearch: true });
-    if (cached) return cached;
     try {
-      const res = await fetch(req);
+      const res = await fetchFresh(req.url);
       if (res && res.ok && res.type === 'basic') {
-        const copy = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        putCache(req, res);
+        return res;
       }
+      const cached = await caches.match(req, { ignoreSearch: true });
+      if (cached) return cached;
       return res;
     } catch (e) {
+      const cached = await caches.match(req, { ignoreSearch: true });
+      if (cached) return cached;
       return Response.error();
     }
   })());
