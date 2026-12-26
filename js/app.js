@@ -34,7 +34,6 @@
     mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 7l8 6 8-6"/>',
     inbox: '<path d="M4 13l2.4-7.2A2 2 0 0 1 8.3 4.4h7.4a2 2 0 0 1 1.9 1.4L20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5z"/><path d="M4 13h4.6l1.1 2.4h4.6l1.1-2.4H20"/>',
     phone: '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18.5h2"/>',
-    install: '<path d="M12 3v10m0 0l-4-4m4 4l4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/>',
     cloud: '<path d="M7 18h10.5a4 4 0 0 0 .6-7.96A5.5 5.5 0 0 0 7.6 9.02 4.5 4.5 0 0 0 7 18z"/>',
     share: '<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.7M8.2 13.2l7.6 4.7"/>',
     users: '<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1.3a3.2 3.2 0 0 0-2.4-3.1"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/>',
@@ -146,7 +145,6 @@
     tab: 'songs',
     renderedTab: null,
     settingsMessage: '',
-    installPrompt: null,
     scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
     // v1.5.5 통계 탭 보기: 요약 | 서열표 (서열표 난이도 · 달성 필터)
     stats: {
@@ -1961,20 +1959,13 @@
   }
 
   function installTipInner() {
-    var canPrompt = !!ui.installPrompt;
     return '<div class="about-head">' + icon('phone', 18) + '<span class="about-title">홈 화면에 추가하기 (아이폰 · 안드로이드)</span></div>' +
       '<ul class="tip-list">' +
         '<li><b>아이폰 · 아이패드(Safari)</b>: 공유 버튼(↑)을 누르고 <b>홈 화면에 추가</b>를 선택하세요. 홈 화면 아이콘으로 열면 주소창 없이 전체 화면으로 열리고, 한 번 열어 두면 오프라인에서도 기록할 수 있어요.</li>' +
         '<li><b>안드로이드(Chrome)</b>: 오른쪽 위 ⋮ 메뉴에서 <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 선택하세요.</li>' +
         '<li><b>PC(Chrome · Edge)</b>: 주소창 오른쪽의 설치 아이콘을 누르면 앱처럼 설치할 수 있어요.</li>' +
       '</ul>' +
-      (canPrompt ? '<button type="button" class="btn-primary btn-block" data-action="install-app">' + icon('install', 17) + '앱으로 설치</button>' : '') +
       (isStandalone() ? '<p class="hint">지금 홈 화면 앱 모드로 실행 중이에요.</p>' : '');
-  }
-
-  function refreshInstallSection() {
-    var s = $('installTipSection');
-    if (s) s.innerHTML = installTipInner();
   }
 
   function setSettingsMessage(text) {
@@ -2197,14 +2188,6 @@
     } else {
       run();
     }
-  }
-
-  function promptInstall() {
-    var p = ui.installPrompt;
-    if (!p) return;
-    ui.installPrompt = null;
-    try { p.prompt(); } catch (e) { /* 무시 */ }
-    refreshInstallSection();
   }
 
   // ---------------------------------------------------------------- 아바타 · 프로필 사진 (v1.3.0)
@@ -5734,7 +5717,6 @@
       case 'copy-json': copyBackupJson(); break;
       case 'import-json': { var inp = $('importFile'); if (inp) inp.click(); break; }
       case 'resync-db': resyncCatalogAction(); break;
-      case 'install-app': promptInstall(); break;
       // ---- 친구 · 계정 · 공유
       case 'auth-mode': switchAuthMode(target.dataset.mode); break;
       case 'auth-guest': showToast('비회원으로 계속 사용해요.\n기록은 이 기기에 저장되고 모든 기능을 쓸 수 있어요.'); break;
@@ -5836,15 +5818,6 @@
       } catch (e) { /* 무시 */ }
     }
 
-    window.addEventListener('beforeinstallprompt', function (e) {
-      e.preventDefault();
-      ui.installPrompt = e;
-      refreshInstallSection();
-    });
-    window.addEventListener('appinstalled', function () {
-      ui.installPrompt = null;
-      refreshInstallSection();
-    });
   }
 
   // ---------------------------------------------------------------- 한섭 전곡 DB 불러오기 · 시작
