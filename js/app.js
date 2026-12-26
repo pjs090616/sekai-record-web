@@ -163,7 +163,8 @@
       authMessage: '',
       authError: false,
       authUsername: '',
-      authEmail: ''
+      authEmail: '',
+      keepLoggedIn: true
     },
     community: {
       loaded: false,
@@ -1499,7 +1500,7 @@
       '<div class="hero-content">' +
         avatarHtml(p.photoData, p.favoriteUnit, 54, 'hero-avatar') +
         '<div class="hero-text">' +
-          '<div class="hero-name">' + esc(p.nickname || '이치카 팬') + '</div>' +
+          '<div class="hero-name">' + esc(p.nickname || '이치카 팬') + adminTitleBadgeHtml(authUserIsAdmin()) + '</div>' +
           '<div class="hero-line">Lv. ' + p.playerRank + ' · ' + esc(L.unitOf(p.favoriteUnit).label) + '</div>' +
           '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter || '호시노 이치카') + '</div>' +
           (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
@@ -1599,7 +1600,7 @@
         '<textarea class="textarea inquiry-body-input" id="inquiryBodyInput" rows="7" maxlength="' + L.INQUIRY_BODY_MAX + '" placeholder="불편한 점이나 건의할 내용을 적어 주세요. (최대 ' + L.INQUIRY_BODY_MAX + '자)" aria-label="문의 내용"></textarea>' +
         '<label class="field-label inquiry-label" for="inquiryContactInput">회신받을 이메일/아이디 <span class="field-optional">(선택)</span></label>' +
         '<input class="input" id="inquiryContactInput" type="text" maxlength="' + L.INQUIRY_CONTACT_MAX + '" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="예: name@example.com 또는 @아이디" aria-label="회신받을 이메일 또는 아이디" value="' + esc(contact) + '">' +
-        '<div class="caption inquiry-contact-caption">' + (user ? '로그인 중이면 가입한 이메일 또는 @아이디가 자동으로 채워져요. 비워 두어도 문의는 접수돼요.' : '답변을 받을 이메일이나 @아이디를 적어 주세요(선택). 비워 두어도 문의는 접수돼요.') + '</div>' +
+        '<div class="caption inquiry-contact-caption">' + (user ? '로그인 중이고 실제 이메일 계정이면 가입한 이메일이 자동으로 채워져요. 비워 두어도 문의는 접수돼요.' : '답변을 받을 이메일이나 @아이디를 적어 주세요(선택). 비워 두어도 문의는 접수돼요.') + '</div>' +
         '<div class="friend-message inquiry-form-message" id="inquiryFormMessage" role="status" hidden></div>' +
       '</div>' +
       '<div class="modal-actions">' +
@@ -2055,12 +2056,18 @@
 
   // ---------------------------------------------------------------- 커뮤니티 게시판 UI 도우미 (v1.3.0)
 
+  /** v1.5.4 관리자 칭호 배지 — 닉네임 옆에 '관리자' 만 표시한다 (로그인 아이디 @pjs_0616 은 절대 출력하지 않는다) */
+  function adminTitleBadgeHtml(isAdmin) {
+    return isAdmin ? '<span class="admin-title-badge" title="관리자">관리자</span>' : '';
+  }
+
   function categoryClass(cat) {
     switch (cat) {
       case '공지': return 'cat-notice';
       case '이벤트런': return 'cat-event';
       case '자랑': return 'cat-show';
       case '질문': return 'cat-question';
+      case '라이브 팟':
       case '친구모집': return 'cat-friend';
       default: return 'cat-chat';
     }
@@ -2122,7 +2129,7 @@
         avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') +
         '<div class="comment-body">' +
           '<div class="comment-head"><span class="comment-name">' + esc(c.authorNickname) + '</span>' +
-            (c.authorUsername ? '<span class="comment-username">@' + esc(c.authorUsername) + '</span>' : '') +
+            adminTitleBadgeHtml(c.authorIsAdmin) +
             '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
             (canDelete ? '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>' : '') +
           '</div>' +
@@ -2203,6 +2210,16 @@
     try { input.focus(); } catch (e) { /* 무시 */ }
   }
 
+  /** v1.5.4 로그인 상태 유지 체크박스 — 기본 체크(true). 끄면 이 탭을 닫을 때 자동 로그아웃(SESSION) */
+  function authKeepLoggedInHtml(busy) {
+    var checked = ui.friends.keepLoggedIn !== false;
+    return '<label class="auth-keep-row" for="authKeepLoggedIn">' +
+        '<input type="checkbox" id="authKeepLoggedIn" class="auth-keep-check"' + (checked ? ' checked' : '') + (busy ? ' disabled' : '') + '>' +
+        '<span class="auth-keep-text"><span class="auth-keep-title">로그인 상태 유지</span>' +
+          '<span class="auth-keep-sub">끄면 이 탭을 닫을 때 자동으로 로그아웃돼요</span></span>' +
+      '</label>';
+  }
+
   /** 로그인하지 않았을 때: 로그인 / 회원가입 (아이디 또는 이메일 + 비밀번호) — 설정 탭 계정 카드 */
   function authFormInner() {
     var isSignup = ui.friends.authMode === 'signup';
@@ -2234,6 +2251,7 @@
         '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
         passwordFieldHtml('authPasswordInput', 'current-password', busy, '비밀번호');
     }
+    html += authKeepLoggedInHtml(busy);
     html += '<button type="button" class="btn-primary btn-block" id="authSubmitBtn" data-action="auth-submit"' + (busy ? ' disabled' : '') + '>' +
         icon('users', 17) + (busy ? (isSignup ? '가입 중…' : '로그인 중…') : (isSignup ? '회원가입' : '로그인')) + '</button>' +
       '<button type="button" class="btn-outline btn-block auth-guest-btn" data-action="auth-guest"' + (busy ? ' disabled' : '') + '>' + icon('phone', 16) + '비회원으로 계속</button>';
@@ -2287,7 +2305,7 @@
     return '<div class="share-profile-preview">' +
         avatarHtml(p.photoData, p.favoriteUnit, 44) +
         '<div class="share-profile-preview-text">' +
-          '<div class="share-profile-preview-name">' + esc(p.nickname || '이치카 팬') + (user && user.username ? ' <span class="share-profile-preview-user">@' + esc(user.username) + '</span>' : '') + '</div>' +
+          '<div class="share-profile-preview-name">' + esc(p.nickname || '이치카 팬') + '</div>' +
           '<div class="share-profile-preview-sub">Lv. ' + p.playerRank + ' · ' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</div>' +
         '</div>' +
       '</div>';
@@ -2364,7 +2382,7 @@
     return '<button type="button" class="profile-card" data-action="friend-open" data-uid="' + esc(p.uid) + '" aria-label="' + esc(p.nickname) + ' 프로필 보기">' +
         friendAvatarHtml(p.photoData, p.favoriteUnit, 40) +
         '<span class="profile-card-body">' +
-          '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span><span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
+          '<span class="profile-card-top"><span class="profile-name">' + esc(p.nickname) + '</span>' + adminTitleBadgeHtml(p.isAdmin) + '<span class="profile-rank">Lv. ' + p.rank + '</span></span>' +
           '<span class="profile-card-sub"><span class="unit-dot" style="background:' + u.color + '"></span>' + esc(u.label) + (p.favoriteCharacter ? ' · ' + esc(p.favoriteCharacter) : '') + '</span>' +
           '<span class="profile-card-stats">AP ' + p.stats.apCount + ' · FC ' + p.stats.fcCount + ' · 클리어 ' + p.stats.clearCount + ' <span class="profile-card-sep">·</span> 기록 ' + p.records.length + '채보</span>' +
           '<span class="profile-card-rating">거병 ' + L.formatNumber(pr.geo) + ' · 문어 ' + L.formatNumber(pr.muneo) + '</span>' +
@@ -2551,7 +2569,7 @@
   // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
 
   function communityCategories() {
-    // v1.5.3: 전체 · 공지 · 자랑 · 질문 · 잡담 · 친구모집 · 이벤트런
+    // v1.5.4: 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런
     return [{ value: '', label: '전체' }].concat(L.POST_FILTER_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
   }
 
@@ -2612,8 +2630,7 @@
         '<div class="post-card-top">' +
           avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
           '<div class="post-card-author">' +
-            '<div class="post-card-name-row"><span class="post-author-name">' + esc(post.authorNickname) + '</span>' +
-              (post.authorUsername ? '<span class="post-author-username">@' + esc(post.authorUsername) + '</span>' : '') + '</div>' +
+            '<div class="post-card-name-row"><span class="post-author-name">' + esc(post.authorNickname) + '</span>' + adminTitleBadgeHtml(post.authorIsAdmin) + '</div>' +
             '<div class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
               '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></div>' +
           '</div>' +
@@ -2738,8 +2755,7 @@
           '<div class="post-card-top">' +
             avatarHtml(p.authorPhoto, p.authorUnit, 38, 'post-avatar') +
             '<div class="post-card-author">' +
-              '<div class="post-card-name-row"><span class="post-author-name">' + esc(p.authorNickname) + '</span>' +
-                (p.authorUsername ? '<span class="post-author-username">@' + esc(p.authorUsername) + '</span>' : '') + '</div>' +
+              '<div class="post-card-name-row"><span class="post-author-name">' + esc(p.authorNickname) + '</span>' + adminTitleBadgeHtml(p.authorIsAdmin) + '</div>' +
               '<div class="post-card-sub"><span class="post-cat ' + categoryClass(p.category) + '">' + esc(p.category) + '</span>' +
                 '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></div>' +
             '</div>' +
@@ -2832,7 +2848,8 @@
         username: user.username,
         nickname: data.profile.nickname,
         unit: data.profile.favoriteUnit,
-        photoData: data.profile.photoData
+        photoData: data.profile.photoData,
+        isAdmin: authUserIsAdmin()
       }, new Date().toISOString());
       if (!built.ok) {
         state.message = built.error;
@@ -3021,7 +3038,7 @@
       var rec = form.attachedRecord;
       return '<div class="modal-scroll form-body compose-scroll">' +
           '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
-          '<div class="caption">@' + esc(user.username) + ' · ' + esc(data.profile.nickname) + ' 로 올라가요.</div>' +
+          '<div class="caption">' + esc(data.profile.nickname || '이치카 팬') + ' 닉네임으로 올라가요.</div>' +
           '<div class="field-label">카테고리</div>' +
           '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
           (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
@@ -3114,7 +3131,8 @@
         username: user.username,
         nickname: data.profile.nickname,
         unit: data.profile.favoriteUnit,
-        photoData: data.profile.photoData
+        photoData: data.profile.photoData,
+        isAdmin: adminNow
       }, new Date().toISOString(), { isAdmin: adminNow });
       if (!built.ok) {
         form.message = built.error;
@@ -3320,6 +3338,10 @@
     var identifierRaw = usernameEl ? usernameEl.value : '';
     var password = passwordEl ? passwordEl.value : '';
     var password2 = password2El ? password2El.value : '';
+    // v1.5.4: 로그인 상태 유지 체크박스 (기본 체크) — 화면의 체크 상태를 그대로 읽는다
+    var keepEl = $('authKeepLoggedIn');
+    var keepLoggedIn = keepEl ? !!keepEl.checked : (ui.friends.keepLoggedIn !== false);
+    ui.friends.keepLoggedIn = keepLoggedIn;
     var fail = function (text) {
       ui.friends.authBusy = false;
       ui.friends.authMessage = text;
@@ -3338,14 +3360,14 @@
       if (emailProblem) { fail(emailProblem); return; }
       if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
       if (password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
-      call = window.SekaiCloud.signUp(username, email, password);
+      call = window.SekaiCloud.signUp(username, email, password, keepLoggedIn);
     } else {
       var identifier = String(identifierRaw == null ? '' : identifierRaw).trim();
       ui.friends.authUsername = L.parseLoginIdentifier(identifier).value;
       var idProblem = L.loginIdentifierError(identifier);
       if (idProblem) { fail(idProblem); return; }
       if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
-      call = window.SekaiCloud.signIn(identifier, password);
+      call = window.SekaiCloud.signIn(identifier, password, keepLoggedIn);
     }
     ui.friends.authBusy = true;
     ui.friends.authMessage = '';
@@ -3368,10 +3390,9 @@
       ui.friends.authEmail = '';
       ui.friends.authMessage = '';
       ui.friends.authError = false;
-      var uname = (res && res.username) || '';
       ui.friends.cardMessage = isSignup
-        ? ((res && res.indexWarning) || ('@' + uname + ' 계정을 만들었어요. 이제 "내 기록 올리기 (동기화)"로 기록을 올려 보세요.'))
-        : (uname ? '@' + uname + ' 로그인했어요.' : '로그인했어요.');
+        ? ((res && res.indexWarning) || '계정을 만들었어요. 이제 "내 기록 올리기 (동기화)"로 기록을 올려 보세요.')
+        : '로그인했어요.';
       ui.friends.cardError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
       onAuthChanged();
@@ -3400,7 +3421,7 @@
     function inner() {
       return '<div class="modal-head admin-passkey-head">' +
           '<h2 class="form-title">관리자 2차 비밀번호</h2>' +
-          '<div class="admin-passkey-sub">@' + esc((pending && pending.username) || L.ADMIN_USERNAME) + ' 관리자 계정이에요. 로그인을 마치려면 2차 비밀번호를 한 번 더 입력해 주세요.</div>' +
+          '<div class="admin-passkey-sub">관리자 계정이에요. 로그인을 마치려면 2차 비밀번호를 한 번 더 입력해 주세요.</div>' +
         '</div>' +
         '<div class="modal-scroll form-body admin-passkey-body">' +
           '<label class="field-label" for="adminPasskeyInput">2차 비밀번호</label>' +
@@ -3438,7 +3459,7 @@
       if (done) return;
       done = true;
       closeModal(entry);
-      ui.friends.cardMessage = '@' + ((res && res.username) || L.ADMIN_USERNAME) + ' 관리자로 로그인했어요.';
+      ui.friends.cardMessage = '관리자로 로그인했어요.';
       ui.friends.cardError = false;
       applyAuthDone('', false);
     }
@@ -3855,7 +3876,7 @@
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
           '<div class="hero-text">' +
-            '<div class="hero-name friend-hero-name">' + esc(p.nickname) + '</div>' +
+            '<div class="hero-name friend-hero-name">' + esc(p.nickname) + adminTitleBadgeHtml(p.isAdmin) + '</div>' +
             '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
             (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
             (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
@@ -4460,10 +4481,11 @@
     });
     $('screen').addEventListener('click', onScreenClick);
 
-    // 프로필 사진 파일 선택 (프로필 → 프로필 사진)
+    // 프로필 사진 파일 선택 (프로필 → 프로필 사진) · v1.5.4 로그인 상태 유지 체크박스
     $('screen').addEventListener('change', function (e) {
       var t = e.target;
       if (t && t.classList && t.classList.contains('photo-file-input')) handlePhotoInput(t);
+      if (t && t.id === 'authKeepLoggedIn') ui.friends.keepLoggedIn = !!t.checked;
     });
 
     // 아바타 사진을 불러오지 못하면 유닛 색 + 별 엠블럼으로, 자켓을 못 불러오면 유닛 색 그라디언트로 아래 룦아 준다 (error 는 캡처 단계에서만 잡힌다)

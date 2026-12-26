@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.3';
+  var APP_VERSION = '1.5.4';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -34,12 +34,18 @@
   var PHOTO_RETRY_QUALITY = 0.55;
   /** 사진 문자열(data URL) 글자 수 상한 (약 45KB · Android v1.3 과 동일) */
   var MAX_PHOTO_CHARS = 60000;
-  /** 커뮤니티 게시판 카테고리 (Android v1.3 과 동일) */
-  var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '친구모집'];
+  /** 커뮤니티 게시판 카테고리 (v1.5.4: '친구모집' → '라이브 팟' 이름 변경) */
+  var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '라이브 팟'];
   /** v1.5.3 관리자 전용 공지 카테고리 (Android v1.5.3 과 동일 · 규칙 isAdmin() 만 만들기 허용) */
   var NOTICE_CATEGORY = '공지';
-  /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 친구모집 · 이벤트런 */
-  var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '친구모집', '이벤트런'];
+  /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 */
+  var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '라이브 팟', '이벤트런'];
+  /** v1.5.4 하위 호환: 예전에 저장된 '친구모집' 글은 '라이브 팟'으로 읽어 화면에 보여 준다 (새로 저장은 '라이브 팟'만) */
+  var LEGACY_POST_CATEGORY_MAP = { '친구모집': '라이브 팟' };
+  function normalizePostCategory(category) {
+    var c = String(category == null ? '' : category);
+    return LEGACY_POST_CATEGORY_MAP[c] || c;
+  }
   var MAX_POST_TITLE = 60;
   var MAX_POST_BODY = 1000;
   var MAX_POST_COMMENT = 400;
@@ -1708,7 +1714,10 @@
     var profile = (data && data.profile) || defaultProfile();
     var code = normalizeShareCode(opts.shareCode || '');
     return {
-      username: normalizeUsername(opts.username || '').slice(0, 20),
+      // v1.5.4: 로그인 아이디(@username)를 공유 문서에 넣지 않는다 (기존 스키마 키는 호환을 위해 빈 문자열로 유지)
+      username: '',
+      // v1.5.4: 관리자 칭호 배지 표시용 — 로그인 아이디 대신 이 boolean 만 저장한다
+      isAdmin: opts.isAdmin === true,
       shareCode: isValidShareCode(code) ? code : '',
       nickname: String(profile.nickname == null ? '' : profile.nickname).trim().slice(0, 20) || '이치카 팬',
       rank: clamp(Math.trunc(Number(profile.playerRank) || 0), 0, 9999),
@@ -1811,7 +1820,10 @@
     }
     return {
       uid: optString(o, 'uid').slice(0, 80),
-      username: normalizeUsername(optString(o, 'username')).slice(0, 20),
+      // v1.5.4: 예전 문서에 남아 있는 username(@아이디)은 읽을 때 무시한다
+      // 대신 관리자 칭호 배지용 isAdmin 불리언만 읽는다 (새 문서의 isAdmin 또는 옛 문서의 username == pjs_0616)
+      username: '',
+      isAdmin: optBoolean(o, 'isAdmin', false) === true || normalizeUsername(optString(o, 'username')) === ADMIN_USERNAME,
       shareCode: normalizeShareCode(optString(o, 'shareCode')),
       nickname: optString(o, 'nickname').trim().slice(0, 20) || '이름 없는 친구',
       rank: clamp(optInt(o, 'rank', 1), 0, 9999),
@@ -2248,7 +2260,10 @@
     var now = nowIso || new Date().toISOString();
     var doc = {
       authorUid: uid,
-      authorUsername: normalizeUsername(author.username || '').slice(0, 20),
+      // v1.5.4: 작성자 표시에는 로그인 아이디(@username)를 저장하지 않는다 (키는 호환을 위해 빈 문자열로 유지)
+      authorUsername: '',
+      // v1.5.4: 관리자 칭호 배지 표시용 boolean (관리자만 true)
+      authorIsAdmin: admin === true,
       authorNickname: String(author.nickname == null ? '' : author.nickname).trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
       authorUnit: unitFromName(author.unit),
       authorPhoto: sanitizePhotoData(author.photoData),
@@ -2284,7 +2299,9 @@
       ok: true,
       doc: {
         authorUid: uid,
-        authorUsername: normalizeUsername(author.username || '').slice(0, 20),
+        // v1.5.4: 댓글 작성자 표시에도 로그인 아이디(@username)를 저장하지 않는다
+        authorUsername: '',
+        authorIsAdmin: author.isAdmin === true,
         authorNickname: String(author.nickname == null ? '' : author.nickname).trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
         authorUnit: unitFromName(author.unit),
         authorPhoto: sanitizePhotoData(author.photoData),
@@ -2298,7 +2315,8 @@
   /** 화면에 그릴 수 있도록 게시글 문서를 안전하게 다듬는다. 잘못된 문서면 null. */
   function parsePost(o, id) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-    var category = optString(o, 'category');
+    // v1.5.4: 예전 '친구모집' 글은 '라이브 팟'으로 보여 주고, 알 수 없는 값만 '잡담'으로
+    var category = normalizePostCategory(optString(o, 'category'));
     if (!isKnownPostCategory(category)) category = '잡담';
     var attached = null;
     if (o.attachedRecord && typeof o.attachedRecord === 'object' && !Array.isArray(o.attachedRecord)) {
@@ -2310,10 +2328,16 @@
     }
     var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
     var createdAt = parseSharedTime(o.createdAt);
+    // v1.5.4: 관리자 칭호 배지 — 새 authorIsAdmin 불리언 · 공지 글 · 옛 문서의 authorUsername(pjs_0616)
+    var authorIsAdmin = optBoolean(o, 'authorIsAdmin', false) === true
+      || category === NOTICE_CATEGORY
+      || normalizeUsername(optString(o, 'authorUsername')) === ADMIN_USERNAME;
     return {
       id: docId,
       authorUid: optString(o, 'authorUid').slice(0, 128),
-      authorUsername: normalizeUsername(optString(o, 'authorUsername')).slice(0, 20),
+      // v1.5.4: 예전 글에 저장된 authorUsername(@아이디)은 읽을 때 무시한다
+      authorUsername: '',
+      authorIsAdmin: authorIsAdmin,
       authorNickname: optString(o, 'authorNickname').trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
       authorUnit: unitFromName(optString(o, 'authorUnit')),
       authorPhoto: sanitizePhotoData(o.authorPhoto),
@@ -2338,7 +2362,9 @@
     return {
       id: docId,
       authorUid: optString(o, 'authorUid').slice(0, 128),
-      authorUsername: normalizeUsername(optString(o, 'authorUsername')).slice(0, 20),
+      // v1.5.4: 예전 댓글에 저장된 authorUsername(@아이디)은 읽을 때 무시한다
+      authorUsername: '',
+      authorIsAdmin: optBoolean(o, 'authorIsAdmin', false) === true || normalizeUsername(optString(o, 'authorUsername')) === ADMIN_USERNAME,
       authorNickname: optString(o, 'authorNickname').trim().slice(0, MAX_AUTHOR_NICKNAME) || '이름 없는 유저',
       authorUnit: unitFromName(optString(o, 'authorUnit')),
       authorPhoto: sanitizePhotoData(o.authorPhoto),
@@ -2458,24 +2484,26 @@
     return inquiryTitleError(fields.title) || inquiryBodyError(fields.body);
   }
 
-  /** 문의 작성자 표시 이름: 프로필 닉네임 → @아이디 → 비회원 */
-  function inquiryAuthorName(nickname, username) {
+  /**
+   * 문의 작성자 표시 이름 (v1.5.4): 프로필 닉네임 → 회원 → 비회원.
+   * 로그인 아이디(@username)는 절대 표시 이름으로 쓰지 않는다.
+   */
+  function inquiryAuthorName(nickname, username, uid) {
     var nick = String(nickname == null ? '' : nickname).trim();
     if (nick) return nick.slice(0, MAX_AUTHOR_NICKNAME);
-    var uname = normalizeUsername(username || '');
-    return uname ? '@' + uname : '비회원';
+    var signedIn = !!normalizeUsername(username || '') || (!!uid && String(uid).trim() !== '' && String(uid).trim() !== 'guest');
+    return signedIn ? '회원' : '비회원';
   }
 
   /**
-   * 문의 회신처 기본값 (로그인 중일 때만): 실제 이메일 → @아이디.
-   * 구계정의 합성 이메일(@sekai-record.app)은 화면에 내보내지 않고 @아이디를 쓴다.
+   * 문의 회신처 기본값 (v1.5.4): 실제 이메일 계정일 때만 이메일을 채운다.
+   * 구계정의 합성 이메일(@sekai-record.app)에서 @아이디를 자동으로 채우지 않는다 (빈 값).
    */
   function inquiryDefaultContact(user) {
     if (!user) return '';
     var email = normalizeEmail(user.email || '');
     if (email && !isLegacyEmail(email)) return email;
-    var uname = normalizeUsername(user.username || '');
-    return uname ? '@' + uname : '';
+    return '';
   }
 
   /**
@@ -2493,7 +2521,7 @@
       body: String(fields.body).trim().slice(0, INQUIRY_BODY_MAX),
       status: INQUIRY_STATUS_OPEN,
       authorUid: uid,
-      authorName: inquiryAuthorName(author.nickname, author.username),
+      authorName: inquiryAuthorName(author.nickname, author.username, uid),
       contact: String(fields.contact == null ? '' : fields.contact).trim().slice(0, INQUIRY_CONTACT_MAX),
       platform: INQUIRY_PLATFORM_WEB,
       appVersion: APP_VERSION,
@@ -2515,16 +2543,24 @@
     var docId = String(id == null ? '' : id).slice(0, 128) || optString(o, 'id').slice(0, 128);
     var status = optString(o, 'status').trim().toLowerCase() === INQUIRY_STATUS_DONE ? INQUIRY_STATUS_DONE : INQUIRY_STATUS_OPEN;
     var createdAt = parseSharedTime(o.createdAt);
+    var appVersion = optString(o, 'appVersion').trim().slice(0, 20);
+    // v1.5.4: 예전 문의 문서의 작성자 표시 이름에 남은 '@아이디'는 '회원'으로 가린다
+    var rawAuthorName = optString(o, 'authorName').trim();
+    var authorName = rawAuthorName.charAt(0) === '@' ? '회원' : (rawAuthorName.slice(0, MAX_AUTHOR_NICKNAME + 32) || '비회원');
+    // v1.5.4 이전 버전이 합성 이메일 계정에 자동으로 채워 넣던 '@아이디' 회신처는 숨긴다.
+    // (v1.5.4 부터는 사용자가 직접 적은 값만 저장하므로 그대로 보여 준다)
+    var contact = optString(o, 'contact').trim().slice(0, INQUIRY_CONTACT_MAX);
+    if (contact.charAt(0) === '@' && appVersion !== APP_VERSION) contact = '';
     return {
       id: docId,
       title: optString(o, 'title').trim().slice(0, INQUIRY_TITLE_MAX) || '(제목 없음)',
       body: optString(o, 'body').slice(0, INQUIRY_BODY_MAX),
       status: status,
       authorUid: optString(o, 'authorUid').slice(0, 128),
-      authorName: optString(o, 'authorName').trim().slice(0, MAX_AUTHOR_NICKNAME + 32) || '비회원',
-      contact: optString(o, 'contact').trim().slice(0, INQUIRY_CONTACT_MAX),
+      authorName: authorName,
+      contact: contact,
       platform: optString(o, 'platform').trim().toLowerCase() || INQUIRY_PLATFORM_WEB,
-      appVersion: optString(o, 'appVersion').trim().slice(0, 20),
+      appVersion: appVersion,
       adminNote: optString(o, 'adminNote').trim().slice(0, INQUIRY_NOTE_MAX),
       createdAt: createdAt,
       updatedAt: parseSharedTime(o.updatedAt) || createdAt
@@ -2785,6 +2821,8 @@
     hasPhotoData: hasPhotoData,
 
     isValidPostCategory: isValidPostCategory,
+    normalizePostCategory: normalizePostCategory,
+    LEGACY_POST_CATEGORY_MAP: LEGACY_POST_CATEGORY_MAP,
     isNoticeCategory: isNoticeCategory,
     isKnownPostCategory: isKnownPostCategory,
     postCategoryChoices: postCategoryChoices,

@@ -55,6 +55,9 @@
   var SDK_TIMEOUT_MS = 12000;
 
   var META_KEY = 'sekai_share_meta_v1';
+  // v1.5.4: '로그인 상태 유지' OFF(SESSION)로 로그인했을 때 이 탭에서만 쓰는 표시 (sessionStorage → 탭을 닫으면 사라짐)
+  //   { uid, adminVerified: boolean } — 관리자 2차 비밀번호 평문은 절대 저장하지 않는다
+  var TAB_SESSION_KEY = 'sekai_auth_tab_session_v1';
   var COLLECTION = 'profiles';
   var POSTS_COLLECTION = 'posts';
   var COMMENTS_SUB = 'comments';
@@ -155,7 +158,53 @@
   // ---------------------------------------------------------------- 로컬 공유 설정 (localStorage)
 
   function defaultMeta() {
-    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '', email: '', adminPasskeyVerified: false };
+    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '', email: '', adminPasskeyVerified: false, keepLoggedIn: true };
+  }
+
+  // v1.5.4 이 탭 전용 로그인 표시 (sessionStorage). 탭을 닫으면 자동으로 사라진다.
+  function readTabSession() {
+    try {
+      if (!global.sessionStorage) return null;
+      var raw = global.sessionStorage.getItem(TAB_SESSION_KEY);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+      return { uid: typeof o.uid === 'string' ? o.uid : '', adminVerified: o.adminVerified === true };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function writeTabSession(uid, adminVerified) {
+    try {
+      if (!global.sessionStorage) return;
+      if (!uid) { global.sessionStorage.removeItem(TAB_SESSION_KEY); return; }
+      global.sessionStorage.setItem(TAB_SESSION_KEY, JSON.stringify({ uid: String(uid), adminVerified: adminVerified === true }));
+    } catch (e) { /* 저장 공간을 못 쓰면 이번 탭에서만 유지 */ }
+  }
+
+  function clearTabSession() { writeTabSession('', false); }
+
+  /** v1.5.4 관리자 2차 비밀번호 통과 표시를 keepLoggedIn 에 맞는 저장소에서 읽는다.
+   *  ON(localStorage 메타) → adminPasskeyVerified / OFF(sessionStorage) → 이 탭의 adminVerified */
+  function adminVerifiedFromStorage(m, uid) {
+    if (!m || !uid || m.uid !== uid) return false;
+    if (m.keepLoggedIn !== false) return m.adminPasskeyVerified === true;
+    var tab = readTabSession();
+    return !!(tab && tab.uid === uid && tab.adminVerified === true);
+  }
+
+  /** v1.5.4 로그인 전 실행: 체크 ON → Firebase Persistence.LOCAL(새로고침·탭 닫아도 유지), OFF → SESSION(탭 닫으면 자동 로그아웃) */
+  function setAuthPersistence(f, keepLoggedIn) {
+    if (!f || !f.auth || typeof f.auth.setPersistence !== 'function') return Promise.resolve(false);
+    var g = global.firebase;
+    var P = g && g.auth && g.auth.Auth && g.auth.Auth.Persistence;
+    var target = P ? (keepLoggedIn ? P.LOCAL : P.SESSION) : (keepLoggedIn ? 'local' : 'session');
+    try {
+      return Promise.resolve(f.auth.setPersistence(target)).then(function () { return true; }, function () { return false; });
+    } catch (e) {
+      return Promise.resolve(false);
+    }
   }
 
   function readMetaRaw() {
@@ -188,6 +237,7 @@
     m.username = typeof o.username === 'string' ? o.username : '';
     m.email = typeof o.email === 'string' ? o.email : '';
     m.adminPasskeyVerified = o.adminPasskeyVerified === true;
+    m.keepLoggedIn = o.keepLoggedIn !== false;
     return m;
   }
 
@@ -202,6 +252,7 @@
     if (typeof p.username === 'string') m.username = p.username;
     if (typeof p.email === 'string') m.email = p.email;
     if (typeof p.adminPasskeyVerified === 'boolean') m.adminPasskeyVerified = p.adminPasskeyVerified;
+    if (typeof p.keepLoggedIn === 'boolean') m.keepLoggedIn = p.keepLoggedIn;
     return writeMeta(m);
   }
 
@@ -386,7 +437,8 @@
     if (!u) return false;
     if (adminGate.verified) return true;
     var m = getMeta();
-    if (m.uid === u.uid && m.adminPasskeyVerified === true && isAdminEmailInput(m.email || u.email || '')) {
+    // v1.5.4: keepLoggedIn ON → localStorage 메타, OFF → 이 탭의 sessionStorage 에서 검증 통과 여부를 읽는다
+    if (isAdminEmailInput(u.email || m.email || '') && adminVerifiedFromStorage(m, u.uid)) {
       adminGate.verified = true;
       adminGate.pending = false;
       return true;
@@ -414,7 +466,12 @@
       };
     }
     if (m.uid && (m.username || m.email)) {
-      var metaAdmin = isAdminEmailInput(m.email) && m.adminPasskeyVerified === true;
+      // v1.5.4: 로그인 상태 유지 OFF(SESSION)로 로그인했으면 같은 탭에 세션 표시가 있을 때만 로그인으로 본다
+      if (m.keepLoggedIn === false) {
+        var tab = readTabSession();
+        if (!tab || tab.uid !== m.uid) return null;
+      }
+      var metaAdmin = isAdminEmailInput(m.email) && adminVerifiedFromStorage(m, m.uid);
       return { uid: m.uid, username: m.username, email: m.email, isAdmin: metaAdmin };
     }
     return null;
@@ -428,9 +485,17 @@
     var email = normalizeEmailInput((user && user.email) || '');
     var uname = syntheticUsernameFromEmail(email) || normalizeUsernameInput(username || '') || m.username || '';
     var adminBase = isAdminEmailInput(email);
-    var verified = adminBase && (!!(opts && opts.adminPasskeyVerified === true)
-      || (!adminGate.pending && m.uid === uid && m.adminPasskeyVerified === true));
-    var patch = { uid: uid, username: uname, email: email, adminPasskeyVerified: verified };
+    var keep = (opts && typeof opts.keepLoggedIn === 'boolean') ? opts.keepLoggedIn : (m.keepLoggedIn !== false);
+    var verified = adminBase && (
+      !!(opts && opts.adminPasskeyVerified === true)
+      || (!adminGate.pending && adminVerifiedFromStorage(m, uid))
+    );
+    var patch = {
+      uid: uid, username: uname, email: email,
+      // keepLoggedIn OFF 면 localStorage 에는 통과 표시를 남기지 않는다 (이 탭의 sessionStorage 에만)
+      adminPasskeyVerified: adminBase && verified && keep,
+      keepLoggedIn: keep
+    };
     if (m.uid && uid && m.uid !== uid) {
       patch.shareCode = '';
       patch.shared = false;
@@ -438,6 +503,8 @@
       patch.lastSyncedAt = 0;
     }
     patchMeta(patch);
+    if (keep) writeTabSession('', false);
+    else writeTabSession(uid, adminBase && verified);
     adminGate.verified = verified;
     if (verified) adminGate.pending = false;
     return { uid: uid, username: uname, email: email, isAdmin: adminBase && verified };
@@ -496,7 +563,8 @@
    *   3) accountIndex/{아이디} = { uid, loginId, email, createdAt }
    *   4) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
    */
-  function signUp(username, email, password) {
+  function signUp(username, email, password, keepLoggedIn) {
+    var keep = keepLoggedIn !== false;
     var uname = normalizeUsernameInput(username);
     if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
     var realEmail = normalizeEmailInput(email);
@@ -507,7 +575,11 @@
     }
     if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
     return loadSdk().then(function (f) {
-      return accountIndexRef(f, uname).get().then(function (snap) {
+      // v1.5.4: 가입 직후 로그인도 체크박스에 맞는 Persistence 로 (ON LOCAL · OFF SESSION)
+      return setAuthPersistence(f, keep).then(function () {
+        patchMeta({ keepLoggedIn: keep });
+        return accountIndexRef(f, uname).get();
+      }).then(function (snap) {
         if (snap && snap.exists) throw makeError('username-taken', '이미 사용 중인 아이디예요.');
         return f.auth.createUserWithEmailAndPassword(realEmail, password);
       }).then(function (cred) {
@@ -537,7 +609,8 @@
    * v1.5.0 로그인: 입력값에 '@'가 있으면 이메일 그대로,
    * 없으면 아이디로 보고 accountIndex/{아이디} → 이메일, 없으면 구계정 합성 이메일({아이디}@sekai-record.app)로 로그인.
    */
-  function signIn(identifier, password) {
+  function signIn(identifier, password, keepLoggedIn) {
+    var keep = keepLoggedIn !== false;
     var raw = String(identifier == null ? '' : identifier).trim();
     var p = parseLoginInput(raw);
     if (p.kind === 'username' && !isValidUsernameInput(p.value)) {
@@ -562,14 +635,18 @@
         });
       }
       return emailPromise.then(function (email) {
+        // v1.5.4: Firebase 로그인 직전에 체크박스에 맞는 Persistence 설정 (ON LOCAL · OFF SESSION)
+        return setAuthPersistence(f, keep).then(function () {
         var targetEmailCheck = normalizeEmailInput(email);
         var adminTarget = isAdminEmailInput(targetEmailCheck);
+        patchMeta({ keepLoggedIn: keep });
         if (adminTarget) {
           // v1.5.3 관리자: Firebase 비밀번호 인증은 하되, 2차 비밀번호를 통과하기 전에는 로그인 완료로 치지 않는다.
           adminGate.pending = true;
           adminGate.verified = false;
           adminGate.fails = 0;
           patchMeta({ adminPasskeyVerified: false });
+          clearTabSession();
         }
         return f.auth.signInWithEmailAndPassword(email, password).then(function (cred) {
           var user = (cred && cred.user) || f.auth.currentUser;
@@ -588,6 +665,7 @@
             return applyAccountMeta(user, uname);
           });
         }).then(function (res) { notifyAuthChange(); return res; });
+        });
       });
     }).catch(function (err) {
       if (adminGate.pending) { adminGate.pending = false; adminGate.fails = 0; }
@@ -647,6 +725,7 @@
       return f.auth.signOut();
     }).catch(function () { /* 이미 로그아웃됐거나 SDK 를 못 불러도 아래 초기화는 진행 */ }).then(function () {
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
+      clearTabSession();
       notifyAuthChange();
       return true;
     });
@@ -713,6 +792,7 @@
       return f.auth.signOut();
     }).then(function () {
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
+      clearTabSession();
       notifyAuthChange();
       return true;
     }).catch(function (err) {
@@ -725,11 +805,19 @@
     var m = getMeta();
     if (!m.uid && !m.username) return Promise.resolve(null);
     return loadSdk().then(function (f) {
-      var u = f.auth.currentUser;
-      if (u) return applyAccountMeta(u, m.username);
-      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
-      notifyAuthChange();
-      return null;
+      // v1.5.4: 새로고침 직후에는 Firebase Auth 가 저장된 세션(LOCAL · SESSION)을 복원하기 전일 수 있어서
+      // authStateReady() 를 기다린 뒤 currentUser 를 읽는다 (기다리지 않으면 로그인이 풀려 버린다)
+      var ready = (typeof f.auth.authStateReady === 'function') ? f.auth.authStateReady() : Promise.resolve();
+      return Promise.resolve(ready).then(function () {
+        var u = f.auth.currentUser;
+        if (u) return applyAccountMeta(u, m.username);
+        adminGate.pending = false;
+        adminGate.verified = false;
+        patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
+        clearTabSession();
+        notifyAuthChange();
+        return null;
+      });
     }).catch(function () {
       return currentUser();
     });
@@ -810,6 +898,8 @@
           var profile = L.buildSharedProfile(data, {
             // 합성 이메일 계정이면 아이디 부분, 실제 이메일 계정이면 로그인할 때 저장한 아이디(meta.username)
             username: syntheticUsernameFromEmail(user.email) || meta.username || usernameFromEmail(user.email) || '',
+            // v1.5.4: 관리자 칭호 배지용 boolean — 로그인 아이디 대신 isAdmin 만 공유 문서에 넣는다
+            isAdmin: isAdminEmailInput(user.email || ''),
             shareCode: finalCode,
             isPublic: isPublic,
             updatedAt: new Date().toISOString()
@@ -1238,6 +1328,7 @@
     FIREBASE_CONFIG: FIREBASE_CONFIG,
     SDK_VERSION: SDK_VERSION,
     META_KEY: META_KEY,
+    TAB_SESSION_KEY: TAB_SESSION_KEY,
     COLLECTION: COLLECTION,
     POSTS_COLLECTION: POSTS_COLLECTION,
     EMAIL_DOMAIN: EMAIL_DOMAIN,

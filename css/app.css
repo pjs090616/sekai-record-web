@@ -1160,6 +1160,29 @@ html[data-theme="light"] .modal-backdrop { background: rgba(16, 32, 58, 0.4); }
   background: transparent;
 }
 .auth-tab.selected { background: var(--hi); color: var(--on-hi); }
+/* v1.5.4 로그인 상태 유지 체크박스 (기본 체크) */
+.auth-keep-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 10px 0 12px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--hi-soft);
+  cursor: pointer;
+  user-select: none;
+}
+.auth-keep-check {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--hi);
+  cursor: pointer;
+}
+.auth-keep-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.auth-keep-title { font-size: 13px; font-weight: 700; color: var(--ink); }
+.auth-keep-sub { font-size: 11px; color: var(--sub); line-height: 1.35; }
 #myShareCard .field-label { margin-top: 4px; }
 #myShareCard .caption { margin-top: 2px; }
 
@@ -2021,9 +2044,26 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
   white-space: nowrap;
 }
 
+/* v1.5.4 관리자 칭호 배지 — 닉네임 옆 '관리자' (공개 UI 에서도 표시 · 로그인 아이디는 출력하지 않음) */
+.admin-title-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.5;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
 /* 관리자 삭제 버튼 (글 · 댓글 · 프로필) */
-.admin-delete-btn { color: var(--danger); border-color: var(--danger); font-weight: 700; }
-.admin-comment-delete { font-weight: 800; }
+.admin-delete-btn { color: var(--danger); border-color: var(--danger); font-weight: 700; }.admin-comment-delete { font-weight: 800; }
 .admin-profile-delete { font-size: 13.5px; padding-left: 8px; padding-right: 8px; }
 
 /* 아이디 / 비밀번호 찾기 모달 */
