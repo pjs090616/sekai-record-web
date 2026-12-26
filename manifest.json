@@ -9,8 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0D1B2A",
-  "theme_color": "#0D1B2A",
+  "background_color": "#F3FAFE",
+  "theme_color": "#F3FAFE",
   "categories": ["entertainment", "utilities"],
   "icons": [
     {

@@ -1555,7 +1555,7 @@
       '<div class="theme-grid">' + swatches + '</div>' +
       '<div class="field-label">화면 모드</div>' +
       '<div class="mode-row">' + modes + '</div>' +
-      '<div class="caption" style="margin-top:2px">기본값은 별하늘 블루의 다크 모드예요.</div>';
+      '<div class="caption" style="margin-top:2px">기본값은 라이트 모드예요. 언제든 시스템 · 다크로 바꿀 수 있어요.</div>';
   }
 
   function refreshThemeSection() {

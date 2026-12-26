@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.1';
+  var APP_VERSION = '1.5.2';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -201,8 +201,9 @@
     return STATUS_BY_NAME[name] ? name : 'NONE';
   }
 
+  /** v1.5.2: 저장된 값이 없거나 알 수 없으면 기본은 라이트 모드. (저장된 DARK/LIGHT/SYSTEM 은 그대로 유지) */
   function appearanceFromName(name) {
-    return APPEARANCE_BY_NAME[name] ? name : 'DARK';
+    return APPEARANCE_BY_NAME[name] ? name : 'LIGHT';
   }
 
   function statusLabel(name) {
@@ -210,7 +211,7 @@
   }
 
   function appearanceLabel(name) {
-    return (APPEARANCE_BY_NAME[name] || APPEARANCE_BY_NAME.DARK).label;
+    return (APPEARANCE_BY_NAME[name] || APPEARANCE_BY_NAME.LIGHT).label;
   }
 
   function sortLabel(name) {
@@ -226,7 +227,8 @@
   }
 
   function defaultSettings() {
-    return { themeUnit: 'LEO_NEED', appearance: 'DARK' };
+    /** v1.5.2: 신규 방문(초기) 기본 화면 모드는 라이트 모드. */
+    return { themeUnit: 'LEO_NEED', appearance: 'LIGHT' };
   }
 
   /** 난이도 기록 하나. 값이 없는 항목은 null 로 둔다. */

@@ -1,21 +1,21 @@
 /*!
  * 세카이 레코드 — 웹앱(PWA) 스타일
  * 색상 값은 app.js 의 applyTheme() 이 유닛 테마·화면 모드에 맞춰 :root CSS 변수로 덮어쓴다.
- * 여기 적힌 :root 값은 첫 페인트용 기본값(Leo/need · 다크)이다.
+ * 여기 적힌 :root 값은 첫 페인트용 기본값(Leo/need · 라이트, v1.5.2)이다.
  */
 
 :root {
-  --bg: #0D1B2A;
-  --surface: #1A2836;
-  --card: #202D3B;
-  --ink: #EAF3FF;
-  --sub: #A3A8AE;
-  --line: #36424E;
-  --hi: #74C8F7;
-  --hi-soft: rgba(51, 170, 238, 0.24);
-  --hi-end: rgba(116, 200, 247, 0.8);
-  --on-hi: #07121E;
-  --track: #2C3946;
+  --bg: #F3FAFE;
+  --surface: #FFFFFF;
+  --card: #FFFFFF;
+  --ink: #10203A;
+  --sub: #566B85;
+  --line: #D8DBDD;
+  --hi: #33AAEE;
+  --hi-soft: rgba(51, 170, 238, 0.16);
+  --hi-end: rgba(51, 170, 238, 0.8);
+  --on-hi: #FFFFFF;
+  --track: #E7E8EA;
   --accent: #33AAEE;
   --accent-soft: #74C8F7;
   --deep: #0D1B2A;
@@ -23,28 +23,28 @@
   --g2: #17527F;
   --g3: #33AAEE;
 
-  --diff-easy: #4ADE80;
-  --diff-normal: #5AB0FF;
-  --diff-hard: #FFC04D;
-  --diff-expert: #FF6B85;
-  --diff-master: #C08BFF;
-  --diff-append: #FF7BC0;
-  --diff-easy-bg: rgba(74, 222, 128, 0.18);
-  --diff-normal-bg: rgba(90, 176, 255, 0.18);
-  --diff-hard-bg: rgba(255, 192, 77, 0.18);
-  --diff-expert-bg: rgba(255, 107, 133, 0.18);
-  --diff-master-bg: rgba(192, 139, 255, 0.18);
-  --diff-append-bg: rgba(255, 123, 192, 0.18);
+  --diff-easy: #1E9E55;
+  --diff-normal: #1F7AD1;
+  --diff-hard: #C77A00;
+  --diff-expert: #D9304F;
+  --diff-master: #7E3FC7;
+  --diff-append: #D6398D;
+  --diff-easy-bg: rgba(30, 158, 85, 0.18);
+  --diff-normal-bg: rgba(31, 122, 209, 0.18);
+  --diff-hard-bg: rgba(199, 122, 0, 0.18);
+  --diff-expert-bg: rgba(217, 48, 79, 0.18);
+  --diff-master-bg: rgba(126, 63, 199, 0.18);
+  --diff-append-bg: rgba(214, 57, 141, 0.18);
 
-  --st-ap: #FFD24D;
-  --st-fc: #FF7BD5;
-  --st-clear: #5AD68A;
-  --st-none: #A3A8AE;
-  --st-ap-bg: rgba(255, 210, 77, 0.18);
-  --st-fc-bg: rgba(255, 123, 213, 0.18);
-  --st-clear-bg: rgba(90, 214, 138, 0.18);
-  --st-none-bg: rgba(163, 168, 174, 0.18);
-  --danger: #FF6B6B;
+  --st-ap: #B8860B;
+  --st-fc: #C2359B;
+  --st-clear: #1F9E5A;
+  --st-none: #566B85;
+  --st-ap-bg: rgba(184, 134, 11, 0.18);
+  --st-fc-bg: rgba(194, 53, 155, 0.18);
+  --st-clear-bg: rgba(31, 158, 90, 0.18);
+  --st-none-bg: rgba(86, 107, 133, 0.18);
+  --danger: #D9304F;
 
   --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR",
     "Noto Sans CJK KR", "Malgun Gothic", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
