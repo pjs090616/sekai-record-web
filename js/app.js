@@ -1577,25 +1577,11 @@
       '<p class="hint">복원하면 지금 기기의 기록을 백업 내용으로 덮어씁니다.</p>';
   }
 
-  /** 문의 메일 보조 링크(mailto:) — 앱에서 보내지 못했을 때만 쓰는 맨 아래 작은 링크 */
-  function inquiryMailto(title, body, contact) {
-    var p = data.profile;
-    var sender = String(p.nickname || '').trim() || '사용자';
-    var subject = '[세카이 레코드 문의] ' + sender;
-    var text = (title ? String(title) : '') + '\n\n' + (body ? String(body) : '') + '\n\n' +
-      (contact ? '회신처: ' + contact + '\n' : '') + '---\n' +
-      '앱 버전: ' + L.APP_VERSION + ' (웹앱 PWA)\n' +
-      '브라우저: ' + (navigator.userAgent || '알 수 없음') + '\n' +
-      '즐겨찾는 유닛: ' + (L.unitOf(p.favoriteUnit).label || '선택 안 함') + '\n';
-    return 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(text);
-  }
-
-  /** 설정 탭 문의하기 카드 (v1.5.1 — mailto 대신 앱 안 모달을 바로 연다) */
+  /** 설정 탭 문의하기 카드 (v1.5.1 — mailto 대신 앱 안 모달을 바로 연다 · v1.5.3 이메일 주소 문구 제거) */
   function inquirySectionInner() {
     return '<div class="card-title">문의하기</div>' +
-      '<p class="hint">불편한 점이나 건의할 내용을 앱에서 바로 보내 주세요. 확인 후 회신처(또는 가입 이메일)로 안내해 드려요.</p>' +
-      '<button type="button" class="btn-primary btn-block inquiry-open-btn" data-action="inquiry-open">' + icon('mail', 17) + '문의하기</button>' +
-      '<p class="hint">앱에서 보내기 어려우면 이메일(' + esc(L.INQUIRY_EMAIL) + ')로도 받아요.</p>';
+      '<p class="hint">앱 안에서 바로 문의를 남길 수 있어요. 불편한 점이나 건의할 내용을 적어 주시면 확인 후 회신처(또는 가입 이메일)로 안내해 드려요.</p>' +
+      '<button type="button" class="btn-primary btn-block inquiry-open-btn" data-action="inquiry-open">' + icon('mail', 17) + '문의하기</button>';
   }
 
   /** v1.5.1 앱 내 문의하기 모달 — 제목(1~60) · 내용(1~1000) · 회신처(선택) → Firestore inquiries/{id} */
@@ -1619,8 +1605,7 @@
       '<div class="modal-actions">' +
         '<button type="button" class="btn-outline" data-action="inquiry-form-close">취소</button>' +
         '<button type="button" class="btn-primary" id="inquirySubmitBtn" data-action="inquiry-submit">' + icon('mail', 16) + '<span>보내기</span></button>' +
-      '</div>' +
-      '<div class="inquiry-fallback-wrap"><a class="inquiry-mail-fallback" id="inquiryMailFallback" href="' + esc(inquiryMailto('', '', contact)) + '" hidden>이메일(' + esc(L.INQUIRY_EMAIL) + ')로 직접 보내기</a></div>';
+      '</div>';
   }
 
   function openInquiryModal() {
@@ -1638,24 +1623,14 @@
       if (t && tc) tc.textContent = t.value.length + '/' + L.INQUIRY_TITLE_MAX;
       if (b && bc) bc.textContent = b.value.length + '/' + L.INQUIRY_BODY_MAX;
     }
-    /** 안내 메시지. 오류로 전송에 실패했을 때(showFallback)만 맨 아래 이메일 보조 링크를 보여 준다. */
-    function setMessage(text, kind, showFallback) {
+    /** 안내 메시지 (v1.5.3: 이메일 보조 링크 없음 — 실패 시 재시도 안내만) */
+    function setMessage(text, kind) {
       var el = card.querySelector('#inquiryFormMessage');
       if (el) {
         el.hidden = !text;
         el.className = 'friend-message inquiry-form-message' + (text ? (kind === 'error' ? ' is-error' : (kind === 'ok' ? ' is-ok' : '')) : '');
         el.textContent = text || '';
         el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-      }
-      var fb = card.querySelector('#inquiryMailFallback');
-      if (fb) {
-        if (text && kind === 'error' && showFallback) {
-          var t = field('inquiryTitleInput'), b = field('inquiryBodyInput'), c = field('inquiryContactInput');
-          fb.setAttribute('href', inquiryMailto(t ? t.value : '', b ? b.value : '', c ? c.value : ''));
-          fb.hidden = false;
-        } else {
-          fb.hidden = true;
-        }
       }
     }
     function setBusy(next) {
@@ -1683,16 +1658,16 @@
         nickname: data.profile.nickname
       });
       if (!built.ok) {
-        setMessage(built.error, 'error', false);
+        setMessage(built.error, 'error');
         var focusEl = L.inquiryTitleError(title) ? titleEl : bodyEl;
         if (focusEl) { try { focusEl.focus(); } catch (e) { /* 무시 */ } }
         return;
       }
       if (!cloudAvailable()) {
-        setMessage('지금은 문의를 보낼 수 없어요. 잠시 뒤 다시 시도하거나 이메일로 보내 주세요.', 'error', true);
+        setMessage('지금은 문의를 보낼 수 없어요.\n잠시 뒤 다시 시도해 주세요.', 'error');
         return;
       }
-      setMessage('', '', false);
+      setMessage('', '');
       setBusy(true);
       window.SekaiCloud.createInquiry(built.doc).then(function () {
         setBusy(false);
@@ -1700,14 +1675,14 @@
         showToast('문의가 접수됐어요!');
       }, function (err) {
         setBusy(false);
-        setMessage('문의를 보내지 못했어요.\n' + cloudFriendly(err), 'error', true);
+        setMessage('문의를 보내지 못했어요.\n잠시 뒤 다시 시도해 주세요.', 'error');
       });
     }
 
     card.addEventListener('input', function (e) {
       if (e.target && (e.target.id === 'inquiryTitleInput' || e.target.id === 'inquiryBodyInput')) updateCounts();
       var msgEl = card.querySelector('#inquiryFormMessage');
-      if (msgEl && !msgEl.hidden) setMessage('', '', false);
+      if (msgEl && !msgEl.hidden) setMessage('', '');
     });
     card.addEventListener('click', function (e) {
       var a = e.target.closest ? e.target.closest('[data-action]') : null;
@@ -2082,6 +2057,7 @@
 
   function categoryClass(cat) {
     switch (cat) {
+      case '공지': return 'cat-notice';
       case '이벤트런': return 'cat-event';
       case '자랑': return 'cat-show';
       case '질문': return 'cat-question';
@@ -2575,7 +2551,20 @@
   // ------------------------------------------------ 커뮤니티 게시판 (v1.3.0)
 
   function communityCategories() {
-    return [{ value: '', label: '전체' }].concat(L.POST_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
+    // v1.5.3: 전체 · 공지 · 자랑 · 질문 · 잡담 · 친구모집 · 이벤트런
+    return [{ value: '', label: '전체' }].concat(L.POST_FILTER_CATEGORIES.map(function (c) { return { value: c, label: c }; }));
+  }
+
+  /** v1.5.3 최신 공지글 배너 — 게시판 | 공개 프로필 토글 바로 아래 · 카테고리 필터 칩 바로 위.
+   *  공지글이 1건도 없으면 빈 문자열(배너 숨김 · 빈 공간 없음). 누르면 그 공지글 상세 모달이 열린다. */
+  function noticeBannerHtml() {
+    var notice = L.latestNotice(ui.community.posts);
+    if (!notice) return '';
+    return '<button type="button" class="notice-banner" id="noticeBanner" data-action="post-open" data-post-id="' + esc(notice.id) + '" aria-label="공지 글 열기: ' + esc(notice.title) + '">' +
+        '<span class="notice-pill">📢 공지</span>' +
+        '<span class="notice-title">' + esc(notice.title) + '</span>' +
+        icon('chevronRight', 15, 'notice-chev') +
+      '</button>';
   }
 
   function communityChipsHtml() {
@@ -2586,7 +2575,8 @@
   }
 
   function communityPanelInner() {
-    return '<div class="community-toolbar">' +
+    return '<div id="noticeBannerSlot" class="notice-banner-slot">' + noticeBannerHtml() + '</div>' +
+      '<div class="community-toolbar">' +
         '<div class="chip-row community-chips" id="communityChips">' + communityChipsHtml() + '</div>' +
       '</div>' +
       '<div id="communityMessage"></div>' +
@@ -2648,6 +2638,8 @@
       chipsEl.innerHTML = communityChipsHtml();
       chipsEl.scrollLeft = sl;
     }
+    var noticeEl = $('noticeBannerSlot');
+    if (noticeEl) noticeEl.innerHTML = noticeBannerHtml();
     var refreshBtn = document.querySelector('.community-refresh-btn');
     if (refreshBtn) refreshBtn.disabled = !!ui.community.loading;
   }
@@ -3018,17 +3010,21 @@
     var entry = { el: layer, type: 'modal' };
 
     function composeInner() {
-      var cats = L.POST_CATEGORIES.map(function (c) {
+      var adminNow = authUserIsAdmin();
+      // v1.5.3: 공지 칩은 관리자일 때만 맨 앞에 보인다 (비관리자에겐 절대 노출하지 않음)
+      var cats = L.postCategoryChoices(adminNow).map(function (c) {
         var sel = form.category === c;
-        return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + '" data-action="compose-category" data-category="' + esc(c) + '" aria-pressed="' + sel + '">' + esc(c) + '</button>';
+        return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + (c === L.NOTICE_CATEGORY ? ' notice-choice' : '') + '" data-action="compose-category" data-category="' + esc(c) + '" aria-pressed="' + sel + '">' + esc(c) + '</button>';
       }).join('');
       var isEvent = form.category === '이벤트런';
+      var isNotice = form.category === L.NOTICE_CATEGORY && adminNow;
       var rec = form.attachedRecord;
       return '<div class="modal-scroll form-body compose-scroll">' +
           '<h2 class="form-title">커뮤니티 글쓰기</h2>' +
           '<div class="caption">@' + esc(user.username) + ' · ' + esc(data.profile.nickname) + ' 로 올라가요.</div>' +
           '<div class="field-label">카테고리</div>' +
           '<div class="chip-row wrap" id="composeCategories">' + cats + '</div>' +
+          (isNotice ? '<div class="notice-compose-hint">📢 공지 글은 게시판 위 공지 배너에 가장 최근 글로 표시돼요.</div>' : '') +
           '<label class="field-label" for="postTitleInput">제목 (필수 · ' + L.MAX_POST_TITLE + '자 이하)</label>' +
           '<input class="input" id="postTitleInput" type="text" maxlength="' + L.MAX_POST_TITLE + '" autocomplete="off" placeholder="예: MASTER 로키 AP 찍었어요!" value="' + esc(form.title) + '">' +
           '<label class="field-label" for="postBodyInput">내용 (필수 · ' + L.MAX_POST_BODY + '자 이하)</label>' +
@@ -3099,6 +3095,14 @@
     function submitCompose() {
       if (form.busy) return;
       syncFormFromDom();
+      var adminNow = authUserIsAdmin();
+      // 비관리자는 저장 로직에서도 공지를 차단한다 (규칙 isAdmin() 과 같은 경계)
+      if (!adminNow && form.category === L.NOTICE_CATEGORY) {
+        form.category = '잡담';
+        form.message = '공지 카테고리는 관리자만 쓸 수 있어요.';
+        refreshCompose();
+        return;
+      }
       var built = L.buildPostDoc({
         category: form.category,
         title: form.title,
@@ -3111,7 +3115,7 @@
         nickname: data.profile.nickname,
         unit: data.profile.favoriteUnit,
         photoData: data.profile.photoData
-      }, new Date().toISOString());
+      }, new Date().toISOString(), { isAdmin: adminNow });
       if (!built.ok) {
         form.message = built.error;
         refreshCompose();
@@ -3150,7 +3154,9 @@
       if (action === 'compose-cancel') { closeModal(entry); return; }
       if (action === 'compose-category') {
         syncFormFromDom();
-        form.category = a.dataset.category;
+        var picked = a.dataset.category || '';
+        if (picked === L.NOTICE_CATEGORY && !authUserIsAdmin()) return;
+        form.category = picked;
         form.message = '';
         refreshCompose();
         return;
@@ -3204,7 +3210,6 @@
   /** 아이디 / 비밀번호 찾기 모달 (v1.5.0) — 비밀번호 재설정 메일 + 아이디 찾기 안내 */
   function findAccountInner() {
     var help = L.FIND_USERNAME_HELP || '';
-    var mailto = 'mailto:' + L.INQUIRY_EMAIL + '?subject=' + encodeURIComponent('[세카이 레코드] 아이디 · 비밀번호 찾기');
     return '<div class="modal-head find-account-head">' +
         '<h2 class="form-title">아이디 / 비밀번호 찾기</h2>' +
         '<button type="button" class="icon-btn find-close" data-action="find-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
@@ -3221,7 +3226,6 @@
         '<div class="find-section">' +
           '<div class="section-label find-section-title">아이디 찾기</div>' +
           '<p class="find-help">' + esc(help) + '</p>' +
-          '<a class="btn-outline btn-sm find-mail-link" href="' + esc(mailto) + '">' + icon('mail', 15) + L.INQUIRY_EMAIL + ' 으로 문의하기</a>' +
         '</div>' +
       '</div>' +
       '<div class="modal-actions"><button type="button" class="btn-outline" data-action="find-close">닫기</button></div>';
@@ -3348,6 +3352,17 @@
     ui.friends.authError = false;
     if (ui.tab === 'settings') refreshMyShareCard();
     call.then(function (res) {
+      // v1.5.3 관리자(pjs_0616)는 Firebase 비밀번호 인증 직후, 로그인 완료 전에 2차 비밀번호 모달을 띄운다.
+      if (!isSignup && res && res.pendingAdminPasskey) {
+        ui.friends.authBusy = false;
+        ui.friends.authMessage = '';
+        ui.friends.authError = false;
+        ui.friends.authUsername = '';
+        if (ui.tab === 'settings') refreshMyShareCard();
+        onAuthChanged();
+        openAdminPasskeyModal(res);
+        return;
+      }
       ui.friends.authBusy = false;
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
@@ -3363,6 +3378,130 @@
     }, function (err) {
       fail(cloudFriendly(err));
     });
+  }
+
+  /**
+   * v1.5.3 관리자 2차 비밀번호(패스키) 모달 — 관리자 비밀번호 인증 직후 로그인 완료 전에 띄운다.
+   *   · 확인 → 서버(로컬 판정) 검증 일치 시에만 로그인 완료 · 관리자 세션(isAdmin) 활성화
+   *   · 불일치 → "2차 비밀번호가 올바르지 않아요." · 다시 입력 가능 (5회 연속 실패 시 자동 로그아웃)
+   *   · 취소 · 배경 클릭 · Esc → 즉시 Firebase signOut() 으로 로그인 취소
+   * 2차 비밀번호 평문은 코드 · 저장소 어디에도 남기지 않는다 (logic.js 의 솔트 + SHA-256 해시 상수만 사용).
+   */
+  function openAdminPasskeyModal(pending) {
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'admin-passkey-card');
+    var busy = false;
+    var done = false;
+    var message = '';
+    var messageError = false;
+    var entry = { el: layer, type: 'modal' };
+
+    function inner() {
+      return '<div class="modal-head admin-passkey-head">' +
+          '<h2 class="form-title">관리자 2차 비밀번호</h2>' +
+          '<div class="admin-passkey-sub">@' + esc((pending && pending.username) || L.ADMIN_USERNAME) + ' 관리자 계정이에요. 로그인을 마치려면 2차 비밀번호를 한 번 더 입력해 주세요.</div>' +
+        '</div>' +
+        '<div class="modal-scroll form-body admin-passkey-body">' +
+          '<label class="field-label" for="adminPasskeyInput">2차 비밀번호</label>' +
+          '<div class="password-field">' +
+            '<input class="input password-input" id="adminPasskeyInput" type="password" maxlength="72" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="2차 비밀번호" aria-label="2차 비밀번호"' + (busy ? ' disabled' : '') + '>' +
+            '<button type="button" class="password-toggle" data-action="toggle-password" data-target="adminPasskeyInput" aria-label="비밀번호 보기" aria-pressed="false" title="비밀번호 보기">' + icon('eye', 18) + '</button>' +
+          '</div>' +
+          '<div class="friend-message admin-passkey-message" id="adminPasskeyMessage" role="alert"' + (message ? '' : ' hidden') + '>' + esc(message) + '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn-outline" data-action="admin-passkey-cancel"' + (busy ? ' disabled' : '') + '>취소</button>' +
+          '<button type="button" class="btn-primary" data-action="admin-passkey-confirm"' + (busy ? ' disabled' : '') + '>' + (busy ? '확인 중…' : '확인') + '</button>' +
+        '</div>';
+    }
+
+    function refresh() {
+      var prev = card.querySelector('#adminPasskeyInput');
+      var draft = prev ? prev.value : '';
+      card.innerHTML = inner();
+      var inp = card.querySelector('#adminPasskeyInput');
+      if (inp) { inp.value = draft; try { inp.focus(); } catch (e) { /* 무시 */ } }
+    }
+
+    function applyAuthDone(text, isError) {
+      ui.friends.authBusy = false;
+      ui.friends.authUsername = '';
+      ui.friends.authEmail = '';
+      ui.friends.authMessage = text || '';
+      ui.friends.authError = !!isError;
+      if (ui.tab === 'settings') refreshMyShareCard();
+      onAuthChanged();
+    }
+
+    function finishSuccess(res) {
+      if (done) return;
+      done = true;
+      closeModal(entry);
+      ui.friends.cardMessage = '@' + ((res && res.username) || L.ADMIN_USERNAME) + ' 관리자로 로그인했어요.';
+      ui.friends.cardError = false;
+      applyAuthDone('', false);
+    }
+
+    function confirmPasskey() {
+      if (busy || done) return;
+      var inp = card.querySelector('#adminPasskeyInput');
+      var value = inp ? inp.value : '';
+      busy = true;
+      message = '';
+      messageError = false;
+      refresh();
+      window.SekaiCloud.completeAdminPasskey(value).then(function (res) {
+        busy = false;
+        finishSuccess(res);
+      }, function (err) {
+        busy = false;
+        if (err && err.code === 'admin-passkey-locked') {
+          done = true;
+          closeModal(entry);
+          applyAuthDone((err && err.message) || '2차 비밀번호를 5회 연속으로 잘못 입력했어요.\n자동으로 로그아웃했어요. 다시 로그인해 주세요.', true);
+          return;
+        }
+        message = (err && err.code === 'admin-passkey-invalid') ? L.ADMIN_PASSKEY_ERROR : cloudFriendly(err);
+        messageError = true;
+        refresh();
+        var inp2 = card.querySelector('#adminPasskeyInput');
+        if (inp2) { inp2.value = ''; try { inp2.focus(); } catch (e) { /* 무시 */ } }
+      });
+    }
+
+    function cancelPasskey() {
+      if (done) return;
+      done = true;
+      closeModal(entry);
+      ui.friends.authBusy = false;
+      if (window.SekaiCloud && typeof window.SekaiCloud.cancelAdminSignIn === 'function') {
+        window.SekaiCloud.cancelAdminSignIn();
+      }
+      applyAuthDone('관리자 로그인을 취소했어요.', false);
+    }
+
+    // 모달을 어떤 방식으로 닫든(취소 · 배경 · Esc · 뒤로가기) 로그인은 취소된다.
+    entry.onClose = function () { if (!done) cancelPasskey(); };
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'toggle-password') { togglePasswordVisibility(a); return; }
+      if (action === 'admin-passkey-cancel') { cancelPasskey(); return; }
+      if (action === 'admin-passkey-confirm') { confirmPasskey(); return; }
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.id === 'adminPasskeyInput') {
+        e.preventDefault();
+        confirmPasskey();
+      }
+    });
+
+    refresh();
+    addModal(entry);
+    return entry;
   }
 
   function signOutAccount() {

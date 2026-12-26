@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.5.1 · 2026-12-25 Firebase 콘솔에 게시된 규칙과 동일)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.5.3 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -26,9 +26,10 @@ rules_version = '2';
 //      { uid, loginId, email, updatedAt }
 //      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
 //      · 삭제: 본인 또는 관리자.
-//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판)
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
-//      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 · 카테고리 5종 중 하나
+//      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~1000자 ·
+//        카테고리 5종(자랑 · 질문 · 잡담 · 친구모집 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
 //      · 수정: 글쓴이 본인(작성자 변경 금지) 또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
 //      · 삭제: 글쓴이 본인 또는 관리자
 //   5) posts/{postId}/comments/{commentId}
@@ -114,7 +115,8 @@ service cloud.firestore {
                     && request.resource.data.body is string
                     && request.resource.data.body.size() >= 1
                     && request.resource.data.body.size() <= 1000
-                    && request.resource.data.category in ['자랑','질문','잡담','친구모집','이벤트런'];
+                    && (request.resource.data.category in ['자랑','질문','잡담','친구모집','이벤트런']
+                        || (request.resource.data.category == '공지' && isAdmin()));
 
       allow update: if request.auth != null
                     && (

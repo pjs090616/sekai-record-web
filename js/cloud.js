@@ -71,6 +71,10 @@
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
+  // v1.5.3 관리자 2차 비밀번호(패스키) 게이트 — 세션 메모리 상태.
+  // 2차 비밀번호 평문은 어디에도 저장하지 않고, 통과 여부(boolean)만 로컬 메타에 기록한다.
+  var ADMIN_PASSKEY_MAX_ATTEMPTS = 5;
+  var adminGate = { pending: false, verified: false, fails: 0 };
 
   /** 로그인 상태가 바뀔 때 부를 콜백을 등록한다. */
   function onAuthChange(cb) {
@@ -151,7 +155,7 @@
   // ---------------------------------------------------------------- 로컬 공유 설정 (localStorage)
 
   function defaultMeta() {
-    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '', email: '' };
+    return { shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, uid: '', username: '', email: '', adminPasskeyVerified: false };
   }
 
   function readMetaRaw() {
@@ -183,6 +187,7 @@
     m.uid = typeof o.uid === 'string' ? o.uid : '';
     m.username = typeof o.username === 'string' ? o.username : '';
     m.email = typeof o.email === 'string' ? o.email : '';
+    m.adminPasskeyVerified = o.adminPasskeyVerified === true;
     return m;
   }
 
@@ -196,6 +201,7 @@
     if (typeof p.uid === 'string') m.uid = p.uid;
     if (typeof p.username === 'string') m.username = p.username;
     if (typeof p.email === 'string') m.email = p.email;
+    if (typeof p.adminPasskeyVerified === 'boolean') m.adminPasskeyVerified = p.adminPasskeyVerified;
     return writeMeta(m);
   }
 
@@ -368,38 +374,63 @@
 
   function legacyResetMessage() {
     var L = liteLogic();
-    return (L && L.PASSWORD_RESET_LEGACY_MESSAGE) || '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. pjs.852412@gmail.com으로 문의해 주세요.';
+    return (L && L.PASSWORD_RESET_LEGACY_MESSAGE) || '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. 설정 → 문의하기로 문의해 주세요.';
+  }
+
+  /**
+   * v1.5.3 관리자 2차 비밀번호(패스키)를 통과한 세션인지.
+   *   · 이번 세션에서 방금 통과했으면 adminGate.verified === true
+   *   · 페이지를 새로 열었으면 같은 관리자 uid 의 로컬 메타 adminPasskeyVerified === true 만 인정
+   */
+  function adminSessionVerified(u) {
+    if (!u) return false;
+    if (adminGate.verified) return true;
+    var m = getMeta();
+    if (m.uid === u.uid && m.adminPasskeyVerified === true && isAdminEmailInput(m.email || u.email || '')) {
+      adminGate.verified = true;
+      adminGate.pending = false;
+      return true;
+    }
+    return false;
   }
 
   /**
    * 현재 로그인한 계정 { uid, username, email, isAdmin } 또는 null.
    * (세션 확인 전에는 로컬 메타의 마지막 로그인을 쓴다 · isAdmin 은 UI 용이고 실제 권한은 Firestore 규칙이 막는다)
+   * v1.5.3: 관리자 계정은 2차 비밀번호를 통과하기 전까지 로그인 전(null · isAdmin false)으로 취급한다.
    */
   function currentUser() {
     var m = getMeta();
     if (fb && fb.auth && fb.auth.currentUser) {
       var u = fb.auth.currentUser;
       var email = normalizeEmailInput(u.email || m.email || '');
+      var adminBase = isAdminEmailInput(email);
+      if (adminBase && !adminSessionVerified(u)) return null;
       return {
         uid: u.uid || '',
         username: syntheticUsernameFromEmail(email) || m.username || '',
         email: email,
-        isAdmin: isAdminEmailInput(email)
+        isAdmin: adminBase
       };
     }
     if (m.uid && (m.username || m.email)) {
-      return { uid: m.uid, username: m.username, email: m.email, isAdmin: isAdminEmailInput(m.email) };
+      var metaAdmin = isAdminEmailInput(m.email) && m.adminPasskeyVerified === true;
+      return { uid: m.uid, username: m.username, email: m.email, isAdmin: metaAdmin };
     }
     return null;
   }
 
-  /** 로그인 상태를 메타에 반영한다. 다른 계정으로 바뀌면 공유 메타를 비운다. */
-  function applyAccountMeta(user, username) {
+  /** 로그인 상태를 메타에 반영한다. 다른 계정으로 바뀌면 공유 메타를 비운다.
+   *  opts.adminPasskeyVerified === true 는 2차 비밀번호 확인 직후(completeAdminPasskey)에만 넘긴다. */
+  function applyAccountMeta(user, username, opts) {
     var m = getMeta();
     var uid = (user && user.uid) || '';
     var email = normalizeEmailInput((user && user.email) || '');
     var uname = syntheticUsernameFromEmail(email) || normalizeUsernameInput(username || '') || m.username || '';
-    var patch = { uid: uid, username: uname, email: email };
+    var adminBase = isAdminEmailInput(email);
+    var verified = adminBase && (!!(opts && opts.adminPasskeyVerified === true)
+      || (!adminGate.pending && m.uid === uid && m.adminPasskeyVerified === true));
+    var patch = { uid: uid, username: uname, email: email, adminPasskeyVerified: verified };
     if (m.uid && uid && m.uid !== uid) {
       patch.shareCode = '';
       patch.shared = false;
@@ -407,7 +438,9 @@
       patch.lastSyncedAt = 0;
     }
     patchMeta(patch);
-    return { uid: uid, username: uname, email: email, isAdmin: isAdminEmailInput(email) };
+    adminGate.verified = verified;
+    if (verified) adminGate.pending = false;
+    return { uid: uid, username: uname, email: email, isAdmin: adminBase && verified };
   }
 
   function accountIndexRef(f, loginId) {
@@ -529,19 +562,93 @@
         });
       }
       return emailPromise.then(function (email) {
+        var targetEmailCheck = normalizeEmailInput(email);
+        var adminTarget = isAdminEmailInput(targetEmailCheck);
+        if (adminTarget) {
+          // v1.5.3 관리자: Firebase 비밀번호 인증은 하되, 2차 비밀번호를 통과하기 전에는 로그인 완료로 치지 않는다.
+          adminGate.pending = true;
+          adminGate.verified = false;
+          adminGate.fails = 0;
+          patchMeta({ adminPasskeyVerified: false });
+        }
         return f.auth.signInWithEmailAndPassword(email, password).then(function (cred) {
           var user = (cred && cred.user) || f.auth.currentUser;
           var targetEmail = normalizeEmailInput(email);
+          var unamePromise;
           if (isLegacyEmailInput(targetEmail)) {
-            return applyAccountMeta(user, p.kind === 'username' ? p.value : usernameFromEmail(targetEmail));
+            unamePromise = Promise.resolve(p.kind === 'username' ? p.value : usernameFromEmail(targetEmail));
+          } else {
+            unamePromise = resolveUsernameForRealEmail(f, user, p.kind === 'username' ? p.value : '');
           }
-          return resolveUsernameForRealEmail(f, user, p.kind === 'username' ? p.value : '').then(function (uname) {
+          return unamePromise.then(function (uname) {
+            if (adminTarget) {
+              // 로그인 완료 전: 2차 비밀번호 모달로 넘긴다 (authBusy 해제용 상태 풀만 전한다)
+              return { pendingAdminPasskey: true, uid: (user && user.uid) || '', username: uname, email: targetEmail, isAdmin: false };
+            }
             return applyAccountMeta(user, uname);
           });
         }).then(function (res) { notifyAuthChange(); return res; });
       });
     }).catch(function (err) {
+      if (adminGate.pending) { adminGate.pending = false; adminGate.fails = 0; }
       throw normalizeError(err);
+    });
+  }
+
+  /**
+   * v1.5.3 관리자 2차 비밀번호(패스키) 확인 — 이 함수가 성공해야 비로소 관리자 로그인이 완료된다.
+   *   · 일치: adminPasskeyVerified = true 저장 · 관리자 세션 활성화 · { uid, username, email, isAdmin: true }
+   *   · 불일치: 'admin-passkey-invalid' 오류 (로그인 세션 활성화 안 함 · 다시 입력 가능)
+   *   · 5회 연속 실패: 즉시 Firebase 로그아웃 후 'admin-passkey-locked' 오류
+   */
+  function completeAdminPasskey(input) {
+    if (!adminGate.pending) {
+      return Promise.reject(makeError('admin-passkey-idle', '관리자 로그인 대기 상태가 아니에요.'));
+    }
+    var L = liteLogic();
+    var ok = false;
+    try {
+      ok = !!(L && typeof L.verifyAdminPasskey === 'function' && L.verifyAdminPasskey(String(input == null ? '' : input)));
+    } catch (e) { ok = false; }
+    if (!ok) {
+      adminGate.fails += 1;
+      if (adminGate.fails >= ADMIN_PASSKEY_MAX_ATTEMPTS) {
+        return cancelAdminSignIn().then(function () {
+          throw makeError('admin-passkey-locked', '2차 비밀번호를 ' + ADMIN_PASSKEY_MAX_ATTEMPTS + '회 연속으로 잘못 입력했어요.\n자동으로 로그아웃했어요. 다시 로그인해 주세요.');
+        });
+      }
+      return Promise.reject(makeError('admin-passkey-invalid', '2차 비밀번호가 올바르지 않아요.'));
+    }
+    return loadSdk().then(function (f) {
+      var u = f.auth.currentUser;
+      if (!u || !isAdminEmailInput(u.email || '')) {
+        adminGate.pending = false;
+        throw makeError('admin-passkey-idle', '관리자 로그인 세션이 사라졌어요. 다시 로그인해 주세요.');
+      }
+      return resolveUsernameForRealEmail(f, u, '').then(function (uname) {
+        adminGate.fails = 0;
+        adminGate.pending = false;
+        adminGate.verified = true;
+        var res = applyAccountMeta(u, uname, { adminPasskeyVerified: true });
+        notifyAuthChange();
+        return res;
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** v1.5.3 관리자 2차 비밀번호 취소 · 5회 실패 → 즉시 Firebase 로그아웃하고 로그인 전으로 되돌린다. */
+  function cancelAdminSignIn() {
+    adminGate.pending = false;
+    adminGate.verified = false;
+    adminGate.fails = 0;
+    return loadSdk().then(function (f) {
+      return f.auth.signOut();
+    }).catch(function () { /* 이미 로그아웃됐거나 SDK 를 못 불러도 아래 초기화는 진행 */ }).then(function () {
+      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
+      notifyAuthChange();
+      return true;
     });
   }
 
@@ -599,10 +706,13 @@
 
   /** 로그아웃: auth.signOut(). 기기의 기록은 그대로, 공유 메타만 비운다. */
   function signOut() {
+    adminGate.pending = false;
+    adminGate.verified = false;
+    adminGate.fails = 0;
     return loadSdk().then(function (f) {
       return f.auth.signOut();
     }).then(function () {
-      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
+      patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
       notifyAuthChange();
       return true;
     }).catch(function (err) {
@@ -625,17 +735,24 @@
     });
   }
 
-  /** 로그인한 계정이 있어야 진행한다 (Firestore 쓰기 · 내 기록 읽기). */
+  /** 로그인한 계정이 있어야 진행한다 (Firestore 쓰기 · 내 기록 읽기).
+   *  v1.5.3: 관리자 계정은 2차 비밀번호를 통과해야만 통과시킨다. */
   function requireUser() {
+    function ensureAdminGate(u) {
+      if (u && isAdminEmailInput(u.email || '') && !adminSessionVerified(u)) {
+        throw makeError('auth/admin-passkey-required', '관리자 2차 비밀번호를 먼저 확인해 주세요.');
+      }
+      return u;
+    }
     return loadSdk().then(function (f) {
       var u = f.auth.currentUser;
-      if (u) return u;
+      if (u) return ensureAdminGate(u);
       // 페이지를 새로 열었을 때 저장된 로그인 세션이 복원될 때까지 잠깐 기다린다.
       if (typeof f.auth.authStateReady === 'function') {
         return f.auth.authStateReady().then(function () {
           var u2 = f.auth.currentUser;
           if (!u2) throw makeError('auth/not-signed-in', '로그인이 필요해요.');
-          return u2;
+          return ensureAdminGate(u2);
         });
       }
       throw makeError('auth/not-signed-in', '로그인이 필요해요.');
@@ -1135,6 +1252,8 @@
     lookupAccountIndex: lookupAccountIndex,
     signUp: signUp,
     signIn: signIn,
+    completeAdminPasskey: completeAdminPasskey,
+    cancelAdminSignIn: cancelAdminSignIn,
     requestPasswordReset: requestPasswordReset,
     signOut: signOut,
     refreshAuthState: refreshAuthState,

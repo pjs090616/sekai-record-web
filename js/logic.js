@@ -11,7 +11,7 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  var APP_VERSION = '1.5.2';
+  var APP_VERSION = '1.5.3';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -20,7 +20,6 @@
   var MAX_PLAY_LOG_TIMELINE = 12;
   var MAX_SONGS = 2000;
   var MAX_LOGS = 5000;
-  var INQUIRY_EMAIL = 'pjs.852412@gmail.com';
   var CATALOG_PATH = './data/songs_kr.json';
   /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
   var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -37,6 +36,10 @@
   var MAX_PHOTO_CHARS = 60000;
   /** 커뮤니티 게시판 카테고리 (Android v1.3 과 동일) */
   var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '친구모집'];
+  /** v1.5.3 관리자 전용 공지 카테고리 (Android v1.5.3 과 동일 · 규칙 isAdmin() 만 만들기 허용) */
+  var NOTICE_CATEGORY = '공지';
+  /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 친구모집 · 이벤트런 */
+  var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '친구모집', '이벤트런'];
   var MAX_POST_TITLE = 60;
   var MAX_POST_BODY = 1000;
   var MAX_POST_COMMENT = 400;
@@ -1835,9 +1838,9 @@
   var ADMIN_EMAIL = 'pjs_0616@sekai-record.app';
   /** 실제 복구용 이메일 형식 (도메인에 점이 있는 일반적인 이메일 · 연속 점·빈 도메인 조각 불가) */
   var REAL_EMAIL_PATTERN = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[^\s@.]{2,}$/;
-  /** v1.5.0 아이디 / 비밀번호 찾기 안내 문구 (Android v1.5 와 동일) */
-  var PASSWORD_RESET_LEGACY_MESSAGE = '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. pjs.852412@gmail.com으로 문의해 주세요.';
-  var FIND_USERNAME_HELP = '가입한 이메일로 그대로 로그인하거나, 위 비밀번호 재설정으로 계정을 복구할 수 있어요. 아이디 확인이 필요하면 pjs.852412@gmail.com으로 문의해 주세요.';
+  /** v1.5.0 아이디 / 비밀번호 찾기 안내 문구 (v1.5.3: 문의 이메일 주소는 화면에 노출하지 않는다) */
+  var PASSWORD_RESET_LEGACY_MESSAGE = '기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. 설정 → 문의하기로 문의해 주세요.';
+  var FIND_USERNAME_HELP = '가입한 이메일로 그대로 로그인하거나, 위 비밀번호 재설정으로 계정을 복구할 수 있어요. 아이디 확인이 필요하면 설정 → 문의하기로 문의해 주세요.';
 
   /** 아이디는 앞뒤 공백을 지우고 소문자로 맞춘다. */
   function normalizeUsername(value) {
@@ -1902,6 +1905,90 @@
   /** 관리자 계정 이메일인지 (Firestore 규칙의 isAdmin() 과 같은 기준, 소문자 비교) */
   function isAdminEmail(email) {
     return normalizeEmail(email) === ADMIN_EMAIL;
+  }
+
+  // ---- v1.5.3 관리자 2차 비밀번호(패스키) — 평문은 코드 · 저장소 어디에도 두지 않는다 (솔트 + SHA-256 해시만)
+
+  /** 관리자 2차 비밀번호 검증용 솔트 · 해시 — SHA-256(SALT + ":" + input.trim()) */
+  var ADMIN_PASSKEY_SALT = '641ec4d93757581cf68542b814678a01';
+  var ADMIN_PASSKEY_HASH = '3c37aa4028922a03770e2d0f2b1fc63d1503bf0bc14773b8dca2edfce9ed4203';
+  var ADMIN_PASSKEY_MAX_ATTEMPTS = 5;
+  var ADMIN_PASSKEY_ERROR = '2차 비밀번호가 올바르지 않아요.';
+
+  /** 순수 JS SHA-256 → 소문자 16진수 64자. crypto.subtle 을 못 쓰는 환경(Node · 비보안 컨텍스트)에서도 같게 동작한다. */
+  function sha256Hex(text) {
+    function rotr(x, n) { return ((x >>> n) | (x << (32 - n))) >>> 0; }
+    var K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var str = String(text == null ? '' : text);
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+        var c2 = str.charCodeAt(i + 1);
+        if (c2 >= 0xDC00 && c2 <= 0xDFFF) { c = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00); i++; }
+      }
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) bytes.push(0xC0 | (c >> 6), 0x80 | (c & 0x3F));
+      else if (c < 0x10000) bytes.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+      else bytes.push(0xF0 | (c >> 18), 0x80 | ((c >> 12) & 0x3F), 0x80 | ((c >> 6) & 0x3F), 0x80 | (c & 0x3F));
+    }
+    var bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    var hiLen = Math.floor(bitLen / 0x100000000) >>> 0;
+    bytes.push((hiLen >>> 24) & 0xFF, (hiLen >>> 16) & 0xFF, (hiLen >>> 8) & 0xFF, hiLen & 0xFF);
+    bytes.push((bitLen >>> 24) & 0xFF, (bitLen >>> 16) & 0xFF, (bitLen >>> 8) & 0xFF, bitLen & 0xFF);
+    var w = new Array(64);
+    for (var off = 0; off < bytes.length; off += 64) {
+      for (i = 0; i < 16; i++) {
+        w[i] = ((bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) | (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3]) >>> 0;
+      }
+      for (i = 16; i < 64; i++) {
+        var s0 = (rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3)) >>> 0;
+        var s1 = (rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10)) >>> 0;
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      var a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (i = 0; i < 64; i++) {
+        var S1 = (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) >>> 0;
+        var ch = ((e & f) ^ (~e & g)) >>> 0;
+        var t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        var S0 = (rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) >>> 0;
+        var maj = ((a & b) ^ (a & c) ^ (b & c)) >>> 0;
+        var t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    var out = '';
+    for (i = 0; i < 8; i++) out += ('00000000' + H[i].toString(16)).slice(-8);
+    return out;
+  }
+
+  /** 관리자 2차 비밀번호 다이제스트 = SHA-256(솔트 + ":" + 입력값.trim()) 소문자 hex */
+  function adminPasskeyDigest(input, salt) {
+    var s = salt == null ? ADMIN_PASSKEY_SALT : String(salt);
+    return sha256Hex(s + ':' + String(input == null ? '' : input).trim());
+  }
+
+  /** 입력한 2차 비밀번호가 해시와 같은지. opts.salt / opts.hash 는 단위 테스트용 주입값이다. */
+  function verifyAdminPasskey(input, opts) {
+    opts = opts || {};
+    var text = String(input == null ? '' : input).trim();
+    if (!text) return false;
+    var expected = String(opts.hash != null ? opts.hash : ADMIN_PASSKEY_HASH).toLowerCase();
+    return adminPasskeyDigest(text, opts.salt != null ? opts.salt : ADMIN_PASSKEY_SALT).toLowerCase() === expected;
   }
 
   /**
@@ -2058,13 +2145,39 @@
 
   // ---------------------------------------------------------------- 커뮤니티 게시판 (posts · comments · likes)
 
+  /** 일반 글 카테고리 5종(공지 제외) */
   function isValidPostCategory(category) {
     return POST_CATEGORIES.indexOf(String(category == null ? '' : category)) >= 0;
   }
 
-  function validatePostInput(fields) {
+  /** 공지 카테고리인지 */
+  function isNoticeCategory(category) {
+    return String(category == null ? '' : category) === NOTICE_CATEGORY;
+  }
+
+  /** 화면에 표시 · 필터링할 수 있는 카테고리인지 (일반 5종 + 공지) */
+  function isKnownPostCategory(category) {
+    return isNoticeCategory(category) || isValidPostCategory(category);
+  }
+
+  /** 글쓰기 카테고리 선택지: 관리자(isAdmin)일 때만 맨 앞에 공지가 붙는다 */
+  function postCategoryChoices(isAdmin) {
+    return isAdmin ? [NOTICE_CATEGORY].concat(POST_CATEGORIES) : POST_CATEGORIES.slice();
+  }
+
+  function isAdminOption(opts) {
+    if (opts === true) return true;
+    return !!(opts && opts.isAdmin === true);
+  }
+
+  function validatePostInput(fields, opts) {
     fields = fields || {};
-    if (!isValidPostCategory(fields.category)) return '카테고리를 선택해 주세요.';
+    var rawCategory = String(fields.category == null ? '' : fields.category);
+    if (isNoticeCategory(rawCategory)) {
+      if (!isAdminOption(opts)) return '공지 카테고리는 관리자만 쓸 수 있어요.';
+    } else if (!isValidPostCategory(rawCategory)) {
+      return '카테고리를 선택해 주세요.';
+    }
     var title = String(fields.title == null ? '' : fields.title).trim();
     if (!title) return '제목을 입력해 주세요.';
     if (title.length > MAX_POST_TITLE) return '제목은 ' + MAX_POST_TITLE + '자 이하로 입력해 주세요.';
@@ -2121,12 +2234,14 @@
 
   /**
    * Firestore posts/{postId} 문서를 만든다. (규칙: authorUid == request.auth.uid,
-   * title 1~60자, body 1~1000자, category 5종)
+   * title 1~60자, body 1~1000자, category 5종 또는 관리자만 공지)
+   * opts.isAdmin === true 일 때만 '공지' 카테고리를 허용한다 (v1.5.3).
    */
-  function buildPostDoc(fields, author, nowIso) {
+  function buildPostDoc(fields, author, nowIso, opts) {
     fields = fields || {};
     author = author || {};
-    var error = validatePostInput(fields);
+    var admin = isAdminOption(opts) || author.isAdmin === true;
+    var error = validatePostInput(fields, { isAdmin: admin });
     if (error) return { ok: false, doc: null, error: error };
     var uid = String(author.uid == null ? '' : author.uid).slice(0, 128);
     if (!uid) return { ok: false, doc: null, error: '로그인이 필요해요.' };
@@ -2184,7 +2299,7 @@
   function parsePost(o, id) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
     var category = optString(o, 'category');
-    if (!isValidPostCategory(category)) category = '잡담';
+    if (!isKnownPostCategory(category)) category = '잡담';
     var attached = null;
     if (o.attachedRecord && typeof o.attachedRecord === 'object' && !Array.isArray(o.attachedRecord)) {
       attached = buildAttachedRecord(o.attachedRecord);
@@ -2232,10 +2347,25 @@
     };
   }
 
+  /** v1.5.3 최신 공지글 1건: category === '공지' 중 createdAt 최신 (없으면 null) */
+  function latestNotice(posts) {
+    var list = Array.isArray(posts) ? posts : [];
+    var best = null;
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (!p || p.category !== NOTICE_CATEGORY) continue;
+      if (!best) { best = p; continue; }
+      var a = p.createdAt || 0;
+      var b = best.createdAt || 0;
+      if (a > b || (a === b && String(p.id || '') > String(best.id || ''))) best = p;
+    }
+    return best;
+  }
+
   /** 카테고리 필터 + 최신순 정렬 (색인 없이 클라이언트에서 처리) */
   function filterPosts(posts, opts) {
     opts = opts || {};
-    var category = opts.category && isValidPostCategory(opts.category) ? opts.category : null;
+    var category = opts.category && isKnownPostCategory(opts.category) ? opts.category : null;
     var query = String(opts.query == null ? '' : opts.query).trim().toLowerCase();
     var out = [];
     var list = Array.isArray(posts) ? posts : [];
@@ -2455,11 +2585,14 @@
     MAX_PLAY_LOG_TIMELINE: MAX_PLAY_LOG_TIMELINE,
     MAX_SONGS: MAX_SONGS,
     MAX_LOGS: MAX_LOGS,
-    INQUIRY_EMAIL: INQUIRY_EMAIL,
     CATALOG_PATH: CATALOG_PATH,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
     ADMIN_USERNAME: ADMIN_USERNAME,
     ADMIN_EMAIL: ADMIN_EMAIL,
+    ADMIN_PASSKEY_SALT: ADMIN_PASSKEY_SALT,
+    ADMIN_PASSKEY_HASH: ADMIN_PASSKEY_HASH,
+    ADMIN_PASSKEY_MAX_ATTEMPTS: ADMIN_PASSKEY_MAX_ATTEMPTS,
+    ADMIN_PASSKEY_ERROR: ADMIN_PASSKEY_ERROR,
     PASSWORD_RESET_LEGACY_MESSAGE: PASSWORD_RESET_LEGACY_MESSAGE,
     FIND_USERNAME_HELP: FIND_USERNAME_HELP,
     MIN_PASSWORD_LENGTH: MIN_PASSWORD_LENGTH,
@@ -2473,6 +2606,8 @@
     PHOTO_RETRY_QUALITY: PHOTO_RETRY_QUALITY,
     MAX_PHOTO_CHARS: MAX_PHOTO_CHARS,
     POST_CATEGORIES: POST_CATEGORIES,
+    NOTICE_CATEGORY: NOTICE_CATEGORY,
+    POST_FILTER_CATEGORIES: POST_FILTER_CATEGORIES,
     MAX_POST_TITLE: MAX_POST_TITLE,
     MAX_POST_BODY: MAX_POST_BODY,
     MAX_POST_COMMENT: MAX_POST_COMMENT,
@@ -2638,6 +2773,9 @@
     isValidEmail: isValidEmail,
     emailError: emailError,
     isAdminEmail: isAdminEmail,
+    sha256Hex: sha256Hex,
+    adminPasskeyDigest: adminPasskeyDigest,
+    verifyAdminPasskey: verifyAdminPasskey,
     parseLoginIdentifier: parseLoginIdentifier,
     loginIdentifierError: loginIdentifierError,
     buildAccountIndexDoc: buildAccountIndexDoc,
@@ -2647,6 +2785,9 @@
     hasPhotoData: hasPhotoData,
 
     isValidPostCategory: isValidPostCategory,
+    isNoticeCategory: isNoticeCategory,
+    isKnownPostCategory: isKnownPostCategory,
+    postCategoryChoices: postCategoryChoices,
     validatePostInput: validatePostInput,
     buildAttachedRecord: buildAttachedRecord,
     buildEventRun: buildEventRun,
@@ -2657,6 +2798,7 @@
     parsePost: parsePost,
     parseComment: parseComment,
     filterPosts: filterPosts,
+    latestNotice: latestNotice,
     attachableRecords: attachableRecords,
     attachedRecordLabel: attachedRecordLabel,
 

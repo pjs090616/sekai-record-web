@@ -46,6 +46,12 @@
   --st-none-bg: rgba(86, 107, 133, 0.18);
   --danger: #D9304F;
 
+  /* v1.5.3 공지(관리자 전용) 강조색 — 첫 페인트 = 라이트 기본값 */
+  --notice: #C0332D;
+  --notice-bg: rgba(192, 51, 45, 0.10);
+  --notice-line: rgba(192, 51, 45, 0.34);
+  --notice-ink: #FFFFFF;
+
   --font: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR",
     "Noto Sans CJK KR", "Malgun Gothic", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
@@ -57,6 +63,12 @@ html {
 }
 html[data-theme="dark"] { color-scheme: dark; }
 html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] {
+  --notice: #FF8B7E;
+  --notice-bg: rgba(255, 139, 126, 0.14);
+  --notice-line: rgba(255, 139, 126, 0.40);
+  --notice-ink: #1A0E0C;
+}
 
 *,
 *::before,
@@ -326,6 +338,20 @@ textarea:focus-visible,
   border-color: var(--hi);
   color: var(--ink);
   font-weight: 700;
+}
+/* v1.5.3: 글쓰기 모달의 공지 칩 (관리자 전용 · 맨 앞 · 알아보기 쉬운 강조) */
+.choice-chip.notice-choice { color: var(--notice); border-color: var(--notice-line); font-weight: 700; }
+.choice-chip.notice-choice.selected { background: var(--notice); border-color: var(--notice); color: var(--notice-ink); }
+.notice-compose-hint {
+  margin-top: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--notice-bg);
+  border: 1px solid var(--notice-line);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 /* 난이도·상태 색 */
@@ -1365,6 +1391,49 @@ html[data-theme="light"] .friend-message.is-error { background: rgba(217, 48, 79
 
 /* ---------------------------------------------------------------- 커뮤니티 게시판 (v1.3.0 · v1.3.1 전용 탭) */
 
+/* v1.5.3 최신 공지 배너 — 게시판 | 공개 프로필 토글 바로 아래 · 카테고리 필터 칩 바로 위 */
+.notice-banner-slot { display: flex; }
+.notice-banner-slot:empty { display: none; }
+.notice-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 13px;
+  border: 1px solid var(--notice-line);
+  background: var(--notice-bg);
+  color: var(--ink);
+  text-align: left;
+  transition: transform 0.12s ease, background 0.12s;
+}
+.notice-banner:active { transform: scale(0.995); background: var(--track); }
+.notice-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 2px 8px;
+  background: var(--notice);
+  color: var(--notice-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.45;
+  white-space: nowrap;
+}
+.notice-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.notice-chev { flex-shrink: 0; color: var(--notice); }
+
 .community-toolbar { display: flex; align-items: center; gap: 8px; }
 .community-chips { flex: 1; min-width: 0; }
 .community-write-btn { flex-shrink: 0; padding: 9px 12px; gap: 4px; }
@@ -1407,6 +1476,7 @@ html[data-theme="light"] .friend-message.is-error { background: rgba(217, 48, 79
   line-height: 1.4;
 }
 .post-cat.cat-event { background: var(--st-clear-bg); color: var(--st-clear); }
+.post-cat.cat-notice { background: var(--notice); color: var(--notice-ink); }
 .post-cat.cat-show { background: var(--st-ap-bg); color: var(--st-ap); }
 .post-cat.cat-question { background: var(--hi-soft); color: var(--hi); }
 .post-cat.cat-friend { background: var(--st-fc-bg); color: var(--st-fc); }
@@ -1972,7 +2042,15 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .find-account-message.is-ok { background: var(--st-clear-bg); }
 .find-account-message.is-notice { background: var(--hi-soft); }
 .find-help { font-size: 12.5px; line-height: 1.6; color: var(--sub); margin: 2px 0 10px; white-space: pre-line; }
-.find-mail-link { align-self: flex-start; gap: 6px; font-size: 12.5px; font-weight: 600; padding: 9px 12px; }
+
+/* v1.5.3 관리자 2차 비밀번호(패스키) 모달 */
+.admin-passkey-card { max-width: 420px; }
+.admin-passkey-head { padding-bottom: 4px; }
+.admin-passkey-sub { margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: var(--sub); overflow-wrap: anywhere; }
+.admin-passkey-body { gap: 2px; padding-top: 8px; }
+.admin-passkey-body .input { margin-top: 2px; }
+.admin-passkey-message { margin-top: 10px; }
+.admin-passkey-card .modal-actions { padding-top: 10px; }
 
 /* ================================================================ v1.5.1 앱 내 문의 · 관리자 문의 탭 */
 
@@ -2001,10 +2079,6 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .inquiry-contact-caption { margin-top: 5px; }
 .inquiry-form-message { margin-top: 10px; white-space: pre-line; }
 .inquiry-form-message.is-ok { background: var(--st-clear-bg); }
-.inquiry-fallback-wrap { padding: 0 16px 14px; text-align: center; }
-.inquiry-fallback-wrap:has(.inquiry-mail-fallback[hidden]) { display: none; }
-.inquiry-mail-fallback { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--sub); text-decoration: underline; text-underline-offset: 2px; padding: 4px 2px; }
-.inquiry-mail-fallback:hover { color: var(--hi); }
 
 /* 관리자 전용 문의 탭 화면 */
 .inquiries-toolbar { margin-top: 8px; padding-bottom: 2px; }
