@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.1: 전체 버전 리네임 (Android v1.1.1 과 같은 버전 이름 · v1.1 기능 포함 · 커뮤 공지/게시판/공개 프로필 분리)
-  var APP_VERSION = '1.1.1';
+  // v1.1.2: 전체 버전 리네임 (Android v1.1.2 와 같은 버전 이름 · 게시글·댓글 고정 포함)
+  var APP_VERSION = '1.1.2';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -56,6 +56,11 @@
   /** @deprecated v1.1.1 부터는 카테고리별 상한(postBodyMaxLength)을 쓴다. 읽기 상한(공지 최대)으로 남겨 둔다. */
   var MAX_POST_BODY = NOTICE_BODY_MAX_LENGTH;
   var MAX_POST_COMMENT = 400;
+  // v1.1.2 게시글 · 댓글 고정 — posts/{postId} 의 isPinned · pinnedAt · pinnedCommentId (댓글 문서는 건드리지 않는다)
+  var POST_PIN_BADGE = '📌 고정';
+  var COMMENT_PIN_BADGE = '📌 고정됨';
+  var POST_PIN_ADMIN_ONLY_MESSAGE = '게시글 고정은 관리자만 할 수 있어요.';
+  var COMMENT_PIN_FORBIDDEN_MESSAGE = '댓글 고정은 글 작성자와 관리자만 할 수 있어요.';
 
   // v1.5.1 앱 내 문의 (Firestore inquiries/{inquiryId}) — 규칙: title 1~60자 · body 1~1000자 · status == 'open'
   var INQUIRY_TITLE_MAX = 60;
@@ -2586,6 +2591,10 @@
       body: String(fields.body).trim().slice(0, postBodyMaxLength(fields.category)),
       likeCount: 0,
       commentCount: 0,
+      // v1.1.2: 게시글 고정(관리자만) · 고정된 댓글 1개 (기본 꺼짐)
+      isPinned: false,
+      pinnedAt: '',
+      pinnedCommentId: '',
       createdAt: now,
       updatedAt: now
     };
@@ -2667,6 +2676,10 @@
       eventRun: eventRun,
       likeCount: Math.max(0, optInt(o, 'likeCount', 0)),
       commentCount: Math.max(0, optInt(o, 'commentCount', 0)),
+      // v1.1.2: 게시글 고정(관리자만) · 고정된 댓글 1개 (옛 문서에는 없으므로 기본 false · '')
+      isPinned: optBoolean(o, 'isPinned', false) === true,
+      pinnedAt: typeof o.pinnedAt === 'string' ? o.pinnedAt.slice(0, 64) : '',
+      pinnedCommentId: typeof o.pinnedCommentId === 'string' ? o.pinnedCommentId.slice(0, 128) : '',
       createdAt: createdAt,
       updatedAt: parseSharedTime(o.updatedAt) || createdAt
     };
@@ -2743,12 +2756,80 @@
       }
       out.push(p);
     }
-    out.sort(function (a, b) {
-      var diff = (b.createdAt || 0) - (a.createdAt || 0);
-      if (diff !== 0) return diff;
-      return String(b.id || '') < String(a.id || '') ? -1 : (String(b.id || '') > String(a.id || '') ? 1 : 0);
-    });
-    return out;
+    return sortPostsWithPinned(out);
+  }
+
+  // ------------------------------------------------ v1.1.2 게시글 · 댓글 고정 (isPinned · pinnedAt · pinnedCommentId)
+
+  /** 게시글 고정은 관리자(isAdmin)만 할 수 있다. */
+  function canPinPost(opts) {
+    return isAdminOption(opts);
+  }
+
+  /** 댓글 고정은 관리자(isAdmin) 또는 그 글의 작성자(post.authorUid == myUid)만 할 수 있다. */
+  function canPinComment(post, myUid, isAdmin) {
+    if (isAdmin === true) return true;
+    var uid = String(myUid == null ? '' : myUid);
+    if (!uid || !post) return false;
+    return String(post.authorUid == null ? '' : post.authorUid) === uid;
+  }
+
+  /** v1.1.2 게시글 고정/해제 패치 — 관리자가 아니면 ok:false. (isPinned · pinnedAt ISO, 해제 시 '') */
+  function buildPostPinPatch(pinned, nowIso, opts) {
+    if (!canPinPost(opts)) return { ok: false, patch: null, error: POST_PIN_ADMIN_ONLY_MESSAGE };
+    if (pinned) {
+      return { ok: true, patch: { isPinned: true, pinnedAt: nowIso || new Date().toISOString() }, error: null };
+    }
+    return { ok: true, patch: { isPinned: false, pinnedAt: '' }, error: null };
+  }
+
+  /**
+   * v1.1.2 댓글 고정/해제 패치 — 글 작성자 본인 또는 관리자만 가능. (pinnedCommentId)
+   * commentId 가 빈 값이면 고정 해제. 새 댓글을 고정하면 이전 고정은 자동 교체된다(문자열 1개).
+   */
+  function buildCommentPinPatch(commentId, opts) {
+    opts = opts || {};
+    var id = String(commentId == null ? '' : commentId).trim().slice(0, 128);
+    if (id && !canPinComment(opts.post, opts.myUid, opts.isAdmin === true)) {
+      return { ok: false, patch: null, error: COMMENT_PIN_FORBIDDEN_MESSAGE };
+    }
+    return { ok: true, patch: { pinnedCommentId: id }, error: null };
+  }
+
+  /** 게시글 정렬 비교: 고정 글이 항상 먼저(여러 개면 pinnedAt 최신순), 나머지는 최신순(createdAt). */
+  function comparePostsPinnedFirst(a, b) {
+    var ap = !!(a && a.isPinned === true);
+    var bp = !!(b && b.isPinned === true);
+    if (ap !== bp) return ap ? -1 : 1;
+    if (ap && bp) {
+      var pd = (parseSharedTime(b.pinnedAt) || 0) - (parseSharedTime(a.pinnedAt) || 0);
+      if (pd !== 0) return pd;
+    }
+    var diff = ((b && b.createdAt) || 0) - ((a && a.createdAt) || 0);
+    if (diff !== 0) return diff;
+    return String((b && b.id) || '') < String((a && a.id) || '') ? -1 : (String((b && b.id) || '') > String((a && a.id) || '') ? 1 : 0);
+  }
+
+  /** v1.1.2 게시글 목록 정렬: isPinned === true 인 글을 항상 맨 위로 올린다. */
+  function sortPostsWithPinned(posts) {
+    var list = Array.isArray(posts) ? posts.slice() : [];
+    list.sort(comparePostsPinnedFirst);
+    return list;
+  }
+
+  /** v1.1.2 댓글 목록 정렬: id == pinnedCommentId 인 댓글 1개를 항상 맨 위로 (나머지는 기존 순서 유지). */
+  function sortCommentsWithPinned(comments, pinnedCommentId) {
+    var list = Array.isArray(comments) ? comments.slice() : [];
+    var pinId = String(pinnedCommentId == null ? '' : pinnedCommentId);
+    if (!pinId) return list;
+    var pinned = null;
+    var rest = [];
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (!pinned && c && c.id === pinId) pinned = c;
+      else rest.push(c);
+    }
+    return pinned ? [pinned].concat(rest) : list;
   }
 
   /** 게시글에 첨부할 수 있는 내 채보 기록 목록(최근 수정순 · 최대 maxCount개). */
@@ -3689,6 +3770,17 @@
     filterBoardPosts: filterBoardPosts,
     filterNoticePosts: filterNoticePosts,
     latestNotice: latestNotice,
+    POST_PIN_BADGE: POST_PIN_BADGE,
+    COMMENT_PIN_BADGE: COMMENT_PIN_BADGE,
+    POST_PIN_ADMIN_ONLY_MESSAGE: POST_PIN_ADMIN_ONLY_MESSAGE,
+    COMMENT_PIN_FORBIDDEN_MESSAGE: COMMENT_PIN_FORBIDDEN_MESSAGE,
+    canPinPost: canPinPost,
+    canPinComment: canPinComment,
+    buildPostPinPatch: buildPostPinPatch,
+    buildCommentPinPatch: buildCommentPinPatch,
+    comparePostsPinnedFirst: comparePostsPinnedFirst,
+    sortPostsWithPinned: sortPostsWithPinned,
+    sortCommentsWithPinned: sortCommentsWithPinned,
     attachableRecords: attachableRecords,
     attachedRecordLabel: attachedRecordLabel,
     sanitizePostImageData: sanitizePostImageData,

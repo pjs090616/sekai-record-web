@@ -2383,17 +2383,29 @@
     '</div>';
   }
 
-  function commentHtml(c, myUid, admin) {
+  function commentHtml(c, myUid, admin, post) {
     if (!c) return '';
     var mine = !!myUid && c.authorUid === myUid;
     var canDelete = mine || !!admin;
-    return '<div class="comment-item" data-comment-id="' + esc(c.id) + '">' +
+    // v1.1.2 댓글 고정: 글 작성자 본인 또는 관리자만 — 고정된 댓글은 배지 + 맨 위 정렬
+    var pinId = post && post.pinnedCommentId ? String(post.pinnedCommentId) : '';
+    var pinned = !!pinId && c.id === pinId;
+    var canPin = !!post && L.canPinComment(post, myUid, !!admin);
+    var actions = '';
+    if (canPin) {
+      actions += '<button type="button" class="text-btn comment-pin' + (pinned ? ' is-pinned' : '') + '" data-action="comment-pin" data-comment-id="' + esc(c.id) + '" aria-pressed="' + (pinned ? 'true' : 'false') + '" aria-label="' + (pinned ? '댓글 고정 해제' : '댓글 고정') + '">' + (pinned ? '해제' : '고정') + '</button>';
+    }
+    if (canDelete) {
+      actions += '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>';
+    }
+    return '<div class="comment-item' + (pinned ? ' is-pinned' : '') + '" data-comment-id="' + esc(c.id) + '">' +
         '<button type="button" class="comment-avatar-btn"' + authorOpenAttrs(c) + '>' + avatarHtml(c.authorPhoto, c.authorUnit, 28, 'comment-avatar') + '</button>' +
         '<div class="comment-body">' +
           '<div class="comment-head">' +
             '<button type="button" class="comment-name-btn"' + authorOpenAttrs(c) + '><span class="comment-name">' + adminDisplayNameHtml(c.authorNickname, L.isAdminAuthor(c)) + '</span></button>' +
+            (pinned ? '<span class="comment-pin-badge">' + esc(L.COMMENT_PIN_BADGE) + '</span>' : '') +
             '<span class="comment-time">' + esc(L.relativeTime(c.createdAt)) + '</span>' +
-            (canDelete ? '<button type="button" class="text-btn comment-delete' + (mine ? '' : ' admin-comment-delete') + '" data-action="comment-delete" data-comment-id="' + esc(c.id) + '" data-own="' + (mine ? '1' : '0') + '">삭제</button>' : '') +
+            (actions ? '<span class="comment-actions">' + actions + '</span>' : '') +
           '</div>' +
           '<div class="comment-text">' + esc(c.body) + '</div>' +
         '</div>' +
@@ -2966,12 +2978,13 @@
     var isEvent = post.category === '이벤트런';
     var snippet = String(post.body || '').replace(/\s+/g, ' ').trim();
     if (snippet.length > 140) snippet = snippet.slice(0, 140) + '…';
-    return '<article class="post-card" data-post-id="' + esc(post.id) + '" data-action="post-open" tabindex="0" role="button" aria-label="' + esc(post.title) + ' 자세히 보기">' +
+    return '<article class="post-card' + (post.isPinned ? ' is-pinned' : '') + '" data-post-id="' + esc(post.id) + '" data-action="post-open" tabindex="0" role="button" aria-label="' + esc(post.title) + ' 자세히 보기">' +
         '<div class="post-card-top">' +
           '<button type="button" class="post-author-btn"' + authorOpenAttrs(post) + '>' +
             avatarHtml(post.authorPhoto, post.authorUnit, 34, 'post-avatar') +
             '<span class="post-card-author">' +
-              '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span></span>' +
+              '<span class="post-card-name-row"><span class="post-author-name">' + adminDisplayNameHtml(post.authorNickname, L.isAdminAuthor(post)) + '</span>' +
+                (post.isPinned ? '<span class="post-pin-badge">' + esc(L.POST_PIN_BADGE) + '</span>' : '') + '</span>' +
               '<span class="post-card-sub"><span class="post-cat ' + categoryClass(post.category) + '">' + esc(post.category) + '</span>' +
                 '<span class="post-time">' + esc(L.relativeTime(post.createdAt)) + '</span></span>' +
             '</span>' +
@@ -3094,7 +3107,7 @@
       } else if (!state.comments.length) {
         commentsHtml = '<p class="hint">아직 댓글이 없어요. 첫 댓글을 남겨 보세요!</p>';
       } else {
-        commentsHtml = state.comments.map(function (c) { return commentHtml(c, myUid(), isAdminNow()); }).join('');
+        commentsHtml = L.sortCommentsWithPinned(state.comments, p.pinnedCommentId).map(function (c) { return commentHtml(c, myUid(), isAdminNow(), p); }).join('');
       }
       var ev = p.category === '이벤트런' && p.eventRun ? p.eventRun : null;
       return '<div class="modal-head post-detail-head">' +
@@ -3107,6 +3120,8 @@
                   '<span class="post-time">' + esc(L.relativeTime(p.createdAt)) + '</span></span>' +
               '</span>' +
             '</button>' +
+            // v1.1.2 게시글 고정 버튼 — 관리자에게만 보인다 (일반 유저는 절대 보이지 않음)
+            (isAdminNow() ? '<button type="button" class="btn-outline btn-sm post-pin-btn' + (p.isPinned ? ' is-pinned' : '') + '" data-action="post-pin" aria-pressed="' + (p.isPinned ? 'true' : 'false') + '"' + (state.busy ? ' disabled' : '') + '>' + (p.isPinned ? '고정 해제' : '고정') + '</button>' : '') +
             postReportBtnHtml(p, 'post-detail-report') +
             '<button type="button" class="icon-btn post-close" data-action="post-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
           '</div>' +
@@ -3236,8 +3251,17 @@
       refresh();
       window.SekaiCloud.deleteComment(state.post.id, commentId).then(function () {
         state.busy = false;
+        var wasPinned = state.post.pinnedCommentId === commentId;
         state.comments = state.comments.filter(function (c) { return c.id !== commentId; });
         state.post.commentCount = Math.max(0, (state.post.commentCount || 0) - 1);
+        // v1.1.2 고정했던 댓글을 지우면 글 작성자 · 관리자에 한해 고정 표시도 지운다 (best-effort)
+        if (wasPinned && (isAdminNow() || isMine())) {
+          window.SekaiCloud.updatePost(state.post.id, { pinnedCommentId: '' }).then(function () {
+            state.post.pinnedCommentId = '';
+            syncListPost();
+            refresh();
+          }, function () {});
+        }
         syncListPost();
         refresh();
         showToast('댓글을 삭제했어요.');
@@ -3285,6 +3309,59 @@
       });
     }
 
+    /** v1.1.2 게시글 고정/해제 — 관리자만. posts/{postId} 의 isPinned · pinnedAt PATCH */
+    function togglePostPin() {
+      if (state.busy) return;
+      var next = !state.post.isPinned;
+      var built = L.buildPostPinPatch(next, new Date().toISOString(), { isAdmin: isAdminNow() });
+      if (!built.ok) { showToast(built.error); return; }
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.updatePost(state.post.id, built.patch).then(function () {
+        state.busy = false;
+        state.post.isPinned = built.patch.isPinned;
+        state.post.pinnedAt = built.patch.pinnedAt;
+        syncListPost();
+        refresh();
+        // 고정된 글은 목록 맨 위로 올라가므로 목록 전체를 다시 그린다
+        if (ui.tab === 'community') refreshCommunityList();
+        showToast(next ? '게시글을 고정했어요.' : '게시글 고정을 해제했어요.');
+      }, function (err) {
+        state.busy = false;
+        state.message = pinErrorMessage(err);
+        state.messageError = true;
+        refresh();
+        showToast(state.message);
+      });
+    }
+
+    /** v1.1.2 댓글 고정/해제 — 글 작성자 본인 또는 관리자만. posts/{postId} 의 pinnedCommentId PATCH (1개만 고정 · 자동 교체) */
+    function toggleCommentPin(commentId) {
+      if (state.busy || !commentId) return;
+      var pinId = state.post.pinnedCommentId || '';
+      var unpin = pinId === commentId;
+      var built = L.buildCommentPinPatch(unpin ? '' : commentId, { post: state.post, myUid: myUid(), isAdmin: isAdminNow() });
+      if (!built.ok) { showToast(built.error); return; }
+      var replace = !unpin && !!pinId && pinId !== commentId;
+      state.busy = true;
+      state.message = '';
+      refresh();
+      window.SekaiCloud.updatePost(state.post.id, built.patch).then(function () {
+        state.busy = false;
+        state.post.pinnedCommentId = built.patch.pinnedCommentId;
+        syncListPost();
+        refresh();
+        showToast(unpin ? '댓글 고정을 해제했어요.' : (replace ? '댓글을 고정했어요. (이전에 고정한 댓글은 자동으로 해제돼요)' : '댓글을 고정했어요.'));
+      }, function (err) {
+        state.busy = false;
+        state.message = pinErrorMessage(err);
+        state.messageError = true;
+        refresh();
+        showToast(state.message);
+      });
+    }
+
     function confirmDeletePost(asAdmin) {
       var own = isMine();
       if (state.busy || (asAdmin ? !isAdminNow() : !own)) return;
@@ -3326,7 +3403,9 @@
       if (action === 'post-delete') { confirmDeletePost(false); return; }
       if (action === 'post-admin-delete') { confirmDeletePost(true); return; }
       if (action === 'post-event-toggle') { toggleEvent(); return; }
+      if (action === 'post-pin') { togglePostPin(); return; }
       if (action === 'comment-submit') { submitComment(); return; }
+      if (action === 'comment-pin') { toggleCommentPin(a.dataset.commentId); return; }
       if (action === 'comment-delete') { requestDeleteComment(a.dataset.commentId, a.dataset.own === '0'); return; }
     });
     card.addEventListener('keydown', function (e) {
@@ -3366,6 +3445,18 @@
   }
 
   // ------------------------------------------------ v1.1 게시물 · 프로필 신고 (reports/{reportId})
+
+  /** v1.1.2 고정 실패 안내 — 규칙 미게시(permission-denied) 등 친절한 토스트 문구 */
+  function pinErrorMessage(err) {
+    var code = err && err.code ? String(err.code) : '';
+    if (code === 'permission-denied' || code === 'firestore/permission-denied') {
+      return '고정 권한이 없어요. Firestore 규칙이 아직 게시되지 않았을 수 있어요.';
+    }
+    if (code === 'unavailable' || code === 'firestore/unavailable') {
+      return '지금은 고정할 수 없어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
+    }
+    return '고정하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+  }
 
   function reportErrorMessage(err) {
     var code = err && err.code ? String(err.code) : '';

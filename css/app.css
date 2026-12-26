@@ -2742,3 +2742,36 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 }
 .notify-empty { padding: 22px 12px; text-align: center; line-height: 1.6; width: 100%; }
 .notify-state { width: 100%; margin: 8px 0; }
+
+/* ================================================================ v1.1.2 게시글 · 댓글 고정 (관리자 글 고정 · 글 작성자/관리자 댓글 고정) */
+.post-card.is-pinned { border-color: var(--hi); }
+.post-pin-badge,
+.comment-pin-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--hi-soft);
+  color: var(--hi);
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.post-pin-badge { padding: 1px 7px; font-size: 10px; }
+.comment-pin-badge { padding: 0 6px; font-size: 10px; }
+.post-pin-btn {
+  flex: 0 0 auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+.post-pin-btn.is-pinned { background: var(--hi-soft); border-color: transparent; color: var(--hi); }
+.post-pin-btn:disabled { opacity: 0.6; }
+.comment-item.is-pinned { background: var(--hi-soft); border-radius: 12px; padding-left: 8px; padding-right: 8px; }
+.comment-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.comment-actions .comment-delete { margin-left: 0; }
+.comment-pin { font-size: 11px; font-weight: 800; color: var(--hi); padding: 2px 4px; }
+.comment-pin.is-pinned { color: var(--sub); }
