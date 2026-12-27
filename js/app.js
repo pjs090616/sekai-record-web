@@ -1977,7 +1977,7 @@
   function aboutSectionInner() {
     return '<div class="about-head">' + icon('sparkle', 18) + '<span class="about-title">세카이 레코드 v' + L.APP_VERSION + '</span></div>' +
       '<p class="about-lead">모든 기록은 이 브라우저(기기)에만 저장돼요.</p>' +
-      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.\n설정 탭의 계정 카드에서 아이디로 로그인한 뒤 "내 기록 올리기"를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 "내 공유 데이터 삭제"로 지울 수 있어요.</p>';
+      '<p class="about-desc">이벤트 순위 기능은 포함되지 않았어요. 인터넷에 연결하지 않고도 동작하는 비공식 팬메이드 기록장이고, 한섭 전곡 목록(한국어 제목·원제·유닛·난이도)이 기본으로 들어 있어요. 게임의 이미지나 음원은 포함하지 않았어요.\n설정 탭의 계정 카드에서 아이디 또는 이메일로 로그인한 뒤 "내 기록 올리기"를 누른 경우에만 내 프로필과 기록이 클라우드(Firebase)에 올라가고, 언제든 "내 공유 데이터 삭제"로 지울 수 있어요.</p>';
   }
 
   function isStandalone() {
@@ -5446,8 +5446,8 @@
           '<div class="maintenance-login-sub">점검 중에는 관리자 계정만 이용할 수 있어요.</div>' +
         '</div>' +
         '<div class="modal-scroll form-body maintenance-login-body">' +
-          '<label class="field-label" for="maintenanceLoginId">아이디</label>' +
-          '<input class="input" id="maintenanceLoginId" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="관리자 아이디" aria-label="아이디"' + (busy ? ' disabled' : '') + '>' +
+          '<label class="field-label" for="maintenanceLoginId">' + esc(L.LOGIN_INPUT_LABEL) + '</label>' +
+          '<input class="input" id="maintenanceLoginId" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="관리자 아이디 또는 이메일" aria-label="' + esc(L.LOGIN_INPUT_LABEL) + '"' + (busy ? ' disabled' : '') + '>' +
           '<label class="field-label" for="maintenanceLoginPassword">비밀번호</label>' +
           passwordFieldHtml('maintenanceLoginPassword', 'current-password', busy, '비밀번호') +
           '<div class="friend-message maintenance-login-message" id="maintenanceLoginMessage" role="alert"' + (message ? '' : ' hidden') + '>' + esc(message) + '</div>' +
