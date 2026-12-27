@@ -2960,3 +2960,108 @@ html[data-theme="dark"] .maintenance-admin-banner { background: #7F1D1D; }
   #app.has-maintenance-banner .tabbar { grid-row: 2; }
   #app.has-maintenance-banner .screen { grid-row: 2; }
 }
+
+/* ================================================================ v1.1.5 계정 정지 (커뮤니티 이용 정지) · 전화번호 중복 방지 */
+
+.auth-phone-caption { margin-top: 4px; margin-bottom: 2px; line-height: 1.5; }
+
+/* 커뮤니티 이용이 정지된 계정에게만 앱 맨 위에 뜨는 안내 배너 (곡 기록·통계는 그대로 사용 가능) */
+.ban-banner {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 8px 12px;
+  background: #7A3E00;
+  color: #FFF7E6;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+html[data-theme="dark"] .ban-banner { background: #5C2E00; }
+.ban-banner-icon { display: inline-flex; flex-shrink: 0; }
+.ban-banner-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ban-banner-title { font-size: 12.5px; font-weight: 800; }
+.ban-banner-meta { font-weight: 600; opacity: 0.95; overflow-wrap: anywhere; }
+.ban-banner-btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #6B3400;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.ban-banner-btn:disabled { opacity: 0.6; }
+.ban-banner-msg { flex-basis: 100%; font-size: 11.5px; font-weight: 600; opacity: 0.95; }
+
+/* 관리자 `계정 정지` 모달 */
+.ban-modal-card { max-width: 460px; }
+.ban-modal-sub { margin-top: 4px; font-size: 12.5px; color: var(--sub); line-height: 1.5; overflow-wrap: anywhere; }
+.ban-modal-body { display: flex; flex-direction: column; gap: 8px; }
+.ban-field-title { margin-top: 2px; }
+.ban-current-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.ban-current-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.ban-current-badge.is-banned { background: rgba(217, 48, 79, 0.16); color: var(--danger); }
+.ban-current-badge.is-ok { background: var(--st-clear-bg); color: var(--st-clear); }
+.ban-current-badge.is-loading { background: var(--track); color: var(--sub); }
+.ban-current-detail { flex: 1; min-width: 0; font-size: 12px; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
+.ban-duration-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ban-reason-input { resize: vertical; min-height: 76px; font-size: 15px; }
+.ban-count-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.ban-count-row .caption { line-height: 1.5; }
+.ban-char-count { flex-shrink: 0; font-size: 11.5px; font-weight: 600; color: var(--sub); }
+.ban-modal-actions { flex-wrap: wrap; }
+.ban-modal-actions .ban-release-btn { flex: 1.2; }
+.ban-modal-actions .ban-apply-btn { flex: 1; }
+.ban-modal-actions .btn-outline { flex: 0 0 auto; }
+
+/* 관리자 공개 프로필 모달 — 정지 상태 배지 · 계정 정지 / 정지 해제 */
+.friend-ban-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.friend-ban-box .ban-current-row { padding: 0; background: transparent; border: none; }
+.friend-ban-btn { flex-shrink: 0; }
+
+/* 관리자 `신고` 카드 — 계정 정지 버튼 (카드와 한 묶음) */
+.report-card-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.report-card-wrap .report-card { flex: 1; }
+.report-ban-btn { align-self: flex-end; }
+
+/* PC(>= 900px): #app 그리드 맨 윗줄을 배너에 내어 준다 (점검 배너와 함께 떠 있으면 3줄) */
+@media (min-width: 900px) {
+  #app.has-ban-banner { grid-template-rows: auto minmax(0, 1fr); }
+  #app.has-ban-banner .ban-banner { grid-column: 1 / -1; grid-row: 1; }
+  #app.has-ban-banner .tabbar { grid-row: 2; }
+  #app.has-ban-banner .screen { grid-row: 2; }
+  #app.has-ban-banner.has-maintenance-banner { grid-template-rows: auto auto minmax(0, 1fr); }
+  #app.has-ban-banner.has-maintenance-banner .ban-banner { grid-row: 1; }
+  #app.has-ban-banner.has-maintenance-banner .maintenance-admin-banner { grid-row: 2; }
+  #app.has-ban-banner.has-maintenance-banner .tabbar,
+  #app.has-ban-banner.has-maintenance-banner .screen { grid-row: 3; }
+}

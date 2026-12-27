@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.4 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.5 · 2026-12-27 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -60,6 +60,15 @@ rules_version = '2';
 //      { maintenance: boolean, message(<=300자), eta(<=80자), updatedAt(ISO), updatedBy }
 //      · 읽기: 누구나 (점검 상태는 로그인하지 않은 기기에서도 확인해야 화면을 잠글 수 있습니다)
 //      · 만들기 · 수정 · 삭제: 관리자(isAdmin())만 — 앱의 `문의` 탭 `사이트 점검 모드` 카드가 씁니다
+//  10) accountBans/{userId}  (v1.1.5 계정 정지 · 커뮤니티 이용만 제한)
+//      { uid, permanent, bannedUntil(ISO · permanent면 ''), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }
+//      · 읽기(단건 get): 본인(uid == auth.uid) 또는 관리자(isAdmin())  · 목록(list): 관리자만
+//      · 만들기 · 수정 · 삭제: 관리자만 — 유저는 절대 스스로 정지 문서를 수정 · 삭제할 수 없습니다
+//  11) phoneIndex/{phoneHash}  (v1.1.5 회원가입 전화번호 중복 방지 · 전화번호 원문은 저장하지 않음)
+//      { uid, phoneHash(SHA-256 hex 64자), createdAt(ISO) }
+//      · get(단건 읽기): 누구나 — 회원가입 전 중복 확인에서 phoneIndex/{phoneHash} 를 읽습니다 (목록 list 는 관리자만)
+//      · 만들기: 로그인한 본인 uid + phoneHash 가 문서 id 와 같을 때만
+//      · 수정 · 삭제: 본인(uid == auth.uid) 또는 관리자
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -199,6 +208,25 @@ service cloud.firestore {
     match /siteConfig/{docId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    // v1.1.5 계정 정지 — accountBans/{userId} (읽기: 본인 또는 관리자 · 쓰기/삭제: 관리자만)
+    match /accountBans/{userId} {
+      allow get: if (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // v1.1.5 회원가입 전화번호 중복 방지 — phoneIndex/{phoneHash} (해시만 저장 · 원문 금지)
+    match /phoneIndex/{phoneHash} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.phoneHash == phoneHash;
+      allow update, delete: if request.auth != null
+                            && (resource.data.uid == request.auth.uid || isAdmin());
     }
   }
 }

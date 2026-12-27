@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.4: 전체 버전 리네임 (Android v1.1.4 와 같은 버전 이름 · 원격 점검 모드(siteConfig/status) 포함)
-  var APP_VERSION = '1.1.4';
+  // v1.1.5: Android v1.1.5 와 같은 버전 이름 (계정 정지 accountBans · 전화번호 중복 방지 phoneIndex · 원격 점검 모드 포함)
+  var APP_VERSION = '1.1.5';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -34,6 +34,45 @@
   var MAINTENANCE_OFF_LABEL = '점검 모드 끄기';
   var MAINTENANCE_MESSAGE_ERROR = '점검 안내 문구는 300자 이하로 입력해 주세요.';
   var MAINTENANCE_ETA_ERROR = '예상 완료 시간은 80자 이하로 입력해 주세요.';
+  // v1.1.5 계정 정지(accountBans/{uid}) — 8단계 기간 · 사유(<=300자)
+  //   { uid, permanent, bannedUntil(ISO · permanent면 ''), durationKey, reason, bannedAt(ISO), bannedBy }
+  var ACCOUNT_BANS_COLLECTION = 'accountBans';
+  var BAN_REASON_MAX = 300;
+  var BAN_DURATIONS = [
+    { key: '1h', label: '1시간', ms: 60 * 60 * 1000 },
+    { key: '6h', label: '6시간', ms: 6 * 60 * 60 * 1000 },
+    { key: '12h', label: '12시간', ms: 12 * 60 * 60 * 1000 },
+    { key: '1d', label: '1일', ms: 24 * 60 * 60 * 1000 },
+    { key: '7d', label: '7일', ms: 7 * 24 * 60 * 60 * 1000 },
+    { key: '31d', label: '31일', ms: 31 * 24 * 60 * 60 * 1000 },
+    { key: '1y', label: '1년', ms: 365 * 24 * 60 * 60 * 1000 },
+    { key: 'permanent', label: '영구 정지', ms: 0 }
+  ];
+  var BAN_BANNER_TITLE = '커뮤니티 이용 정지 중';
+  var BAN_SONGS_ALLOWED_LABEL = '곡 기록·통계는 이용 가능';
+  var BAN_RECHECK_LABEL = '다시 확인';
+  var BAN_APPLY_LABEL = '정지 적용';
+  var BAN_RELEASE_LABEL = '정지 해제';
+  var BAN_BUTTON_LABEL = '계정 정지';
+  var BAN_STATUS_BADGE = '정지 중';
+  var BAN_NOT_BANNED_LABEL = '정지되지 않음';
+  var BAN_PERMANENT_LABEL = '영구 정지';
+  var BAN_DURATION_ERROR = '정지 기간을 선택해 주세요.';
+  var BAN_REASON_ERROR = '정지 사유는 300자 이하로 입력해 주세요.';
+  var BAN_NOTICE_TAIL = '(곡 기록·통계는 계속 이용할 수 있어요.)';
+  var BAN_BLOCKED_MESSAGE_PREFIX = '커뮤니티 이용이 정지된 계정이에요.';
+  var BAN_APPLIED_TOAST = '계정을 정지했어요.';
+  var BAN_RELEASED_TOAST = '정지 해제했어요.';
+  var BAN_RELEASE_CONFIRM_TITLE = '정지 해제';
+  // v1.1.5 회원가입 전화번호 중복 방지(phoneIndex/{phoneHash}) — 전화번호 원문은 절대 저장하지 않는다 (SHA-256 해시만)
+  var PHONE_INDEX_COLLECTION = 'phoneIndex';
+  var PHONE_SALT = 'sekai-record-phone-v1:';
+  var PHONE_FIELD_LABEL = '전화번호 (중복 가입 방지)';
+  var PHONE_PLACEHOLDER = '010-1234-5678';
+  var PHONE_NOTICE = '전화번호는 암호화(해시)되어 중복 확인에만 쓰이며 다른 사람에게 공개되지 않아요.';
+  var PHONE_ERROR = '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)';
+  var PHONE_DUPLICATE_MESSAGE = '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.';
+  var PHONE_CHECK_FAILED_MESSAGE = '전화번호 중복 확인에 실패했어요. 잠시 후 다시 시도해 주세요.';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -3713,6 +3752,205 @@
     return !!(status && status.maintenance === true && !isAdmin);
   }
 
+  // ---------------------------------------------------------------- v1.1.5 계정 정지 (accountBans/{uid})
+
+  /** 기간 키('1h'·'6h'·'12h'·'1d'·'7d'·'31d'·'1y'·'permanent') 정보 { key, label, ms } 또는 null */
+  function banDurationInfo(key) {
+    var k = String(key == null ? '' : key).trim();
+    for (var i = 0; i < BAN_DURATIONS.length; i++) {
+      if (BAN_DURATIONS[i].key === k) return BAN_DURATIONS[i];
+    }
+    return null;
+  }
+
+  /** 기간 키 → 한국어 라벨 (1시간 · 6시간 · 12시간 · 1일 · 7일 · 31일 · 1년 · 영구 정지) */
+  function banDurationLabel(key) {
+    var info = banDurationInfo(key);
+    return info ? info.label : '';
+  }
+
+  /** 기간 키 → 밀리초 (permanent 는 0) */
+  function banDurationMs(key) {
+    var info = banDurationInfo(key);
+    return info ? info.ms : 0;
+  }
+
+  /** 문자열 · Timestamp({seconds}/{toDate}) → ISO 문자열 (빈 값이면 '') */
+  function banTimeIso(v) {
+    if (typeof v === 'string') return v.trim();
+    if (v && typeof v === 'object') {
+      if (typeof v.toDate === 'function') {
+        try { return v.toDate().toISOString(); } catch (e) { /* 무시 */ }
+      }
+      if (typeof v.seconds === 'number') {
+        try { return new Date(v.seconds * 1000).toISOString(); } catch (e2) { /* 무시 */ }
+      }
+    }
+    return '';
+  }
+
+  /**
+   * accountBans/{uid} 문서 → { uid, permanent, bannedUntil, durationKey, reason, bannedAt, bannedBy } 또는 null.
+   * 문서가 없거나(null · undefined) 형식이 잘못돼도 예외 없이 안전하게 null(정지 아님)을 돌려준다.
+   */
+  function parseAccountBan(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var keyRaw = String(raw.durationKey == null ? '' : raw.durationKey).trim();
+    var permanent = raw.permanent === true || keyRaw === 'permanent';
+    var durationKey = permanent ? 'permanent' : (banDurationInfo(keyRaw) ? keyRaw : '');
+    var bannedUntil = permanent ? '' : banTimeIso(raw.bannedUntil);
+    if (!permanent && !bannedUntil) return null; // 해제 시각 없는 기간제는 정지 문서로 보지 않는다
+    var reason = String(raw.reason == null ? '' : raw.reason).trim();
+    if (reason.length > BAN_REASON_MAX) reason = reason.slice(0, BAN_REASON_MAX);
+    return {
+      uid: String(raw.uid == null ? '' : raw.uid).trim().slice(0, 128),
+      permanent: permanent,
+      bannedUntil: bannedUntil,
+      durationKey: durationKey,
+      reason: reason,
+      bannedAt: banTimeIso(raw.bannedAt),
+      bannedBy: String(raw.bannedBy == null ? '' : raw.bannedBy).trim().slice(0, 60)
+    };
+  }
+
+  /** 활성 정지 여부 — permanent === true 이거나 해제 시각(bannedUntil)이 지금(nowMs)보다 미래일 때 true */
+  function isBanActive(ban, nowMs) {
+    if (!ban || typeof ban !== 'object') return false;
+    if (ban.permanent === true) return true;
+    var until = Date.parse(ban.bannedUntil);
+    if (isNaN(until)) return false;
+    var now = nowMs == null ? Date.now() : Number(nowMs);
+    if (!isFinite(now)) now = Date.now();
+    return until > now;
+  }
+
+  /**
+   * accountBans/{uid} 문서 만들기.
+   * fields = { uid, durationKey, reason(<=300자 · 선택) }, bannedBy, nowMs
+   * → { ok:true, doc:{ uid, permanent, bannedUntil, durationKey, reason, bannedAt, bannedBy } } 또는 { ok:false, error, field }
+   */
+  function buildAccountBanDoc(fields, bannedBy, nowMs) {
+    var f = fields || {};
+    var uid = String(f.uid == null ? '' : f.uid).trim().slice(0, 128);
+    if (!uid) return { ok: false, error: '정지할 계정을 찾을 수 없어요.', field: 'uid' };
+    var info = banDurationInfo(f.durationKey);
+    if (!info) return { ok: false, error: BAN_DURATION_ERROR, field: 'durationKey' };
+    var reason = String(f.reason == null ? '' : f.reason).trim();
+    if (reason.length > BAN_REASON_MAX) return { ok: false, error: BAN_REASON_ERROR, field: 'reason' };
+    var now = (nowMs == null ? Date.now() : Number(nowMs));
+    if (!isFinite(now)) now = Date.now();
+    var permanent = info.key === 'permanent';
+    return {
+      ok: true,
+      doc: {
+        uid: uid,
+        permanent: permanent,
+        bannedUntil: permanent ? '' : new Date(now + info.ms).toISOString(),
+        durationKey: info.key,
+        reason: reason,
+        bannedAt: new Date(now).toISOString(),
+        bannedBy: String(bannedBy == null ? '' : bannedBy).trim().slice(0, 60)
+      }
+    };
+  }
+
+  /** 한국 시각(KST = UTC+9) `YYYY-MM-DD HH:mm` — 기기 시간대와 관계없이 항상 한국 시각으로 표시한다 */
+  function kstDateTime(value) {
+    var ms = typeof value === 'number' ? value : Date.parse(value);
+    if (!isFinite(ms) || isNaN(ms)) return '';
+    var d = new Date(ms + 9 * 60 * 60 * 1000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+  }
+
+  /** 해제 시각 표시 — 영구면 `영구 정지`, 기간제면 한국 시각 `YYYY-MM-DD HH:mm` */
+  function banUntilLabel(ban) {
+    if (!ban || typeof ban !== 'object') return '';
+    if (ban.permanent === true) return BAN_PERMANENT_LABEL;
+    return kstDateTime(ban.bannedUntil);
+  }
+
+  /** 해제 문장 — `영구 정지` 또는 `해제 예정 2026-12-28 10:00` */
+  function banUntilSentence(ban) {
+    if (!ban || typeof ban !== 'object') return '';
+    if (ban.permanent === true) return BAN_PERMANENT_LABEL;
+    var t = kstDateTime(ban.bannedUntil);
+    return t ? ('해제 예정 ' + t) : '';
+  }
+
+  /** 남은 시간 — 예: `2일 3시간 남음` · `5시간 12분 남음` · `45분 남음` · `1분 미만 남음` (영구 · 지난 정지는 '') */
+  function banRemainingText(ban, nowMs) {
+    if (!ban || typeof ban !== 'object' || ban.permanent === true) return '';
+    var until = Date.parse(ban.bannedUntil);
+    if (isNaN(until)) return '';
+    var now = nowMs == null ? Date.now() : Number(nowMs);
+    if (!isFinite(now)) now = Date.now();
+    var diff = until - now;
+    if (diff <= 0) return '';
+    var days = Math.floor(diff / 86400000);
+    var hours = Math.floor((diff % 86400000) / 3600000);
+    var mins = Math.floor((diff % 3600000) / 60000);
+    if (days > 0) return days + '일' + (hours > 0 ? ' ' + hours + '시간' : '') + ' 남음';
+    if (hours > 0) return hours + '시간' + (mins > 0 ? ' ' + mins + '분' : '') + ' 남음';
+    if (mins > 0) return mins + '분 남음';
+    return '1분 미만 남음';
+  }
+
+  /**
+   * 정지된 유저에게 보여 주는 안내 문구 (커뮤니티 활동 차단 시 토스트 · 모달).
+   *   `커뮤니티 이용이 정지된 계정이에요. (해제 예정: 2026-12-28 10:00 / 영구 정지) · 사유: ... (곡 기록·통계는 계속 이용할 수 있어요.)`
+   */
+  function banNoticeMessage(ban, nowMs) {
+    var b = ban || {};
+    var until = b.permanent === true ? BAN_PERMANENT_LABEL : ('해제 예정: ' + (kstDateTime(b.bannedUntil) || '알 수 없음'));
+    var reason = String(b.reason == null ? '' : b.reason).trim();
+    return BAN_BLOCKED_MESSAGE_PREFIX + ' (' + until + ')' + (reason ? ' · 사유: ' + reason : '') + ' ' + BAN_NOTICE_TAIL;
+  }
+
+  // ---------------------------------------------------------------- v1.1.5 회원가입 전화번호 중복 방지 (phoneIndex/{phoneHash})
+
+  /** 전화번호 입력값 → 숫자만 (검사 · 해시용 · 자리 수는 자르지 않는다) */
+  function phoneDigits(value) {
+    return String(value == null ? '' : value).replace(/[^0-9]/g, '');
+  }
+
+  /** 정규화된 전화번호(숫자만) — 예: `010-1234-5678` → `01012345678` */
+  function normalizePhone(value) {
+    return phoneDigits(value);
+  }
+
+  /** 입력 중 자동 하이픈 포맷 — 010 은 3-4-4, 그 밖의 01x 는 10자리 3-3-4 · 11자리 3-4-4 (최대 11자리) */
+  function formatPhoneInput(value) {
+    var d = phoneDigits(value).slice(0, 11);
+    if (d.length <= 3) return d;
+    if (d.indexOf('010') === 0) {
+      if (d.length <= 7) return d.slice(0, 3) + '-' + d.slice(3);
+      return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    }
+    if (d.indexOf('01') === 0) {
+      if (d.length <= 6) return d.slice(0, 3) + '-' + d.slice(3);
+      if (d.length <= 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+      return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+    }
+    return d;
+  }
+
+  /** 한국 휴대폰 형식 검사 — 숫자만 추출했을 때 ^01[016789]\d{7,8}$ (예: 01012345678) */
+  function isValidKoreanPhone(value) {
+    return /^01[016789][0-9]{7,8}$/.test(phoneDigits(value));
+  }
+
+  /** 전화번호 형식 오류 문구 — 올바르면 '' */
+  function phoneError(value) {
+    return isValidKoreanPhone(value) ? '' : PHONE_ERROR;
+  }
+
+  /** 전화번호 해시 — SHA-256(SALT + 정규화 숫자) 소문자 hex 64자 (원문은 절대 저장하지 않는다) */
+  function phoneHash(value) {
+    var digits = phoneDigits(value);
+    if (!/^01[016789][0-9]{7,8}$/.test(digits)) return '';
+    return sha256Hex(PHONE_SALT + digits);
+  }
+
   // ---------------------------------------------------------------- 내보내기
 
   var SekaiLogic = {
@@ -3987,6 +4225,50 @@
     siteStatusBadgeLabel: siteStatusBadgeLabel,
     siteStatusToggleLabel: siteStatusToggleLabel,
     isMaintenanceLocked: isMaintenanceLocked,
+    ACCOUNT_BANS_COLLECTION: ACCOUNT_BANS_COLLECTION,
+    BAN_REASON_MAX: BAN_REASON_MAX,
+    BAN_DURATIONS: BAN_DURATIONS,
+    BAN_BANNER_TITLE: BAN_BANNER_TITLE,
+    BAN_SONGS_ALLOWED_LABEL: BAN_SONGS_ALLOWED_LABEL,
+    BAN_RECHECK_LABEL: BAN_RECHECK_LABEL,
+    BAN_APPLY_LABEL: BAN_APPLY_LABEL,
+    BAN_RELEASE_LABEL: BAN_RELEASE_LABEL,
+    BAN_BUTTON_LABEL: BAN_BUTTON_LABEL,
+    BAN_STATUS_BADGE: BAN_STATUS_BADGE,
+    BAN_NOT_BANNED_LABEL: BAN_NOT_BANNED_LABEL,
+    BAN_PERMANENT_LABEL: BAN_PERMANENT_LABEL,
+    BAN_DURATION_ERROR: BAN_DURATION_ERROR,
+    BAN_REASON_ERROR: BAN_REASON_ERROR,
+    BAN_NOTICE_TAIL: BAN_NOTICE_TAIL,
+    BAN_BLOCKED_MESSAGE_PREFIX: BAN_BLOCKED_MESSAGE_PREFIX,
+    BAN_APPLIED_TOAST: BAN_APPLIED_TOAST,
+    BAN_RELEASED_TOAST: BAN_RELEASED_TOAST,
+    BAN_RELEASE_CONFIRM_TITLE: BAN_RELEASE_CONFIRM_TITLE,
+    banDurationInfo: banDurationInfo,
+    banDurationLabel: banDurationLabel,
+    banDurationMs: banDurationMs,
+    parseAccountBan: parseAccountBan,
+    isBanActive: isBanActive,
+    buildAccountBanDoc: buildAccountBanDoc,
+    kstDateTime: kstDateTime,
+    banUntilLabel: banUntilLabel,
+    banUntilSentence: banUntilSentence,
+    banRemainingText: banRemainingText,
+    banNoticeMessage: banNoticeMessage,
+    PHONE_INDEX_COLLECTION: PHONE_INDEX_COLLECTION,
+    PHONE_SALT: PHONE_SALT,
+    PHONE_FIELD_LABEL: PHONE_FIELD_LABEL,
+    PHONE_PLACEHOLDER: PHONE_PLACEHOLDER,
+    PHONE_NOTICE: PHONE_NOTICE,
+    PHONE_ERROR: PHONE_ERROR,
+    PHONE_DUPLICATE_MESSAGE: PHONE_DUPLICATE_MESSAGE,
+    PHONE_CHECK_FAILED_MESSAGE: PHONE_CHECK_FAILED_MESSAGE,
+    phoneDigits: phoneDigits,
+    normalizePhone: normalizePhone,
+    formatPhoneInput: formatPhoneInput,
+    isValidKoreanPhone: isValidKoreanPhone,
+    phoneError: phoneError,
+    phoneHash: phoneHash,
     ADMIN_DISPLAY_NAME: ADMIN_DISPLAY_NAME,
     isAdminProfile: isAdminProfile,
     isAdminAuthor: isAdminAuthor,

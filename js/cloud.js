@@ -36,6 +36,14 @@
  * v1.1.4 원격 점검 모드 (siteConfig/status)
  *   - siteConfig/status  { maintenance, message(<=300자), eta(<=80자), updatedAt(ISO), updatedBy }
  *   - 읽기: 누구나 (없거나 실패하면 maintenance:false 로 안전 폴백)  · 쓰기: 관리자(isAdmin())만
+ *
+ * v1.1.5 계정 정지 · 전화번호 중복 방지
+ *   - accountBans/{uid}  { uid, permanent, bannedUntil(ISO), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }
+ *     · 읽기: 본인 또는 관리자  · 만들기·수정·삭제: 관리자(isAdmin())만
+ *     · 정지된 계정은 커뮤니티 쓰기 · 공개 활동(글쓰기 · 수정 · 댓글 · 좋아요 · 댓글 고정 · 공개 프로필 업로드/표시)만 막힌다 (곡 기록·통계는 그대로)
+ *   - phoneIndex/{phoneHash}  { uid, phoneHash, createdAt(ISO) }
+ *     · phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만) 소문자 hex 64자 — 전화번호 원문은 절대 저장하지 않는다
+ *     · get: 누구나(가입 시 중복 체크)  · list: 관리자  · create: 본인 uid · update/delete: 본인 또는 관리자
  */
 (function (global) {
   'use strict';
@@ -82,6 +90,10 @@
   //   · 읽기: 누구나 (allow read: if true)  · 쓰기(create/update/delete): 관리자(isAdmin())만
   var SITE_CONFIG_COLLECTION = 'siteConfig';
   var SITE_STATUS_DOC = 'status';
+  // v1.1.5 계정 정지: accountBans/{uid} — 읽기 본인/관리자 · 쓰기/삭제는 관리자만
+  var ACCOUNT_BANS_COLLECTION = 'accountBans';
+  // v1.1.5 회원가입 전화번호 중복 방지: phoneIndex/{phoneHash} — SHA-256 해시만 저장 (원문 저장 금지)
+  var PHONE_INDEX_COLLECTION = 'phoneIndex';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
@@ -153,12 +165,21 @@
     'firestore/invalid-argument': '데이터 형식에 문제가 있어요. 잠시 뒤 다시 시도해 주세요.',
     'sdk-load-failed': 'Firebase 를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.\n오프라인에서도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
     'sdk-timeout': 'Firebase 를 불러오는 데 시간이 오래 걸려요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.\n오프라인에서도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
-    'invalid-code': '친구 코드는 6자리 영문 대문자 · 숫자예요. (0 · O · 1 · I 는 쓰지 않아요)'
+    'invalid-code': '친구 코드는 6자리 영문 대문자 · 숫자예요. (0 · O · 1 · I 는 쓰지 않아요)',
+    // v1.1.5 계정 정지 · 전화번호 중복 방지
+    'account-banned': '커뮤니티 이용이 정지된 계정이에요. (곡 기록·통계는 계속 이용할 수 있어요.)',
+    'phone-taken': '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.',
+    'phone-check-failed': '전화번호 중복 확인에 실패했어요. 잠시 후 다시 시도해 주세요.',
+    'invalid-phone': '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)'
   };
 
   function friendlyError(err) {
     if (!err) return '알 수 없는 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.';
     var code = err.code || '';
+    // v1.1.5: 정지 안내는 기간 · 사유가 들어간 동적 문구(err.message)를 그대로 보여 준다
+    if (code === 'account-banned' && err.message) return String(err.message);
+    if (code === 'invalid-phone' && err.message) return String(err.message);
+    if (code === 'phone-check-failed' && err.message) return String(err.message);
     if (MESSAGES[code]) return MESSAGES[code];
     if (String(code).indexOf('auth/') === 0) {
       return '로그인하지 못했어요. (' + code + ')\n잠시 뒤 다시 시도해 주세요.';
@@ -568,13 +589,15 @@
   }
 
   /**
-   * v1.5.0 회원가입
+   * v1.5.0 회원가입 (v1.1.5: 전화번호 중복 방지 phoneIndex 해시 추가)
    *   1) accountIndex/{아이디} 확인 → 이미 있으면 "이미 사용 중인 아이디예요."
-   *   2) Firebase Auth createUserWithEmailAndPassword(실제 이메일, 비밀번호)
-   *   3) accountIndex/{아이디} = { uid, loginId, email, createdAt }
-   *   4) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
+   *   2) phoneIndex/{phoneHash} 중복 확인 → 이미 있으면 "이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요."
+   *   3) Firebase Auth createUserWithEmailAndPassword(실제 이메일, 비밀번호)
+   *   4) accountIndex/{아이디} = { uid, loginId, email, createdAt }
+   *   5) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
+   *   6) phoneIndex/{phoneHash} = { uid, phoneHash, createdAt }  (전화번호 원문은 절대 저장하지 않는다)
    */
-  function signUp(username, email, password, keepLoggedIn) {
+  function signUp(username, email, password, keepLoggedIn, phone) {
     var keep = keepLoggedIn !== false;
     var uname = normalizeUsernameInput(username);
     if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
@@ -585,6 +608,13 @@
       return Promise.reject(makeError('invalid-email', (emailErrFn && emailErrFn(realEmail)) || '이메일 형식이 올바르지 않아요. 예: name@example.com'));
     }
     if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
+    // v1.1.5 전화번호 형식 검사 + SHA-256 해시 (원문은 어디에도 저장 · 전송하지 않는다)
+    var phoneErrFn = liteLogicFn('phoneError');
+    var phoneProblem = phoneErrFn ? phoneErrFn(phone) : (isValidPhoneFallback(phone) ? '' : '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)');
+    if (phoneProblem) return Promise.reject(makeError('invalid-phone', phoneProblem));
+    var phoneHashFn = liteLogicFn('phoneHash');
+    var pHash = phoneHashFn ? phoneHashFn(phone) : '';
+    if (!pHash) return Promise.reject(makeError('invalid-phone', '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)'));
     return loadSdk().then(function (f) {
       // v1.5.4: 가입 직후 로그인도 체크박스에 맞는 Persistence 로 (ON LOCAL · OFF SESSION)
       return setAuthPersistence(f, keep).then(function () {
@@ -592,28 +622,39 @@
         return accountIndexRef(f, uname).get();
       }).then(function (snap) {
         if (snap && snap.exists) throw makeError('username-taken', '이미 사용 중인 아이디예요.');
-        return f.auth.createUserWithEmailAndPassword(realEmail, password);
+        // v1.1.5: 전화번호 중복 확인 — phoneIndex/{phoneHash} 가 이미 있으면 가입 중단한다
+        return checkPhoneRegistered(pHash).then(function (taken) {
+          if (taken) throw makeError('phone-taken', '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.');
+          return f.auth.createUserWithEmailAndPassword(realEmail, password);
+        });
       }).then(function (cred) {
         var user = (cred && cred.user) || f.auth.currentUser;
         var uid = (user && user.uid) || '';
         var now = new Date().toISOString();
         var indexDoc = { uid: uid, loginId: uname, email: realEmail, createdAt: now };
         var recoveryDoc = { uid: uid, loginId: uname, email: realEmail, updatedAt: now };
+        var phoneDoc = { uid: uid, phoneHash: pHash, createdAt: now };
         return Promise.all([
           accountIndexRef(f, uname).set(indexDoc),
-          accountRecoveryRef(f, uid).set(recoveryDoc)
+          accountRecoveryRef(f, uid).set(recoveryDoc),
+          f.db.collection(PHONE_INDEX_COLLECTION).doc(pHash).set(phoneDoc)
         ]).then(function () {
           return applyAccountMeta(user, uname);
         }, function (indexErr) {
           // 인증 계정은 이미 만들어졌으므로 로그인 상태는 유지하고, 연결 정보 저장 실패를 알린다.
           var acc = applyAccountMeta(user, uname);
-          acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
+          acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 · 전화번호 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
           return acc;
         }).then(function (res) { notifyAuthChange(); return res; });
       });
     }).catch(function (err) {
       throw normalizeError(err);
     });
+  }
+
+  function isValidPhoneFallback(value) {
+    var d = String(value == null ? '' : value).replace(/[^0-9]/g, '');
+    return /^01[016789][0-9]{7,8}$/.test(d);
   }
 
   /**
@@ -898,6 +939,8 @@
     var L = global.SekaiLogic;
     opts = opts || {};
     if (!L) return Promise.reject(makeError('internal', 'logic missing'));
+    // v1.1.5: 정지된 계정은 공개 프로필 업로드(동기화)를 할 수 없다
+    return assertNotBanned().then(function () {
     return loadSdk().then(function (f) {
       return requireUser().then(function (user) {
         var uid = user.uid;
@@ -928,13 +971,22 @@
           });
         });
       });
+    });
     }).catch(function (err) {
       throw normalizeError(err);
     });
   }
 
-  /** 공개 여부만 바꾼다. 아직 올린 적이 없으면 로컬 설정만 바꾼다. */
+  /** 공개 여부만 바꾼다. 아직 올린 적이 없으면 로컬 설정만 바꾼다. (v1.1.5: 정지된 계정은 차단) */
   function setPublic(data, isPublic) {
+    return assertNotBanned().then(function () {
+      return setPublicNow(data, isPublic);
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  function setPublicNow(data, isPublic) {
     var meta = getMeta();
     if (!meta.shared || !meta.shareCode) {
       return Promise.resolve({ meta: patchMeta({ isPublic: !!isPublic }), published: false });
@@ -1115,9 +1167,11 @@
     });
   }
 
-  /** 새 게시글을 만든다. doc 은 logic.buildPostDoc 이 만든 문서 그대로여야 한다. */
+  /** 새 게시글을 만든다. doc 은 logic.buildPostDoc 이 만든 문서 그대로여야 한다. (v1.1.5: 정지된 계정은 차단) */
   function createPost(doc) {
-    return requireUser().then(function () {
+    return requireUser().then(function (user) {
+      return assertNotBanned(user);
+    }).then(function () {
       return fb.db.collection(POSTS_COLLECTION).add(doc).then(function (ref) {
         var id = (ref && ref.id) ? String(ref.id) : '';
         return Object.assign({}, doc, { id: id });
@@ -1127,9 +1181,11 @@
     });
   }
 
-  /** 게시글의 일부 필드(예: eventRun · updatedAt)를 바꾼다. 본인 글만 규칙이 허용한다. */
+  /** 게시글의 일부 필드(예: eventRun · updatedAt)를 바꾼다. 본인 글만 규칙이 허용한다. (v1.1.5: 정지된 계정은 차단) */
   function updatePost(postId, patch) {
-    return requireUser().then(function () {
+    return requireUser().then(function (user) {
+      return assertNotBanned(user);
+    }).then(function () {
       return postRef(fb, postId).update(patch || {}).then(function () { return true; });
     }).catch(function (err) {
       throw normalizeError(err);
@@ -1374,6 +1430,8 @@
    */
   function togglePostLike(postId, currentlyLiked) {
     return requireUser().then(function (user) {
+      return assertNotBanned(user).then(function () { return user; });
+    }).then(function (user) {
       return loadSdk().then(function (f) {
         var likeRef = postRef(f, postId).collection(LIKES_SUB).doc(user.uid);
         if (currentlyLiked) {
@@ -1417,9 +1475,11 @@
     });
   }
 
-  /** 댓글을 추가하고 commentCount 를 +1 한다. 실패하면 댓글 문서를 되돌린다. */
+  /** 댓글을 추가하고 commentCount 를 +1 한다. 실패하면 댓글 문서를 되돌린다. (v1.1.5: 정지된 계정은 차단) */
   function addComment(postId, doc) {
-    return requireUser().then(function () {
+    return requireUser().then(function (user) {
+      return assertNotBanned(user);
+    }).then(function () {
       return loadSdk().then(function (f) {
         var commentsRef = postRef(f, postId).collection(COMMENTS_SUB);
         return commentsRef.add(doc).then(function (ref) {
@@ -1555,6 +1615,153 @@
     });
   }
 
+  // ---------------------------------------------------------------- v1.1.5 계정 정지 (accountBans/{uid})
+
+  /**
+   * accountBans/{uid} 문서를 읽어 정지 정보를 돌려준다 (규칙: 본인 또는 관리자만 get).
+   * 문서가 없거나(404) · 권한(403) · 네트워크 · SDK 오류여도 절대 reject 하지 않고 null(정지 아님)을 돌려준다.
+   */
+  function fetchAccountBan(uid) {
+    var id = String(uid == null ? '' : uid).trim().slice(0, 128);
+    if (!id) return Promise.resolve(null);
+    var L = liteLogic();
+    function parse(raw) {
+      if (L && typeof L.parseAccountBan === 'function') return L.parseAccountBan(raw);
+      return null;
+    }
+    function viaSdk(f) {
+      return f.db.collection(ACCOUNT_BANS_COLLECTION).doc(id).get().then(function (snap) {
+        var raw = (snap && snap.exists) ? ((snap.data && snap.data()) || {}) : null;
+        return parse(raw);
+      });
+    }
+    if (fb) return viaSdk(fb).catch(function () { return null; });
+    return loadSdk().then(viaSdk).catch(function () { return null; });
+  }
+
+  /**
+   * 관리자: 계정 정지 문서를 저장한다 (accountBans/{uid} · set → 없으면 만들기, 있으면 덮어쓰기).
+   * 실제 권한은 Firestore 규칙(allow create, update, delete: if isAdmin())이 서버에서 막는다.
+   * ban = { uid, permanent, bannedUntil, durationKey, reason, bannedAt?, bannedBy? }
+   */
+  function setAccountBan(ban) {
+    var b = ban || {};
+    var uid = String(b.uid == null ? '' : b.uid).trim().slice(0, 128);
+    if (!uid) return Promise.reject(makeError('invalid-argument', '정지할 계정을 찾을 수 없어요.'));
+    var permanent = b.permanent === true;
+    var doc = {
+      uid: uid,
+      permanent: permanent,
+      bannedUntil: permanent ? '' : String(b.bannedUntil == null ? '' : b.bannedUntil).trim(),
+      durationKey: String(b.durationKey == null ? '' : b.durationKey).trim(),
+      reason: String(b.reason == null ? '' : b.reason).trim().slice(0, 300),
+      bannedAt: b.bannedAt ? String(b.bannedAt).trim() : new Date().toISOString(),
+      bannedBy: String(b.bannedBy == null ? '' : b.bannedBy).trim().slice(0, 60)
+    };
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(ACCOUNT_BANS_COLLECTION).doc(uid).set(doc).then(function () {
+          var L = liteLogic();
+          var parsed = (L && typeof L.parseAccountBan === 'function') ? L.parseAccountBan(doc) : null;
+          return parsed || doc;
+        });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /** 관리자: 계정 정지를 해제한다 (accountBans/{uid} 삭제 · 규칙상 관리자만). */
+  function clearAccountBan(uid) {
+    var id = String(uid == null ? '' : uid).trim().slice(0, 128);
+    if (!id) return Promise.reject(makeError('invalid-argument', '정지 해제할 계정을 찾을 수 없어요.'));
+    return requireUser().then(function () {
+      return loadSdk().then(function (f) {
+        return f.db.collection(ACCOUNT_BANS_COLLECTION).doc(id).delete().then(function () { return true; });
+      });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
+  /**
+   * v1.1.5: 정지된 계정이 커뮤니티 쓰기 · 공개 활동을 시도하면 막는다 (클라우드 함수 초입 방어).
+   *   · 관리자는 면제 · 정지 문서가 없거나 읽지 못하면 통과(null)
+   *   · 활성 정지면 code 'account-banned' + 기간 · 사유가 들어간 안내 문구로 reject
+   */
+  function assertNotBanned(user) {
+    function check(u) {
+      if (!u || !u.uid) return null;
+      if (isAdminEmailInput((u.email) || '')) return null;
+      return fetchAccountBan(u.uid).then(function (ban) {
+        var L = liteLogic();
+        var active = (ban && L && typeof L.isBanActive === 'function') ? L.isBanActive(ban) : (ban && ban.permanent === true);
+        if (active) {
+          var msg = (L && typeof L.banNoticeMessage === 'function')
+            ? L.banNoticeMessage(ban)
+            : '커뮤니티 이용이 정지된 계정이에요. (곡 기록·통계는 계속 이용할 수 있어요.)';
+          throw makeError('account-banned', msg);
+        }
+        return null;
+      });
+    }
+    if (user) return Promise.resolve().then(function () { return check(user); });
+    return requireUser().then(check);
+  }
+
+  // ---------------------------------------------------------------- v1.1.5 전화번호 중복 방지 (phoneIndex/{phoneHash})
+
+  /** REST GET phoneIndex/{phoneHash} 주소 (rules: allow get: if true — 로그인 전 가입 화면에서 호출) */
+  function phoneIndexRestUrl(hash) {
+    return 'https://firestore.googleapis.com/v1/projects/' + FIREBASE_CONFIG.projectId + '/databases/(default)/documents/' +
+      PHONE_INDEX_COLLECTION + '/' + encodeURIComponent(hash) + '?key=' + FIREBASE_CONFIG.apiKey;
+  }
+
+  /**
+   * 전화번호 해시가 이미 가입에 쓰였는지 확인한다 (GET phoneIndex/{phoneHash}).
+   *   · 200 → true (이미 있음)  · 404 → false (없음)
+   *   · 규칙 미게시(403) · 네트워크 · 그 밖의 오류 → false 로 열어 둔다 — 중복 확인을 못 했다고 가입 자체를 막지 않는다.
+   *     (규칙을 게시하기 전에는 phoneIndex 저장도 같이 막혀서 가입 경고로 안내된다)
+   */
+  function checkPhoneRegistered(hash) {
+    var h = String(hash == null ? '' : hash).trim();
+    if (!h) return Promise.resolve(false);
+    function viaSdk(f) {
+      return f.db.collection(PHONE_INDEX_COLLECTION).doc(h).get().then(function (snap) {
+        return !!(snap && snap.exists);
+      }, function () {
+        return viaRest();
+      });
+    }
+    function viaRest() {
+      if (typeof global.fetch !== 'function') return Promise.resolve(false);
+      return global.fetch(phoneIndexRestUrl(h), { method: 'GET', cache: 'no-store' }).then(function (res) {
+        var status = res && typeof res.status === 'number' ? res.status : 0;
+        if (status === 200) {
+          return res.json().then(function (json) { return !!(json && json.fields); }, function () { return true; });
+        }
+        return false;
+      }, function () {
+        return false;
+      });
+    }
+    var task = fb ? viaSdk(fb) : viaRest();
+    return task.catch(function () { return false; });
+  }
+
+  /** 가입 직후 phoneIndex/{phoneHash} = { uid, phoneHash, createdAt } 저장 (규칙: 본인 uid · 해시 == 문서 id) */
+  function registerPhoneIndex(uid, hash) {
+    var id = String(uid == null ? '' : uid).trim();
+    var h = String(hash == null ? '' : hash).trim();
+    if (!id || !h) return Promise.reject(makeError('invalid-argument', '전화번호 정보가 올바르지 않아요.'));
+    return loadSdk().then(function (f) {
+      var doc = { uid: id, phoneHash: h, createdAt: new Date().toISOString() };
+      return f.db.collection(PHONE_INDEX_COLLECTION).doc(h).set(doc).then(function () { return doc; });
+    }).catch(function (err) {
+      throw normalizeError(err);
+    });
+  }
+
   // ---------------------------------------------------------------- 상태
 
   function isOnline() {
@@ -1580,6 +1787,13 @@
     REPORTS_COLLECTION: REPORTS_COLLECTION,
     SITE_CONFIG_COLLECTION: SITE_CONFIG_COLLECTION,
     SITE_STATUS_DOC: SITE_STATUS_DOC,
+    ACCOUNT_BANS_COLLECTION: ACCOUNT_BANS_COLLECTION,
+    PHONE_INDEX_COLLECTION: PHONE_INDEX_COLLECTION,
+    fetchAccountBan: fetchAccountBan,
+    setAccountBan: setAccountBan,
+    clearAccountBan: clearAccountBan,
+    checkPhoneRegistered: checkPhoneRegistered,
+    registerPhoneIndex: registerPhoneIndex,
     fetchSiteStatus: fetchSiteStatus,
     setSiteStatus: setSiteStatus,
     loadSdk: loadSdk,

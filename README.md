@@ -1,4 +1,4 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1.4)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1.5)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
 Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다. **v1.5.1** 에서는 **`설정 → 문의하기`** 가 외부 메일 대신 **앱 안의 문의하기 모달**로 열려 바로 접수(`inquiries/{inquiryId}` · 제목 1~60자 · 내용 1~1000자 · 회신처 선택 · 비회원 가능)되고, **관리자 계정(`pjs_0616`)으로 로그인했을 때만** 탭 막대 맨 오른쪽에 **`문의` 탭**이 생겨 전체 · 미처리 · 완료 필터, 완료 처리 ↔ 미처리로 되돌리기, 관리자 메모, 삭제를 할 수 있습니다. **v1.5.2** 에서는 신규 방문(초기) 기본 화면 모드를 **라이트**로 바꿉니다(이미 저장된 사용자의 선택은 그대로 유지). **v1.5.3** 에서는 관리자 전용 **`공지` 카테고리**(관리자 글쓰기 선택지 맨 앞 · `공지` 필터 칩 · 빨간 `공지` 배지)와 **최신 공지 배너**(`게시판 | 공개 프로필` 토글 바로 아래 · 카테고리 필터 칩 위 · 제목을 누르면 그 공지글 상세 모달 열림 · 공지 0건이면 숨김), 그리고 **관리자 2차 비밀번호(패스키)**(관리자 비밀번호 인증 직후 로그인 완료 전에 2차 비밀번호 모달 · 일치 때만 관리자 세션 활성화 · 취소 시 즉시 로그아웃 · 5회 연속 실패 시 자동 로그아웃)가 들어갑니다. 화면의 문의 이메일 주소 문구(`설정 → 문의하기` 카드 · 문의 모달 · 아이디 찾기 안내)는 없앴습니다. **v1.5.4** 에서는 다른 사람에게 보이는 모든 공개 화면(공개 프로필 · 게시글 · 댓글 · 내 공유 카드 · 글쓰기 안내)에서 로그인 **`@아이디`(`@username`)를 숨기고** 닉네임만 보여 줍니다(문의 작성자 표시 이름도 닉네임 → `회원` · `비회원` 순서이며, 신규 프로필 · 글 · 댓글 문서에는 `username` · `authorUsername` 필드를 빈 문자열로 저장합니다 · 본인만 보는 `설정 → 계정` 카드의 `@아이디 로그인 중` 배지만 예외). 로그인 화면에 **`로그인 상태 유지` 체크박스**(기본 체크)를 추가해 체크하면 `LOCAL`(새로고침 · 탭 닫아도 유지), 끄면 `SESSION`(탭 닫으면 자동 로그아웃) Persistence 로 로그인하고, 새로고침 직후에도 로그인(관리자는 2차 비밀번호 통과 상태까지)이 그대로 유지됩니다. 커뮤니티 카테고리 **`친구모집` → `라이브 팟`** 이름 변경과 옛 `친구모집` 글의 `라이브 팟` 표시(하위 호환)도 들어갑니다. 관리자(`pjs_0616`)의 공개 프로필 · 게시글 · 댓글 · 프로필 탭 본인 배너에 **`관리자`** 칭호 배지가 표시됩니다(`isAdmin` · `authorIsAdmin` 불리언으로 저장 · 옛 문서는 `username == pjs_0616` · `공지` 글로 판별 · 로그인 아이디는 화면에 출력하지 않음 — **v1.1** 부터는 닉네임 없이 `관리자` 배지 하나만 표시). **v1.5.5** 에서는 **`통계` 탭 상단에 `요약 | 서열표` 세그먼트 토글**을 추가해, 난이도별 **서열표(상수/티어표)** 를 볼 수 있습니다 — 난이도 필터(**`MASTER`**(기본) · `EXPERT` · `APPEND`), 달성 필터(**전체 · 미달성 · CL · FC · AP** · 칩에 카운트 표시 · 정확히 그 상태인 채보만), 상단 **AP / FC / CL / 달성(AP+FC+CL)** 카운트 타일과 스택 막대, 공식 레벨(일섭 `+` 포함) 구간 헤더(**`Lv.37+` · `Lv.37` · `Lv.36+` · `Lv.36` …** + 상수 범위 + 구간별 `AP · FC · CL · 총` 카운트) 아래 **자켓 타일 그리드**(모바일 4~5열 · PC 8~9열 · 상태 테두리/배지 · 상수 배지 · 미달성은 흐리게), **타일을 누르면 바로 그 곡 · 난이도 기록 입력 모달**이 열려 저장 즉시 서열표 달성 표시가 갱신됩니다. 상수는 AP 상수 우선(없으면 FC 상수)이고, 둘 다 없는 채보는 맨 아래 **`상수 미분류`** 구간에 모읍니다(기존 `요약` 화면은 그대로 · Android v1.5.5 와 같은 규칙). 또 **Service Worker 를 네트워크 우선(navigate · 앱 셸 요청 → 실패 시 캐시 폴백)** 으로 바꿔, 다음 업데이트부터는 **새로고침 한 번**만 하면 최신 버전이 바로 뜹니다(오프라인은 캐시로 동일 동작).
@@ -7,6 +7,7 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 **v1.1.2** 에서는 **게시글 · 댓글 고정**이 들어옵니다. **관리자(`isAdmin`)만 게시글을 고정/해제**할 수 있고(게시글 상세 헤더의 `고정` / `고정 해제` 버튼 → `posts/{postId}` 의 `isPinned` · `pinnedAt`), **댓글 고정은 관리자와 그 글의 작성자 본인만**(`post.authorUid == myUid`, 본인 글 댓글에만 `고정` / `해제` 버튼 · `pinnedCommentId` 1개만 고정되고 새로 고정하면 자동 교체) 할 수 있습니다. 고정된 게시글은 **`공지` 탭 · `게시판` 탭 모두에서 항상 맨 위**(여러 개면 `pinnedAt` 최신순 · 나머지는 기존 최신순)에 **`📌 고정`** 배지로, 고정된 댓글은 상세 모달 댓글 목록 **맨 위**에 **`📌 고정됨`** 배지로 보입니다. `sw.js` `VERSION = 'v1.1.2'` · `APP_VERSION = '1.1.2'` 로 올렸습니다.
 **v1.1.3** 에서는 **게시글 수정**과 **움직이는 GIF 첨부**가 들어옵니다. 게시글 상세 모달의 **삭제 버튼 옆 `수정` 버튼**이 **글쓴이 본인 또는 관리자**에게만 보이고, 누르면 기존 글쓰기 모달이 **수정 모드**(제목 `게시글 수정` · 버튼 `수정 완료`)로 열려 기존 `category` · `title` · `body` · `attachedRecord` · `eventRun` · `imageData` 가 그대로 채워집니다. 저장하면 `posts/{postId}` 의 `title` · `body` · `category` · `attachedRecord` · `eventRun` · `imageData` · `editedAt`(ISO) · `updatedAt`(ISO)만 PATCH 하며 `authorUid` · `likeCount` · `commentCount` · `isPinned` · `pinnedAt` · `pinnedCommentId` · `createdAt` 는 절대 건드리지 않습니다. 수정된 글은 카드 · 상세 날짜 옆에 **`수정됨`** 배지가 붙습니다. 또 **GIF(`image/gif` 또는 `.gif`)는 캔버스로 굽지 않고 원본 그대로** `data:image/gif;base64,...` 로 읽어 **data URL 600,000자 이하(원본 약 450KB 이하)** 일 때만 저장하고, 초과하면 `GIF는 450KB 이하만 올릴 수 있어요. 용량을 줄인 뒤 다시 올려 주세요.` 라고 안내합니다(일반 사진은 기존대로 720px JPEG 압축 ≤ 280,000자). 글쓰기 사진 첨부 안내에 `사진(자동 압축) 또는 GIF(450KB 이하)` 가 표시되고, 첨부한 GIF는 미리보기 · 목록 카드 썸네일 · 상세 · 라이트박스에서 애니메이션 그대로 재생됩니다. `firestore.rules` `posts.create` 의 `imageData` 상한을 650,000자로 올리고, `sw.js` `VERSION = 'v1.1.3'` · `APP_VERSION = '1.1.3'` 으로 올렸습니다.
 **v1.1.4** 에서는 **원격 점검 모드(Maintenance Mode)** 가 들어옵니다. 관리자(`pjs_0616`, 2차 비밀번호 통과 상태)가 `문의` 탭 맨 위의 **`사이트 점검 모드`** 카드에서 **`점검 모드 켜기`** 를 누르면(확인 대화상자 → `siteConfig/status` 문서에 `{ maintenance: true, message, eta, updatedAt, updatedBy }` 저장) 재배포 없이 **모든 일반 이용자 · 비회원의 화면이 `점검 중입니다` 오버레이로 잠깁니다**. 점검 화면에는 관리자가 쓴 안내 문구(비어 있으면 기본 문구), 예상 완료 시간(있을 때만), **`다시 확인`** 버튼, 맨 아래 아주 작고 흐린 **`관리자 로그인`** 링크가 보입니다 — 그 링크로 `pjs_0616` + 2차 비밀번호를 통과하면 즉시 잠금이 풀리고, 일반 계정이면 잠금을 유지한 채 *"현재 점검 중이에요. 관리자 계정만 이용할 수 있어요."* 라고 안내합니다. 점검 중에도 관리자 세션은 평소처럼 앱을 쓸 수 있고, 앱 맨 위에 얇은 배너 **`점검 모드 켜짐 · 일반 이용자 접속 차단 중`** + **`관리자 탭에서 끄기`** 버튼이 표시됩니다. `siteConfig/status` 는 앱 시작 시 · 포그라운드 복귀(`visibilitychange`) 시 · `다시 확인` 을 누를 때마다 다시 읽으며, 문서가 없거나 읽지 못하면 안전하게 `maintenance: false` 로 폴백해 앱이 막히지 않습니다. `firestore.rules` 에 `siteConfig/{docId}` 블록(읽기 누구나 · 쓰기 관리자만)을 추가했고, `sw.js` `VERSION = 'v1.1.4'` · `APP_VERSION = '1.1.4'` 로 올렸습니다.
+**v1.1.5** 에서는 **계정 정지(커뮤니티 이용 정지)** 와 **회원가입 전화번호 중복 방지**가 들어옵니다. 관리자는 **공개 프로필 모달**(대상이 본인 · 관리자가 아닐 때) 과 **`문의 → 신고` 탭의 신고 카드**(대상 `authorUid` 가 있고 관리자가 아닐 때)의 **`계정 정지`** 버튼 → 기간 8종(**`1시간`(`1h`) · `6시간`(`6h`) · `12시간`(`12h`) · `1일`(`1d`) · `7일`(`7d`) · `31일`(`31d`) · `1년`(`1y`) · `영구 정지`(`permanent`)**) 칩 + 정지 사유(선택 · 최대 300자) → 확인 후 **`accountBans/{uid}`** 문서에 `{ uid, permanent, bannedUntil, durationKey, reason, bannedAt, bannedBy }` 를 저장하고, 이미 정지 중이면 모달의 **`정지 해제`** 로 문서를 지웁니다. 정지된 계정은 **전체 화면 잠금이 아니라 커뮤니티 쓰기 · 공개 활동만 막힙니다** — 앱 맨 위 안내 배너(**`커뮤니티 이용 정지 중`** · 해제 예정 시각(`YYYY-MM-DD HH:mm`) 또는 **`영구 정지`** · 정지 사유 · **`곡 기록·통계는 이용 가능`** · **`다시 확인`**) 가 표시되고, **곡 기록 · 통계 · 서열표 · 내 프로필 · 설정 · 로그아웃**은 평소처럼 이용할 수 있습니다. 정지 중에는 게시글 작성(`글쓰기`) · 게시글 수정(`수정`) · 댓글 작성 · 좋아요 · 본인 글 댓글 고정 · 공개 프로필 업로드/표시(`isPublic`) 만 차단되고(UI + 클라우드 호출 함수 초입 양쪽에서 검사), 차단 시 `커뮤니티 이용이 정지된 계정이에요. (해제 예정: 2026-12-28 10:00 / 영구 정지) · 사유: ... (곡 기록·통계는 계속 이용할 수 있어요.)` 를 안내합니다. 회원가입 모달에는 **`전화번호 (중복 가입 방지)`** 입력란(placeholder `010-1234-5678` · 자동 하이픈 · 안내 `전화번호는 암호화(해시)되어 중복 확인에만 쓰이며 다른 사람에게 공개되지 않아요.`) 이 추가되어, 가입 제출 시 한국 휴대폰 형식 검사(`올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)`) → **`GET phoneIndex/{phoneHash}`** 로 중복 확인(이미 있으면 `이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.`) → Firebase Auth 계정 생성 직후 **`phoneIndex/{phoneHash}`** 에 `{ uid, phoneHash, createdAt }` 를 저장합니다. 전화번호는 **고정 솔트(`sekai-record-phone-v1:`) + 숫자만 → SHA-256 hex 64자** 해시만 저장하고 원문은 절대 저장하지 않으며, 기존 구계정(`pjs_0616` 등 전화번호 없는 계정) 로그인은 그대로 동작합니다. `firestore.rules` 에 `accountBans/{userId}` · `phoneIndex/{phoneHash}` 블록을 추가했고, `sw.js` `VERSION = 'v1.1.5'` · `APP_VERSION = '1.1.5'` 로 올렸습니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
@@ -23,12 +24,12 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #F3FAFE · 상대 경로)
-├── sw.js                      Service Worker (v1.1.4 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
+├── sw.js                      Service Worker (v1.1.5 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
-├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 · 점검 모드 siteConfig/status(v1.1.4) (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 점검 오버레이/배너/점검 카드(v1.1.4))
+├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 · 점검 모드 siteConfig/status(v1.1.4) · 계정 정지 accountBans · 전화번호 중복 방지 phoneIndex(v1.1.5) (아이디/비밀번호 로그인 · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 점검 오버레이/배너/점검 카드(v1.1.4) · 계정 정지 배너/모달(v1.1.5))
 ├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
 ├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
 ├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
@@ -42,7 +43,7 @@ sekai-record-pwa/
 
 ### 4. 계정 · 공유 (실시간 공유) — v1.4.2 설정 탭(계정 카드 · 내 공유 카드)
 - **계정 (아이디 + 이메일 + 비밀번호 · v1.5.0)**: **설정** 탭의 **"계정"** 카드에서 **로그인 / 회원가입**을 고르고 로그인합니다. 로그인하지 않아도 **"비회원으로 계속"** 버튼으로 그대로 사용할 수 있어요.
-  - **회원가입 폼** (v1.5.0): **아이디**(`영문 소문자 · 숫자 · _ . -` 3~20자) + **이메일**(복구용 · 필수 검증) + **비밀번호**(6자 이상) + 비밀번호 확인.
+  - **회원가입 폼** (v1.5.0 · v1.1.5 전화번호): **아이디**(`영문 소문자 · 숫자 · _ . -` 3~20자) + **이메일**(복구용 · 필수 검증) + **전화번호 (중복 가입 방지)**(한국 휴대폰 형식 · 자동 하이픈 `010-1234-5678` · SHA-256 해시로만 저장 · `phoneIndex/{phoneHash}` 중복 차단) + **비밀번호**(6자 이상) + 비밀번호 확인.
   - 신규 가입은 Firebase Auth `createUserWithEmailAndPassword(실제 이메일, 비밀번호)` 로 계정을 만듭니다. 그래서 **비밀번호를 잊었을 때 실제 이메일로 재설정 메일**을 받을 수 있어요.
   - 가입 직후 `accountIndex/{아이디}` (`uid · loginId · email · createdAt`) 와 `accountRecovery/{uid}` (`uid · loginId · email · updatedAt`) 문서를 만들어 **아이디 ↔ 이메일** 을 연결합니다. 이미 있는 아이디면 *"이미 사용 중인 아이디예요."*
   - **로그인 입력란: `아이디 또는 이메일`** — `@`가 있으면 그대로 Firebase 이메일로 로그인하고, 없으면 `accountIndex/{아이디}` 에서 이메일을 찾아 로그인합니다. 문서가 없는 **기존 구계정(`pjs_0616` 포함)** 은 `{아이디}@sekai-record.app` 합성 이메일로 폴백해서 **절대 깨지지 않습니다**.
@@ -119,6 +120,8 @@ sekai-record-pwa/
   - `reports/{reportId}` (v1.1 신고) — `targetType('post'|'profile') · postId(프로필은 'profile:{uid}') · postTitle(≤80) · postCategory(≤20) · postAuthorUid(≤128) · postAuthorName(≤40) · postAuthorIsAdmin(관리자 작성자 여부 · v1.1) · postExcerpt(≤200) · reasons(라벨 배열 1~7개) · detail(≤500) · reporterUid(비회원 '') · reporterName(비회원 '') · reporterIsAdmin(관리자 신고자 여부 · v1.1) · status('open'|'done') · platform('web'|'android') · appVersion · createdAt · adminNote? · updatedAt?` — 만들기는 비회원 포함 누구나, 읽기/수정/삭제는 관리자만. `postAuthorIsAdmin` · `reporterIsAdmin` 은 관리자 계정을 카드 · 상세에서 닉네임 대신 `관리자`로 보여 주기 위한 표시용 플래그이고(저장된 이름은 닉네임 그대로 · 옛 문서는 불러 둔 글 · 프로필에서 판별), 규칙의 만들기 조건(추가 필드 허용)은 그대로라 `firestore.rules` 변경은 없습니다.
   - 읽기는 `limit(50)` 으로 받아 카테고리 필터·최신순 정렬은 클라이언트에서 합니다.
   - `siteConfig/status` (v1.1.4 원격 점검 모드) — `maintenance(boolean) · message(<=300자) · eta(<=80자) · updatedAt(ISO) · updatedBy` — 읽기는 누구나, 만들기·수정·삭제는 관리자(`isAdmin()`)만.
+  - `accountBans/{uid}` (v1.1.5 계정 정지) — `uid · permanent(boolean) · bannedUntil(ISO · permanent면 '') · durationKey('1h'|'6h'|'12h'|'1d'|'7d'|'31d'|'1y'|'permanent') · reason(<=300자) · bannedAt(ISO) · bannedBy` — 읽기는 본인 또는 관리자, 만들기·수정·삭제는 관리자만(유저는 스스로 풀 수 없음).
+  - `phoneIndex/{phoneHash}` (v1.1.5 전화번호 중복 방지) — `uid · phoneHash(SHA-256 hex 64자) · createdAt(ISO)` — 전화번호 원문은 저장하지 않음 · get 누구나(가입 중복 확인) · list 관리자 · create 본인 uid + 문서 id == phoneHash · update/delete 본인 또는 관리자.
 - 규칙이 아직 게시되지 않았거나 막히면(`permission-denied`) **보안 규칙 · firestore.rules 게시 안내**를 한국어로 보여 줍니다.
 
 ### 7. 거병 포스 · 자켓 · 곡 분류 · 일섭 +(29+) (v1.4.0)
@@ -187,6 +190,18 @@ sekai-record-pwa/
   - **`예상 완료 시간`** 입력란(선택 · 최대 80자 · placeholder `오늘 밤 11시 30분`).
   - **`점검 모드 켜기`**(빨간 경고 버튼) / **`점검 모드 끄기`**(파란 기본 버튼) — 누르면 `confirm` 확인 대화상자 후 `SekaiCloud.setSiteStatus(...)` 로 `siteConfig/status` 저장 · 성공 시 토스트 `점검 모드를 켰어요.` / `점검 모드를 껐어요.` · 실패 시 카드 안에 안내 문구(규칙 게시 안내 포함) + 토스트.
 
+### 11. 🛡 계정 정지 · 전화번호 중복 방지 (v1.1.5 · `accountBans/{uid}` · `phoneIndex/{phoneHash}`)
+- **목적**: 관리자가 문제 있는 계정의 **커뮤니티 쓰기 · 공개 활동만** 일정 기간 막고(곡 기록·통계는 계속 이용), 회원가입 때 **전화번호 해시**로 한 번호당 하나의 계정만 만들 수 있게 합니다. (Android v1.1.5 와 100% 같은 스키마 · 같은 동작)
+- **Firestore 문서 `accountBans/{uid}`** — `{ uid, permanent, bannedUntil(ISO · permanent면 ''), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }`. `durationKey` 8종: **`1h`(1시간) · `6h`(6시간) · `12h`(12시간) · `1d`(1일) · `7d`(7일) · `31d`(31일) · `1y`(1년) · `permanent`(영구 정지)**. `isBanActive(ban, nowMs)` = `permanent === true` 이거나 `Date.parse(bannedUntil) > nowMs`. `SekaiCloud.fetchAccountBan(uid)` 는 문서가 없거나 403/404/네트워크 오류여도 절대 reject 하지 않고 `null`(정지 아님)을 돌려줍니다.
+- **관리자 UI**:
+  - **공개 프로필 모달**(관리자 로그인 & 상대가 본인 · 관리자가 아닐 때): 현재 정지 상태 배지(`정지 중` / `정지되지 않음`, 해제 예정 시각 · 사유) + **`계정 정지`** / 정지 중이면 **`정지 해제`** 버튼(누르면 정지 모달).
+  - **`문의 → 신고` 탭의 각 신고 카드**(대상 `authorUid` 가 있고 관리자가 아닐 때): 카드 아래 **`계정 정지`** 버튼.
+  - **정지 모달**: 8종 기간 선택 칩 + 정지 사유(선택 · 최대 300자 · `N / 300`) + **`정지 적용`**(확인 대화상자 후 `accountBans/{uid}` 저장) / 이미 정지 중이면 **`정지 해제`**(확인 후 `delete`). 성공 토스트 `계정을 정지했어요.` / `정지 해제했어요.`.
+- **정지된 계정 화면**: 로그인 직후 · 앱 시작 · 포그라운드 복귀(`visibilitychange`) · 배너의 **`다시 확인`** 때 본인 `accountBans/{uid}` 를 확인합니다. 활성 정지이고 관리자가 아니면 **전체 화면 잠금이 아니라** 앱 맨 위 얇은 안내 배너(`#banBanner`)를 띄웁니다 — **`커뮤니티 이용 정지 중`** · 해제 예정 시각(`YYYY-MM-DD HH:mm` · 한국 시각) 또는 **`영구 정지`** · 남은 시간 · 정지 사유(있을 때만) · **`곡 기록·통계는 이용 가능`** · **`다시 확인`** 버튼. **곡 기록 · 통계 · 서열표 · 프로필 · 설정 · 로그아웃**은 평소처럼 그대로 이용할 수 있습니다.
+- **정지 중 차단되는 커뮤니티 활동**: 게시글 작성(`글쓰기`) · 게시글 수정(`수정`) · 댓글 작성 · 좋아요 · 본인 글 댓글 고정 · 공개 프로필 업로드/동기화(`publish`) · 전체 공개 표시(`isPublic` · `setPublic`). UI 입구와 `SekaiCloud` 함수 초입(`assertNotBanned`) 양쪽에서 검사하며, 차단되면 `커뮤니티 이용이 정지된 계정이에요. (해제 예정: 2026-12-28 10:00 / 영구 정지) · 사유: ... (곡 기록·통계는 계속 이용할 수 있어요.)` 를 토스트(모달 안이면 모달 안 메시지)로 안내합니다.
+- **회원가입 전화번호 (중복 가입 방지)**: 회원가입 모달에 **`전화번호 (중복 가입 방지)`** 입력란(placeholder `010-1234-5678`, 안내 `전화번호는 암호화(해시)되어 중복 확인에만 쓰이며 다른 사람에게 공개되지 않아요.`, 입력 중 자동 하이픈 `010-1234-5678`). 정규화는 숫자만 추출 → 한국 휴대폰 형식 `^01[016789]\d{7,8}$` 검사 → `SHA-256('sekai-record-phone-v1:' + 숫자만)` 소문자 hex 64자. 가입 제출 시 형식 검사(`올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)`) → **`GET phoneIndex/{phoneHash}`** 중복 확인(이미 있으면 가입 중단 + `이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.`) → Firebase Auth 계정 생성 직후 **`phoneIndex/{phoneHash}`** = `{ uid, phoneHash, createdAt }` 저장. 전화번호 원문은 어디에도 저장하지 않습니다. 전화번호가 없는 기존 구계정(`pjs_0616` 등) 로그인은 그대로 유지됩니다.
+- **규칙 게시 필요**: `accountBans` · `phoneIndex` 규칙을 Firebase 콘솔에 게시하기 전에는 정지 저장/해제는 규칙 안내가 뜨고, 회원가입 전화번호 중복 확인은 열어 둔 채(가입 자체는 진행) 진행되며 `phoneIndex` 저장이 규칙 안내 경고로 처리됩니다. 게시한 뒤에는 중복 확인과 저장이 모두 서버에서 막힙니다. 기존 계정 로그인 · 곡 기록 · 통계는 규칙과 관계없이 그대로 동작합니다.
+
 
 ## Firebase 설정 (친구 공유 켜기)
 
@@ -205,7 +220,7 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.4 · 2026-12-26 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.5 · 2026-12-27 로컬 변경 · Firebase 콘솔 게시 전)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -265,6 +280,15 @@ rules_version = '2';
 //      { maintenance: boolean, message(<=300자), eta(<=80자), updatedAt(ISO), updatedBy }
 //      · 읽기: 누구나 (점검 상태는 로그인하지 않은 기기에서도 확인해야 화면을 잠글 수 있습니다)
 //      · 만들기 · 수정 · 삭제: 관리자(isAdmin())만 — 앱의 `문의` 탭 `사이트 점검 모드` 카드가 씁니다
+//  10) accountBans/{userId}  (v1.1.5 계정 정지 · 커뮤니티 이용만 제한)
+//      { uid, permanent, bannedUntil(ISO · permanent면 ''), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }
+//      · 읽기(단건 get): 본인(uid == auth.uid) 또는 관리자(isAdmin())  · 목록(list): 관리자만
+//      · 만들기 · 수정 · 삭제: 관리자만 — 유저는 절대 스스로 정지 문서를 수정 · 삭제할 수 없습니다
+//  11) phoneIndex/{phoneHash}  (v1.1.5 회원가입 전화번호 중복 방지 · 전화번호 원문은 저장하지 않음)
+//      { uid, phoneHash(SHA-256 hex 64자), createdAt(ISO) }
+//      · get(단건 읽기): 누구나 — 회원가입 전 중복 확인에서 phoneIndex/{phoneHash} 를 읽습니다 (목록 list 는 관리자만)
+//      · 만들기: 로그인한 본인 uid + phoneHash 가 문서 id 와 같을 때만
+//      · 수정 · 삭제: 본인(uid == auth.uid) 또는 관리자
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -405,12 +429,32 @@ service cloud.firestore {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
+
+    // v1.1.5 계정 정지 — accountBans/{userId} (읽기: 본인 또는 관리자 · 쓰기/삭제: 관리자만)
+    match /accountBans/{userId} {
+      allow get: if (request.auth != null && request.auth.uid == userId)
+                  || isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // v1.1.5 회원가입 전화번호 중복 방지 — phoneIndex/{phoneHash} (해시만 저장 · 원문 금지)
+    match /phoneIndex/{phoneHash} {
+      allow get: if true;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.phoneHash == phoneHash;
+      allow update, delete: if request.auth != null
+                            && (resource.data.uid == request.auth.uid || isAdmin());
+    }
   }
 }
 ```
 
 - **v1.5.4 규칙(로컬 반영 · 2026-12-26)**: `posts/{postId}` 만들기 허용 카테고리의 `'친구모집'` → `'라이브 팟'` 이름 변경. Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 내용을 그대로 붙여넣고 **게시**해야 `라이브 팟` 글이 저장됩니다. (읽기 · 화면 표시는 규칙 게시 없이도 동작)
 - **v1.1.1 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `posts/{postId}` 만들기 `body.size()` 를 카테고리별로 나눠 **일반 게시물 500자 이하 · `공지` 1,000자 이하**로 제한합니다(제목 1~60자 등 나머지 조건 그대로). Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 **게시**해야 서버에서도 500자 제한이 적용됩니다(그 전에도 앱 화면은 500자로 막습니다).
+- **v1.1.5 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 게시 전)**: **`accountBans/{userId}`** 블록(get: 본인 또는 관리자 · list: 관리자 · create/update/delete: 관리자만 — 유저가 스스로 정지를 풀 수 없음)과 **`phoneIndex/{phoneHash}`** 블록(get: 누구나 — 가입 전 중복 확인 · list: 관리자 · create: 본인 uid + `phoneHash == 문서 id` · update/delete: 본인 또는 관리자)을 `siteConfig` 뒤에 추가했습니다. 기존 v1.1.4 규칙은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 게시**해야 계정 정지 · 정지 해제와 회원가입 전화번호 중복 확인 · 저장이 서버에서 동작합니다.
 - **v1.1.4 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: **`siteConfig/{docId}`** 블록 추가 — `allow read: if true;`(점검 상태는 로그인하지 않은 기기에서도 읽어야 화면을 잠글 수 있음) · `allow create, update, delete: if isAdmin();`(관리자만 점검 모드 스위치를 바꿀 수 있음). 기존 v1.1.3 규칙(posts · comments · likes · inquiries · reports · profiles · accountIndex · accountRecovery)은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 게시**해야 관리자가 `점검 모드 켜기/끄기` 를 저장할 수 있고, 점검 중에는 다른 기기의 관리자 화면도 정상 동작합니다. (규칙 게시 전에는 일반 이용자 화면 잠금은 그대로 동작하고, 관리자 카드에서 저장할 때 규칙 게시 안내가 표시됩니다)
 - **v1.1.3 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `posts/{postId}` 만들기의 `imageData` 상한을 `300,000` → **`650,000`자**로 올려 움직이는 GIF(≤ 600,000자)를 저장할 수 있게 했습니다(사진 JPEG 는 기존대로 ≤ 280,000자). 수정(`allow update`) 규칙은 v1.1.2 그대로 — 관리자는 모두, 글 작성자 본인은 `authorUid` 와 `isPinned` · `pinnedAt` 을 바꾸지 않는 범위에서 제목 · 본문 · 첨부 · `imageData` · `editedAt` 수정이 허용됩니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 게시**하면 서버에서도 650,000자 상한이 적용됩니다.
 - **v1.1.2 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `posts/{postId}` 의 `allow update` 를 바꿔 **관리자(`isAdmin()`)는 모두**, **글 작성자 본인은 작성자를 바꾸지 않고 `isPinned` · `pinnedAt` 을 바꾸지 않는 경우**(`pinnedCommentId` 댓글 고정은 허용), 또는 좋아요 · 댓글 수(`likeCount` · `commentCount` · `updatedAt`)만 바꾸는 경우를 허용합니다. 즉 **게시글 고정은 서버에서도 관리자만** 가능하고, 글 작성자 본인은 자기 글의 댓글 고정만 할 수 있습니다. Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 **게시**해야 고정 기능이 서버에서 동작합니다(그 전에는 고정 버튼을 누르면 권한 안내 토스트가 뜹니다).

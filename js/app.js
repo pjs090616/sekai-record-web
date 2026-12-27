@@ -49,7 +49,9 @@
     flag: '<path d="M5 21V4"/><path d="M5 4h12l-2.4 3.8L17 12H5"/>',
     bell: '<path d="M18 8.5a6 6 0 0 0-12 0c0 6.2-2.5 7.5-2.5 7.5h17s-2.5-1.3-2.5-7.5z"/><path d="M10 19.8a2.2 2.2 0 0 0 4 0"/>',
     // v1.1.4 점검 모드 (렌치)
-    wrench: '<path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18v3h3l6.1-6.1a4.2 4.2 0 0 0 5.6-5.6l-2.6 2.6-2-2 2.6-2.6z"/>'
+    wrench: '<path d="M14.7 6.3a4.2 4.2 0 0 0-5.6 5.6L3 18v3h3l6.1-6.1a4.2 4.2 0 0 0 5.6-5.6l-2.6 2.6-2-2 2.6-2.6z"/>',
+    // v1.1.5 계정 정지 (금지)
+    ban: '<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>'
   };
 
   function icon(name, size, cls) {
@@ -173,6 +175,7 @@
       authError: false,
       authUsername: '',
       authEmail: '',
+      authPhone: '',
       keepLoggedIn: true
     },
     community: {
@@ -195,6 +198,14 @@
       busy: false,
       cardMessage: '',
       cardError: false
+    },
+    // v1.1.5 계정 정지 (accountBans/{uid}) — 커뮤니티 쓰기 · 공개 활동만 차단 (곡 기록·통계는 그대로)
+    ban: {
+      status: null,
+      loading: false,
+      checked: false,
+      recheckMessage: '',
+      targets: {}
     },
     // v1.5.1 관리자 전용 문의 탭 (isAdmin 일 때만)
     inquiries: {
@@ -2530,6 +2541,9 @@
         '<label class="field-label" for="authEmailInput">이메일 <span class="field-optional">(복구용 · 필수)</span></label>' +
         '<input class="input" id="authEmailInput" type="email" maxlength="254" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="예: name@example.com" aria-label="이메일" value="' + esc(ui.friends.authEmail || '') + '"' + (busy ? ' disabled' : '') + '>' +
         '<div class="caption auth-email-caption">비밀번호를 잊었을 때 재설정 메일을 받을 실제 이메일이에요. 친구에게는 보이지 않아요.</div>' +
+        '<label class="field-label" for="authPhoneInput">' + esc(L.PHONE_FIELD_LABEL) + '</label>' +
+        '<input class="input" id="authPhoneInput" type="tel" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="' + esc(L.PHONE_PLACEHOLDER) + '" aria-label="' + esc(L.PHONE_FIELD_LABEL) + '" value="' + esc(ui.friends.authPhone || '') + '"' + (busy ? ' disabled' : '') + '>' +
+        '<div class="caption auth-phone-caption">' + esc(L.PHONE_NOTICE) + '</div>' +
         '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
         passwordFieldHtml('authPasswordInput', 'new-password', busy, '비밀번호') +
         '<label class="field-label" for="authPassword2Input">비밀번호 확인</label>' +
@@ -3194,6 +3208,8 @@
 
     function toggleLike() {
       if (state.busy) return;
+      // v1.1.5: 커뮤니티 이용 정지 중이면 좋아요 불가
+      if (blockIfBanned()) return;
       if (!currentAuthUser()) {
         state.message = '좋아요를 누르려면 @아이디로 로그인해 주세요.\n설정 탭의 계정 카드에서 로그인할 수 있어요.';
         state.messageError = true;
@@ -3220,6 +3236,8 @@
 
     function submitComment() {
       if (state.busy) return;
+      // v1.1.5: 커뮤니티 이용 정지 중이면 댓글 작성 불가
+      if (blockIfBanned()) return;
       var input = card.querySelector('#postCommentInput');
       var body = input ? input.value : '';
       var user = currentAuthUser();
@@ -3360,6 +3378,8 @@
     /** v1.1.2 댓글 고정/해제 — 글 작성자 본인 또는 관리자만. posts/{postId} 의 pinnedCommentId PATCH (1개만 고정 · 자동 교체) */
     function toggleCommentPin(commentId) {
       if (state.busy || !commentId) return;
+      // v1.1.5: 커뮤니티 이용 정지 중이면 댓글 고정 불가
+      if (blockIfBanned()) return;
       var pinId = state.post.pinnedCommentId || '';
       var unpin = pinId === commentId;
       var built = L.buildCommentPinPatch(unpin ? '' : commentId, { post: state.post, myUid: myUid(), isAdmin: isAdminNow() });
@@ -3846,6 +3866,8 @@
 
   function openPostCompose(defaultCategory, editingPost, onEdited) {
     if (!cloudAvailable()) { showToast('이 브라우저에서는 커뮤니티 기능을 사용할 수 없어요.'); return; }
+    // v1.1.5: 커뮤니티 이용 정지 중인 계정은 글쓰기 · 수정 불가
+    if (blockIfBanned()) return;
     var user = currentAuthUser();
     var editing = (editingPost && editingPost.id) ? editingPost : null;
     if (editing) {
@@ -4319,9 +4341,15 @@
       if (usernameProblem) { fail(usernameProblem); return; }
       var emailProblem = L.emailError(email);
       if (emailProblem) { fail(emailProblem); return; }
+      // v1.1.5: 전화번호 (중복 가입 방지) — 형식 검사 후 가입 시 중복 확인
+      var phoneEl = $('authPhoneInput');
+      var phoneRaw = phoneEl ? phoneEl.value : (ui.friends.authPhone || '');
+      var phoneProblem = L.phoneError(phoneRaw);
+      ui.friends.authPhone = L.formatPhoneInput(phoneRaw);
+      if (phoneProblem) { fail(phoneProblem); return; }
       if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
       if (password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
-      call = window.SekaiCloud.signUp(username, email, password, keepLoggedIn);
+      call = window.SekaiCloud.signUp(username, email, password, keepLoggedIn, phoneRaw);
     } else {
       var identifier = String(identifierRaw == null ? '' : identifierRaw).trim();
       ui.friends.authUsername = L.parseLoginIdentifier(identifier).value;
@@ -4349,6 +4377,7 @@
       ui.friends.authBusy = false;
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
+      ui.friends.authPhone = '';
       ui.friends.authMessage = '';
       ui.friends.authError = false;
       ui.friends.cardMessage = isSignup
@@ -4508,6 +4537,7 @@
       ui.friends.authMode = 'signin';
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
+      ui.friends.authPhone = '';
       ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
       ui.friends.authError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
@@ -4524,6 +4554,8 @@
     if (ui.friends.busy) return;
     if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
     if (!currentAuthUser()) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'settings') refreshMyShareCard(); return; }
+    // v1.1.5: 커뮤니티 이용 정지 중이면 공개 프로필 업로드(동기화) 불가
+    if (blockIfBanned()) return;
     var meta = cloudMeta();
     var firstTime = !meta.shared;
     ui.friends.busy = true;
@@ -4612,6 +4644,8 @@
   function toggleMyPublic() {
     if (ui.friends.busy) return;
     if (!cloudAvailable()) return;
+    // v1.1.5: 커뮤니티 이용 정지 중이면 전체 공개 표시(isPublic) 변경 불가
+    if (blockIfBanned()) return;
     var meta = cloudMeta();
     if (!meta.shared) return;
     var next = !meta.isPublic;
@@ -4841,6 +4875,8 @@
       : '<p class="hint">조건에 맞는 기록이 없어요.</p>';
     var me = currentAuthUser();
     var canAdminDelete = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid);
+    // v1.1.5: 관리자 — 상대가 본인 · 관리자가 아닐 때만 계정 정지 UI
+    var canAdminBan = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid) && !L.isAdminProfile(p);
     return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
@@ -4876,6 +4912,7 @@
         '<div class="chip-row" id="friendDiffChips">' + friendDiffChipsHtml(view.difficulty) + '</div>' +
         '<div class="chip-row" id="friendStatusChips">' + friendStatusChipsHtml(view.status) + '</div>' +
         '<div id="friendRecordList" class="friend-record-list">' + recordsHtml + '</div>' +
+        (canAdminBan ? '<div id="friendBanBox" class="friend-ban-box">' + targetBanHtml(p.uid) + '</div>' : '') +
       '</div>' +
       '<div class="modal-actions">' +
         (canAdminDelete ? '<button type="button" class="btn-danger admin-profile-delete" data-action="friend-admin-delete">관리자: 프로필 삭제</button>' : '') +
@@ -4905,6 +4942,14 @@
     }
 
     card.innerHTML = friendProfileModalInner(profile, view);
+    // v1.1.5: 관리자로 열면 상대의 정지 상태(accountBans/{uid})를 읽어 정지 배지 · 버튼을 맞춘다
+    var meNow = currentAuthUser();
+    if (authUserIsAdmin() && profile.uid && !L.isAdminProfile(profile) && (!meNow || meNow.uid !== profile.uid)) {
+      loadTargetBan(profile.uid, function () {
+        var box = card.querySelector('#friendBanBox');
+        if (box) box.innerHTML = targetBanHtml(profile.uid);
+      });
+    }
     card.addEventListener('click', function (e) {
       var a = e.target.closest ? e.target.closest('[data-action]') : null;
       if (!a) return;
@@ -4915,6 +4960,17 @@
       }
       if (action === 'friend-report') {
         openReportModal({ targetType: L.REPORT_TARGET_PROFILE, profile: profile });
+        return;
+      }
+      if (action === 'friend-ban-open') {
+        if (!authUserIsAdmin()) return;
+        openAccountBanModal(profile.uid, L.adminDisplayName(profile.nickname || '이름 없는 유저', L.isAdminProfile(profile)), {
+          onChanged: function (ban) {
+            ui.ban.targets[profile.uid] = { loading: false, checked: true, ban: ban || null };
+            var box = card.querySelector('#friendBanBox');
+            if (box) box.innerHTML = targetBanHtml(profile.uid);
+          }
+        });
         return;
       }
       if (action === 'friend-admin-delete') {
@@ -5397,6 +5453,365 @@
     });
   }
 
+  // ------------------------------------------------ v1.1.5 계정 정지 (accountBans/{uid} · 커뮤니티 이용만 제한)
+
+  function currentBan() { return ui.ban.status || null; }
+
+  /** 지금 이 계정이 커뮤니티 이용 정지 상태인지 (활성 정지 + 관리자 아님) */
+  function isBannedNow() {
+    if (authUserIsAdmin()) return false;
+    return L.isBanActive(currentBan(), Date.now());
+  }
+
+  /** 정지 차단 안내 문구 — 기간(해제 예정 · 영구) · 사유 · (곡 기록·통계는 계속 이용할 수 있어요.) */
+  function banNoticeNow() {
+    var b = currentBan();
+    if (!b) return L.BAN_BLOCKED_MESSAGE_PREFIX + ' ' + L.BAN_NOTICE_TAIL;
+    return L.banNoticeMessage(b, Date.now());
+  }
+
+  /** 정지 중이면 토스트로 안내하고 true — 커뮤니티 쓰기 · 공개 활동 입구에서 호출 */
+  function blockIfBanned() {
+    if (!isBannedNow()) return false;
+    showToast(banNoticeNow());
+    return true;
+  }
+
+  function banBannerEl() { return $('banBanner'); }
+
+  function banBannerHtml() {
+    var b = currentBan() || {};
+    var until = L.banUntilSentence(b);
+    var remaining = L.banRemainingText(b, Date.now());
+    var reason = String(b.reason == null ? '' : b.reason).trim();
+    var meta = until + (remaining ? ' · ' + remaining : '') + (reason ? ' · 사유: ' + reason : '') + ' · ' + L.BAN_SONGS_ALLOWED_LABEL;
+    return '<span class="ban-banner-icon" aria-hidden="true">' + icon('ban', 16) + '</span>' +
+      '<span class="ban-banner-text">' +
+        '<strong class="ban-banner-title">' + esc(L.BAN_BANNER_TITLE) + '</strong>' +
+        '<span class="ban-banner-meta" id="banBannerMeta">' + esc(meta) + '</span>' +
+      '</span>' +
+      '<button type="button" class="ban-banner-btn" data-action="ban-recheck"' + (ui.ban.loading ? ' disabled' : '') + '>' + (ui.ban.loading ? '확인 중…' : esc(L.BAN_RECHECK_LABEL)) + '</button>' +
+      (ui.ban.recheckMessage ? '<div class="ban-banner-msg" id="banRecheckMessage" role="status">' + esc(ui.ban.recheckMessage) + '</div>' : '');
+  }
+
+  function onBanBannerClick(e) {
+    var a = e.target.closest ? e.target.closest('[data-action]') : null;
+    if (a && a.dataset.action === 'ban-recheck') refreshAccountBan({ manual: true });
+  }
+
+  /** 정지 중인 유저에게만 앱 맨 위 얇은 안내 배너 — 커뮤니티 이용 정지 중 · 해제 예정 · 사유 · 곡 기록·통계는 이용 가능 · 다시 확인 */
+  function ensureBanBanner() {
+    var show = isBannedNow();
+    var el = banBannerEl();
+    var app = $('app');
+    if (show) {
+      if (!el && app) {
+        el = document.createElement('div');
+        el.id = 'banBanner';
+        el.className = 'ban-banner';
+        el.setAttribute('role', 'status');
+        el.addEventListener('click', onBanBannerClick);
+        if (app.firstChild) app.insertBefore(el, app.firstChild);
+        else app.appendChild(el);
+        app.classList.add('has-ban-banner');
+      }
+      if (el) el.innerHTML = banBannerHtml();
+    } else if (el) {
+      if (el.parentNode) el.parentNode.removeChild(el);
+      if (app && app.classList) app.classList.remove('has-ban-banner');
+      ui.ban.recheckMessage = '';
+    }
+  }
+
+  function syncBanUi() {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    ensureBanBanner();
+  }
+
+  /** 서버에서 읽은 내 정지 문서를 반영한다 (없으면 null). */
+  function applyAccountBan(ban) {
+    ui.ban.status = ban || null;
+    ui.ban.checked = true;
+    syncBanUi();
+  }
+
+  /**
+   * 내 accountBans/{uid} 를 다시 읽는다 — 앱 시작 · 로그인 직후 · 포그라운드 복귀(visibilitychange) · 배너의 `다시 확인`.
+   * fetchAccountBan 은 실패해도 null(정지 아님)을 돌려줘 앱이 막히지 않는다.
+   */
+  function refreshAccountBan(opts) {
+    var manual = !!(opts && opts.manual);
+    var user = currentAuthUser();
+    if (!user || !user.uid || authUserIsAdmin()) {
+      ui.ban.loading = false;
+      applyAccountBan(null);
+      return;
+    }
+    if (ui.ban.loading) return;
+    if (!cloudAvailable() || typeof window.SekaiCloud.fetchAccountBan !== 'function') {
+      if (manual) {
+        ui.ban.recheckMessage = '지금은 정지 상태를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.';
+        syncBanUi();
+      }
+      return;
+    }
+    ui.ban.loading = true;
+    if (manual) ui.ban.recheckMessage = '';
+    syncBanUi();
+    window.SekaiCloud.fetchAccountBan(user.uid).then(function (ban) {
+      ui.ban.loading = false;
+      applyAccountBan(ban);
+      if (manual) {
+        if (isBannedNow()) {
+          ui.ban.recheckMessage = '아직 커뮤니티 이용이 정지 중이에요.';
+          syncBanUi();
+        } else {
+          showToast('정지가 해제됐어요. 이제 커뮤니티를 이용할 수 있어요.');
+        }
+      }
+    }, function () {
+      ui.ban.loading = false;
+      applyAccountBan(null);
+      if (manual) {
+        ui.ban.recheckMessage = '지금은 정지 상태를 확인할 수 없어요. 잠시 후 다시 확인해 주세요.';
+        syncBanUi();
+      }
+    });
+  }
+
+  /** 관리자: 다른 유저의 정지 상태를 읽어 ui.ban.targets[uid] 에 캐시한다. */
+  function loadTargetBan(uid, cb) {
+    var id = String(uid == null ? '' : uid).trim();
+    if (!id) { if (cb) cb(); return; }
+    ui.ban.targets[id] = { loading: true, checked: false, ban: null };
+    if (!cloudAvailable() || typeof window.SekaiCloud.fetchAccountBan !== 'function') {
+      ui.ban.targets[id] = { loading: false, checked: true, ban: null };
+      if (cb) cb();
+      return;
+    }
+    window.SekaiCloud.fetchAccountBan(id).then(function (ban) {
+      ui.ban.targets[id] = { loading: false, checked: true, ban: ban || null };
+      if (cb) cb();
+    }, function () {
+      ui.ban.targets[id] = { loading: false, checked: true, ban: null };
+      if (cb) cb();
+    });
+  }
+
+  /** 관리자 공개 프로필 모달 안의 현재 정지 상태 배지 + `계정 정지` / `정지 해제` 버튼 */
+  function targetBanHtml(uid) {
+    var t = ui.ban.targets[uid];
+    if (!t || t.loading) {
+      return '<div class="ban-current-row"><span class="ban-current-badge is-loading" id="friendBanBadge">정지 상태 확인 중…</span></div>';
+    }
+    var ban = t.ban;
+    var active = !!(ban && L.isBanActive(ban, Date.now()));
+    if (active) {
+      return '<div class="ban-current-row"><span class="ban-current-badge is-banned" id="friendBanBadge">' + esc(L.BAN_STATUS_BADGE) + '</span>' +
+          '<span class="ban-current-detail">' + esc(L.banUntilSentence(ban)) + (ban.reason ? ' · 사유: ' + esc(ban.reason) : '') + '</span>' +
+          '<button type="button" class="btn-primary btn-sm friend-ban-btn" data-action="friend-ban-open" data-uid="' + esc(uid) + '">' + esc(L.BAN_RELEASE_LABEL) + '</button>' +
+        '</div>';
+    }
+    return '<div class="ban-current-row"><span class="ban-current-badge is-ok" id="friendBanBadge">' + esc(L.BAN_NOT_BANNED_LABEL) + '</span>' +
+        '<button type="button" class="btn-danger btn-sm friend-ban-btn" data-action="friend-ban-open" data-uid="' + esc(uid) + '">' + esc(L.BAN_BUTTON_LABEL) + '</button>' +
+      '</div>';
+  }
+
+  /** 관리자 `계정 정지` 모달 — 8종 기간 칩 + 사유(선택, <=300자) + 정지 적용 / 이미 정지 중이면 정지 해제 */
+  function openAccountBanModal(targetUid, targetName, opts) {
+    var uid = String(targetUid == null ? '' : targetUid).trim();
+    if (!uid || !authUserIsAdmin()) return null;
+    var name = String(targetName == null ? '' : targetName) || '이름 없는 유저';
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'ban-modal-card');
+    var entry = { el: layer, type: 'modal' };
+    var state = { loading: true, busy: false, ban: null, durationKey: '', reason: '', message: '', messageError: false };
+    var done = false;
+
+    function activeBan() {
+      return (state.ban && L.isBanActive(state.ban, Date.now())) ? state.ban : null;
+    }
+
+    function inner() {
+      var cur = activeBan();
+      var chips = L.BAN_DURATIONS.map(function (d) {
+        var sel = state.durationKey === d.key;
+        return '<button type="button" class="chip ban-duration-chip' + (sel ? ' selected' : '') + '" data-action="ban-pick-duration" data-key="' + esc(d.key) + '" aria-pressed="' + sel + '"' + (state.busy ? ' disabled' : '') + '>' + esc(d.label) + '</button>';
+      }).join('');
+      var statusHtml;
+      if (state.loading) {
+        statusHtml = '<div class="ban-current-row"><span class="ban-current-badge is-loading" id="banCurrentBadge">정지 상태 확인 중…</span></div>';
+      } else if (cur) {
+        var rem = L.banRemainingText(cur, Date.now());
+        statusHtml = '<div class="ban-current-row"><span class="ban-current-badge is-banned" id="banCurrentBadge">' + esc(L.BAN_STATUS_BADGE) + '</span>' +
+            '<span class="ban-current-detail">' + esc(L.banUntilSentence(cur)) + (rem ? ' · ' + esc(rem) : '') + (cur.reason ? ' · 사유: ' + esc(cur.reason) : '') + '</span></div>';
+      } else {
+        statusHtml = '<div class="ban-current-row"><span class="ban-current-badge is-ok" id="banCurrentBadge">' + esc(L.BAN_NOT_BANNED_LABEL) + '</span></div>';
+      }
+      return '<div class="modal-head ban-modal-head">' +
+          '<h2 class="form-title">' + esc(L.BAN_BUTTON_LABEL) + '</h2>' +
+          '<div class="ban-modal-sub">대상: ' + esc(name) + '</div>' +
+        '</div>' +
+        '<div class="modal-scroll form-body ban-modal-body">' +
+          statusHtml +
+          '<div class="section-label ban-field-title">정지 기간</div>' +
+          '<div class="ban-duration-row" id="banDurationChips" role="group" aria-label="정지 기간">' + chips + '</div>' +
+          '<label class="field-label" for="banReasonInput">정지 사유 <span class="field-optional">(선택 · 최대 ' + L.BAN_REASON_MAX + '자)</span></label>' +
+          '<textarea class="textarea ban-reason-input" id="banReasonInput" rows="3" maxlength="' + L.BAN_REASON_MAX + '" placeholder="예: 광고 · 도배 · 욕설 등" aria-label="정지 사유"' + (state.busy ? ' disabled' : '') + '>' + esc(state.reason) + '</textarea>' +
+          '<div class="ban-count-row"><span class="caption">정지된 계정은 커뮤니티 글쓰기 · 댓글 · 좋아요 · 공개 프로필 업로드만 막히고 곡 기록 · 통계는 그대로 이용해요.</span><span class="ban-char-count" id="banReasonCount">' + state.reason.length + ' / ' + L.BAN_REASON_MAX + '</span></div>' +
+          '<div class="friend-message' + (state.messageError ? ' is-error' : '') + '" id="banModalMessage" role="' + (state.messageError ? 'alert' : 'status') + '"' + (state.message ? '' : ' hidden') + '>' + esc(state.message) + '</div>' +
+        '</div>' +
+        '<div class="modal-actions ban-modal-actions">' +
+          (cur ? '<button type="button" class="btn-primary ban-release-btn" data-action="ban-release"' + (state.busy ? ' disabled' : '') + '>' + esc(L.BAN_RELEASE_LABEL) + '</button>' : '') +
+          '<button type="button" class="btn-danger ban-apply-btn" data-action="ban-apply"' + (state.busy || state.loading ? ' disabled' : '') + '>' + (state.busy ? '처리 중…' : esc(L.BAN_APPLY_LABEL)) + '</button>' +
+          '<button type="button" class="btn-outline" data-action="ban-close"' + (state.busy ? ' disabled' : '') + '>닫기</button>' +
+        '</div>';
+    }
+
+    function refresh() { card.innerHTML = inner(); }
+
+    function syncDraft() {
+      var ta = card.querySelector('#banReasonInput');
+      if (ta) state.reason = ta.value.slice(0, L.BAN_REASON_MAX);
+    }
+
+    function notifyChanged() {
+      if (typeof opts === 'object' && opts && typeof opts.onChanged === 'function') {
+        try { opts.onChanged(state.ban); } catch (e) { /* 무시 */ }
+      }
+    }
+
+    function doApply(built) {
+      state.busy = true;
+      state.message = '';
+      state.messageError = false;
+      refresh();
+      window.SekaiCloud.setAccountBan(built.doc).then(function (saved) {
+        state.busy = false;
+        state.ban = saved || built.doc;
+        state.message = L.BAN_APPLIED_TOAST + ' (' + L.banDurationLabel(state.ban.durationKey) + ' · ' + (state.ban.permanent ? L.BAN_PERMANENT_LABEL : L.banUntilSentence(state.ban)) + ')';
+        state.messageError = false;
+        refresh();
+        notifyChanged();
+        showToast(L.BAN_APPLIED_TOAST);
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+        showToast('계정을 정지하지 못했어요.');
+      });
+    }
+
+    function requestApply() {
+      if (state.busy || state.loading) return;
+      syncDraft();
+      var user = currentAuthUser();
+      var bannedBy = (user && (user.username || user.uid)) || 'admin';
+      var built = L.buildAccountBanDoc({ uid: uid, durationKey: state.durationKey, reason: state.reason }, bannedBy, Date.now());
+      if (!built.ok) {
+        state.message = built.error;
+        state.messageError = true;
+        refresh();
+        return;
+      }
+      var until = built.doc.permanent ? L.BAN_PERMANENT_LABEL : L.banUntilSentence(built.doc);
+      var label = L.banDurationLabel(built.doc.durationKey);
+      confirmDialog({
+        title: L.BAN_BUTTON_LABEL,
+        message: '「' + name + '」 님의 계정을 정지할까요?\n기간: ' + label + ' · ' + until + (built.doc.reason ? '\n사유: ' + built.doc.reason : '') + '\n정지된 계정은 커뮤니티 글쓰기 · 댓글 · 좋아요 · 공개 프로필 업로드를 할 수 없어요. (곡 기록 · 통계는 계속 이용할 수 있어요.)',
+        confirmLabel: L.BAN_APPLY_LABEL,
+        dismissLabel: '취소',
+        danger: true,
+        onConfirm: function () { doApply(built); }
+      });
+    }
+
+    function doRelease() {
+      state.busy = true;
+      state.message = '';
+      state.messageError = false;
+      refresh();
+      window.SekaiCloud.clearAccountBan(uid).then(function () {
+        state.busy = false;
+        state.ban = null;
+        state.message = L.BAN_RELEASED_TOAST;
+        state.messageError = false;
+        refresh();
+        notifyChanged();
+        showToast(L.BAN_RELEASED_TOAST);
+      }, function (err) {
+        state.busy = false;
+        state.message = cloudFriendly(err);
+        state.messageError = true;
+        refresh();
+        showToast('정지 해제하지 못했어요.');
+      });
+    }
+
+    function requestRelease() {
+      if (state.busy) return;
+      confirmDialog({
+        title: L.BAN_RELEASE_CONFIRM_TITLE,
+        message: '「' + name + '」 님의 계정 정지를 해제할까요?\n해제하면 바로 커뮤니티를 다시 이용할 수 있어요.',
+        confirmLabel: L.BAN_RELEASE_LABEL,
+        dismissLabel: '취소',
+        danger: false,
+        onConfirm: doRelease
+      });
+    }
+
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      var action = a.dataset.action;
+      if (action === 'ban-pick-duration') {
+        if (state.busy) return;
+        syncDraft();
+        state.durationKey = a.dataset.key || '';
+        state.message = '';
+        state.messageError = false;
+        refresh();
+        return;
+      }
+      if (action === 'ban-apply') { requestApply(); return; }
+      if (action === 'ban-release') { requestRelease(); return; }
+      if (action === 'ban-close') { done = true; closeModal(entry); return; }
+    });
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'banReasonInput') {
+        state.reason = e.target.value.slice(0, L.BAN_REASON_MAX);
+        var cnt = card.querySelector('#banReasonCount');
+        if (cnt) cnt.textContent = state.reason.length + ' / ' + L.BAN_REASON_MAX;
+      }
+    });
+    entry.onClose = function () { done = true; };
+
+    refresh();
+    addModal(entry);
+    if (cloudAvailable() && typeof window.SekaiCloud.fetchAccountBan === 'function') {
+      window.SekaiCloud.fetchAccountBan(uid).then(function (ban) {
+        if (done) return;
+        state.loading = false;
+        state.ban = ban || null;
+        if (state.ban && L.isBanActive(state.ban, Date.now())) {
+          if (state.ban.durationKey) state.durationKey = state.ban.durationKey;
+          if (!state.reason) state.reason = state.ban.reason || '';
+        }
+        refresh();
+      }, function () {
+        if (done) return;
+        state.loading = false;
+        refresh();
+      });
+    } else {
+      state.loading = false;
+      refresh();
+    }
+    return entry;
+  }
+
   // ------------------------------------------------ 관리자 전용 문의 탭 (v1.5.1 · isAdmin 일 때만)
 
   /** 탭 막대에 관리자 전용 `문의` 탭(맨 오른쪽)을 붙이거나 뗀다. 일반 유저 · 비로그인은 기존 5탭 그대로. */
@@ -5448,6 +5863,8 @@
     if (isSignedInNow()) refreshNotifyData();
     // v1.1.4 점검 모드: 관리자 2차 비밀번호를 통과해 잠금이 풀리거나, 로그아웃으로 다시 잠길 때 오버레이 · 배너를 맞춘다
     syncMaintenanceUi();
+    // v1.1.5 계정 정지: 로그인 · 로그아웃 · 계정 전환 시 내 accountBans/{uid} 를 다시 확인한다
+    refreshAccountBan();
   }
 
   function inquiryChipsHtml() {
@@ -5584,7 +6001,13 @@
   function reportCardHtml(it) {
     var done = it.status === L.REPORT_STATUS_DONE;
     var reasonChips = (it.reasons || []).map(function (r) { return '<span class="report-reason-chip">' + esc(r) + '</span>'; }).join('');
-    return '<button type="button" class="inquiry-card report-card is-' + esc(it.targetType) + (done ? ' is-done' : '') + '" data-action="report-card-open" data-report-id="' + esc(it.id) + '" data-target-type="' + esc(it.targetType) + '" aria-label="' + esc(it.postTitle) + ' 신고 상세 보기">' +
+    // v1.1.5: 관리자 신고 카드 — 대상 작성자(authorUid)가 있고 관리자가 아닐 때 `계정 정지` 버튼
+    var banUid = it.postAuthorUid ? String(it.postAuthorUid) : '';
+    var banBtn = (authUserIsAdmin() && banUid && !reportTargetAuthorIsAdmin(it))
+      ? '<button type="button" class="btn-danger btn-sm report-ban-btn" data-action="report-ban" data-uid="' + esc(banUid) + '" data-name="' + esc(L.adminDisplayName(it.postAuthorName || '이름 없는 유저', false)) + '">' + esc(L.BAN_BUTTON_LABEL) + '</button>'
+      : '';
+    return '<div class="report-card-wrap">' +
+      '<button type="button" class="inquiry-card report-card is-' + esc(it.targetType) + (done ? ' is-done' : '') + '" data-action="report-card-open" data-report-id="' + esc(it.id) + '" data-target-type="' + esc(it.targetType) + '" aria-label="' + esc(it.postTitle) + ' 신고 상세 보기">' +
         '<span class="inquiry-card-top">' +
           '<span class="report-card-title-wrap">' +
             '<span class="report-target-badge is-' + esc(it.targetType) + '">' + esc(L.reportTargetLabel(it.targetType)) + '</span>' +
@@ -5606,7 +6029,9 @@
           '<span class="inquiry-meta-sep">·</span>' +
           '<span class="inquiry-meta-date">' + esc(L.formatDate(it.createdAt)) + '</span>' +
         '</span>' +
-      '</button>';
+      '</button>' +
+      banBtn +
+    '</div>';
   }
 
   function reportListInner() {
@@ -6494,6 +6919,10 @@
       case 'maintenance-toggle': openMaintenanceToggleConfirm(target.dataset.next === 'on'); break;
       case 'inquiry-card-open': openInquiryDetail(target.dataset.inquiryId); break;
       case 'report-card-open': openReportDetail(target.dataset.reportId); break;
+      case 'report-ban': {
+        if (authUserIsAdmin()) openAccountBanModal(target.dataset.uid || '', target.dataset.name || '이름 없는 유저');
+        break;
+      }
       case 'post-report': {
         var reportPost = findCommunityPost(target.dataset.postId);
         if (reportPost) openReportModal({ targetType: L.REPORT_TARGET_POST, post: reportPost });
@@ -6575,6 +7004,13 @@
     $('screen').addEventListener('input', function (e) {
       var t = e.target;
       if (!t) return;
+      // v1.1.5 회원가입 전화번호 자동 하이픈 포맷 (010-1234-5678)
+      if (t.id === 'authPhoneInput') {
+        var formatted = L.formatPhoneInput(t.value);
+        if (formatted !== t.value) t.value = formatted;
+        ui.friends.authPhone = formatted;
+        return;
+      }
       if (t.id === 'maintenanceMessageInput') {
         ui.maintenance.draftMessage = t.value;
         ui.maintenance.draftDirty = true;
@@ -6774,10 +7210,12 @@
     // v1.1.4 원격 점검 모드: 앱 시작 시 즉시 siteConfig/status 를 읽고, 포그라운드로 돌아올 때(visibilitychange)도 다시 확인한다
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', function () {
-        if (!document.hidden) refreshSiteStatus();
+        if (!document.hidden) { refreshSiteStatus(); refreshAccountBan(); }
       });
     }
     refreshSiteStatus();
+    // v1.1.5 계정 정지: 앱 시작 시 로그인 세션이 있으면 내 accountBans/{uid} 를 확인한다
+    refreshAccountBan();
     // v1.1 알림창: 로그인/공유 중인 사용자면 기존 데이터로 알림을 미리 불러 둔다 (게스트는 열 때 불러옴)
     if (cloudAvailable() && (cloudMeta().uid || currentAuthUser())) {
       refreshNotifyData();
