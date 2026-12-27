@@ -376,7 +376,16 @@
     if (bar) bar.setAttribute('content', dark ? 'black-translucent' : 'default');
   }
 
-  // ---------------------------------------------------------------- 저장소 (localStorage)
+  // ---------------------------------------------------------------- 저장소 (localStorage) · v1.1.9 계정별 슬롯
+  // 계정별 로컬 저장소 슬롯 — guest · uid:<uid> 로 기록을 분리한다.
+  //   · 활성 슬롯 : logic.ownerSlotKey(storageOwner)  ('sekai_data_slot_guest_v1' · 'sekai_data_slot_uid_<uid>_v1')
+  //   · owner-uid('sekai_data_owner_v1') : 지금 data 가 어느 계정 것인지 ('guest' | 'uid:<uid>')
+  //   · 예전 단일 키('sekai_data') : 지금 활성 계정 데이터를 그대로 미러링만 한다 (구버전 · 백업 도구 호환 · 읽기는 owner-uid 가 없을 때 마이그레이션 전용)
+
+  var storageOwner = 'guest';   // 지금 data 의 소유자 토큰 ('guest' | 'uid:<uid>')
+  var storageReady = false;     // boot 에서 슬롯 저장소를 연 뒤 true
+  var autoPullDoneKey = '';     // 이 페이지 세션에서 서버 기록 자동 확인을 마친 uid|owner
+  var autoPullBusy = false;     // 서버 기록 자동 불러오기 진행 중
 
   function loadFromStorage() {
     try {
@@ -390,6 +399,8 @@
 
   function saveToStorage() {
     try {
+      if (storageReady) L.writeSlot(window.localStorage, storageOwner, data);
+      // 구버전 호환 미러 — 지금 활성 계정의 데이터만 쓴다 (계정 전환 시 항상 새 소유자 데이터로 덮어쓴다)
       window.localStorage.setItem(L.STORAGE_KEY, L.serializeForStorage(data));
     } catch (e) {
       showToast('브라우저 저장 공간을 쓸 수 없어 이번 세션에만 유지돼요.\n설정에서 JSON 백업을 꼭 내보내 주세요.');
@@ -400,6 +411,157 @@
   function commit(newData) {
     data = newData;
     saveToStorage();
+  }
+
+  /** v1.1.9 새 계정의 깨끗한 기본 데이터 — 기록 0 · 최근 플레이 0 · 기본 곡 목록(카탈로그가 이미 있으면 즉시 채운다) */
+  function buildEmptyAccountData() {
+    return L.emptyAccountData(catalog);
+  }
+
+  /** v1.1.9 지금 로그인돼 있는(또는 복원될) 계정의 소유자 토큰 — SDK 없이 저장 메타(+이 탭 세션) 기준 */
+  function desiredOwnerAtBoot() {
+    var user = currentAuthUser();
+    return L.ownerTokenFromUid(user && user.uid ? user.uid : '');
+  }
+
+  /** v1.1.9 계정별 메모리 캐시 초기화 — 공유 카드 · 알림 · 관리자 문의/신고 · 정지 배너 · 자동 동기화 예약 */
+  function resetAccountScopedMemory() {
+    if (cloudSyncTimer) { clearTimeout(cloudSyncTimer); cloudSyncTimer = null; }
+    ui.friends.busy = false;
+    ui.friends.syncing = false;
+    ui.friends.cardMessage = '';
+    ui.friends.cardError = false;
+    ui.friends.authMessage = '';
+    ui.friends.authError = false;
+    ui.friends.authUsername = '';
+    ui.friends.authEmail = '';
+    ui.friends.authBusy = false;
+    ui.friends.listLoaded = false;
+    ui.inquiries = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+    ui.reports = { loaded: false, loading: false, error: '', list: [], filter: 'all' };
+    ui.inboxView = 'inquiries';
+    ui.notify.myInquiries = [];
+    ui.notify.items = [];
+    ui.notify.loaded = false;
+    ui.ban = { status: null, loading: false, checked: false, recheckMessage: '', targets: {} };
+    autoPullDoneKey = '';
+    autoPullBusy = false;
+  }
+
+  /** v1.1.9 계정 전환 뒤 화면 전체를 다시 그린다 (곡 목록 · 통계 · 서열표 · 설정 공유 카드 · 열린 모달까지) */
+  function refreshAfterAccountDataChange() {
+    if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
+    if (!document.getElementById('screen')) return;
+    applyTheme();
+    if (detailEntry && detailEntry.refresh) detailEntry.refresh();
+    renderTab();
+    refreshNotifyBell();
+    syncBanUi();
+    syncMaintenanceUi();
+  }
+
+  /**
+   * v1.1.9 계정 전환 — prevOwner !== nextOwner 일 때만:
+   *   1) 현재 data 를 slot(prevOwner) 에 보존  2) slot(nextOwner) 로드(없으면 깨끗한 기본 카탈로그)
+   *   3) owner-uid = nextOwner · 화면 전체 즉시 갱신
+   */
+  function switchAccountData(prevOwner, nextOwner) {
+    if (!storageReady) return false;
+    var prev = L.normalizeOwnerToken(prevOwner);
+    var next = L.normalizeOwnerToken(nextOwner);
+    if (prev === next) return false;
+    var res = L.switchOwnerSlots(window.localStorage, prev, next, data);
+    storageOwner = next;
+    data = (res && res.data) || buildEmptyAccountData();
+    saveToStorage();
+    resetAccountScopedMemory();
+    if (data.catalogVersion < L.CATALOG_VERSION) ensureCatalogForCurrentAccount();
+    refreshAfterAccountDataChange();
+    return true;
+  }
+
+  /** v1.1.9 새 계정 데이터에 기본 곡 목록이 아직 없으면(카탈로그 미로딩) 지금 받아 채운다. */
+  function ensureCatalogForCurrentAccount() {
+    if (!data || data.catalogVersion >= L.CATALOG_VERSION) return;
+    if (catalog && catalog.length) {
+      data = L.syncCatalog(data, catalog).data;
+      saveToStorage();
+      return;
+    }
+    fetchCatalog().then(function (c) {
+      catalog = c;
+      if (!data || data.catalogVersion >= L.CATALOG_VERSION) return;
+      data = L.syncCatalog(data, c).data;
+      saveToStorage();
+      refreshAfterAccountDataChange();
+    }, function () { /* 오프라인 — 다음 실행 때 boot 가 다시 채운다 */ });
+  }
+
+  /**
+   * v1.1.9 cloud.js 가 알려 주는 계정 전환 처리 (로그인 · 가입 · 세션 복원 · 관리자 2차 비번 통과 · 로그아웃 · 세션 만료).
+   *   · 다른 계정이면 switchAccountData(prev, next) 로 즉시 데이터를 격리 · 전환
+   *   · 로그인된 계정이면 비동기로 profiles/{uid} 서버 기록을 자동 확인 (더 최신이거나 로컬이 비면 자동 적용)
+   */
+  function handleCloudAccountChange(info) {
+    if (!storageReady) return;
+    var uid = String((info && info.uid) || '');
+    var nextOwner = L.ownerTokenFromUid(uid);
+    if (nextOwner !== storageOwner) switchAccountData(storageOwner, nextOwner);
+    if (uid) autoPullMyProfileFromCloud();
+  }
+
+  /**
+   * v1.1.9 로그인 · 세션 복원 뒤 서버 profiles/{uid} 를 비동기로 자동 확인한다.
+   *   · 로컬 slot(uid) 이 비어 있거나 · 서버 updatedAt 이 로컬의 마지막 동기화 시각보다 최신이면 서버 기록을 적용하고 다시 그린다
+   *   · 페이지 세션에서 같은 계정은 한 번만 확인 (실패하면 다음 기회에 다시 시도)
+   *   · 관리자 2차 비밀번호 미통과 · 로그아웃 상태면 아무것도 하지 않는다
+   */
+  function autoPullMyProfileFromCloud() {
+    if (!storageReady) return Promise.resolve(null);
+    if (!cloudAvailable() || typeof window.SekaiCloud.fetchMyProfile !== 'function') return Promise.resolve(null);
+    var user = currentAuthUser();
+    if (!user || !user.uid) return Promise.resolve(null);
+    var uid = user.uid;
+    var owner = storageOwner;
+    var key = uid + '|' + owner;
+    if (autoPullDoneKey === key || autoPullBusy) return Promise.resolve(null);
+    autoPullDoneKey = key;
+    autoPullBusy = true;
+    return window.SekaiCloud.fetchMyProfile().then(function (profile) {
+      autoPullBusy = false;
+      // 그 사이 로그아웃 · 다른 계정 로그인이 일어났으면 무시
+      var nowUser = currentAuthUser();
+      if (!nowUser || nowUser.uid !== uid || storageOwner !== owner) return null;
+      if (!profile) return null;
+      var local = { recordCount: L.recordedChartCount((data && data.songs) || []), lastSyncedAt: L.readOwnerSyncTime(window.localStorage, owner) };
+      var remote = { recordCount: (profile.records || []).length, updatedAt: profile.updatedAt };
+      if (!L.shouldApplyRemoteProfile(local, remote)) return null;
+      applyRemoteProfileAuto(profile, uid, owner);
+      return profile;
+    }, function () {
+      autoPullBusy = false;
+      if (autoPullDoneKey === key) autoPullDoneKey = ''; // 실패(오프라인 등) → 다음 기회에 다시 시도
+      return null;
+    });
+  }
+
+  /** v1.1.9 서버 profiles/{uid} 를 로컬에 자동 적용한다 (수동 `서버 기록 불러오기` 와 같은 importSharedProfile 사용). */
+  function applyRemoteProfileAuto(profile, uid, owner) {
+    var imported = L.importSharedProfile(data, profile);
+    commit(imported.data);
+    refreshPhotoEditors();
+    var meta = cloudMeta();
+    window.SekaiCloud.patchMeta({
+      shareCode: profile.shareCode || meta.shareCode,
+      shared: true,
+      isPublic: profile.isPublic,
+      lastSyncedAt: profile.updatedAt || Date.now(),
+      uid: profile.uid || uid
+    });
+    L.writeOwnerSyncTime(window.localStorage, owner, profile.updatedAt || Date.now());
+    ui.friends.listLoaded = false;
+    refreshAfterAccountDataChange();
+    showToast(L.remoteLoadedMessage(imported.applied));
   }
 
   // ---------------------------------------------------------------- 토스트
@@ -2620,7 +2782,7 @@
     html += '<button type="button" class="btn-primary btn-block" data-action="share-sync"' + (busy ? ' disabled' : '') + '>' + icon('cloud', 17) + (busy ? '처리 중…' : '내 기록 올리기 (동기화)') + '</button>' +
       '<button type="button" class="btn-outline btn-block" data-action="share-pull"' + (busy ? ' disabled' : '') + '>' + icon('refresh', 17) + '서버 기록 불러오기</button>' +
       '<button type="button" class="btn-outline btn-block" data-action="auth-signout"' + (busy ? ' disabled' : '') + '>로그아웃</button>' +
-      '<div class="caption">공유 중에는 기록을 저장할 때마다 최신 내용이 자동으로 올라가요.\n새 기기에서 로그인했다면 "서버 기록 불러오기"로 저장된 기록을 이 기기로 가져오세요.</div>';
+      '<div class="caption">공유 중에는 기록을 저장할 때마다 최신 내용이 자동으로 올라가요.\n로그인하면 서버에 올린 기록을 자동으로 불러와요 — 다른 기기의 기록도 로그인만 하면 이 기기에 맞춰요.</div>';
     return html;
   }
 
@@ -4586,7 +4748,7 @@
       ui.friends.authMode = 'signin';
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
-      ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
+      ui.friends.authMessage = L.LOGOUT_MESSAGE;
       ui.friends.authError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
       onAuthChanged();
@@ -4773,6 +4935,8 @@
         lastSyncedAt: profile.updatedAt || Date.now(),
         uid: profile.uid || (user && user.uid) || meta.uid
       });
+      // v1.1.9: 수동으로 불러온 뒤에는 이 계정 슬롯이 서버와 같은 시점이라고 기록한다 (다음 자동 확인에서 오래된 서버 기록으로 덮어쓰지 않게)
+      L.writeOwnerSyncTime(window.localStorage, storageOwner, profile.updatedAt || Date.now());
       ui.friends.busy = false;
       ui.friends.cardMessage = '서버 기록을 불러왔어요. 채보 ' + imported.applied + '개 반영 (새 기록 ' + imported.added + ' · 갱신 ' + imported.updated + ')\n프로필도 서버 값으로 맞췄어요.';
       ui.friends.cardError = false;
@@ -5712,7 +5876,11 @@
     ui.ban.loading = true;
     if (manual) ui.ban.recheckMessage = '';
     syncBanUi();
-    window.SekaiCloud.fetchAccountBan(user.uid).then(function (ban) {
+    var banUid = user.uid;
+    window.SekaiCloud.fetchAccountBan(banUid).then(function (ban) {
+      // v1.1.9: 계정 전환·로그아웃 뒤에 도착한 이전 계정 응답은 버린다
+      var nowUser = currentAuthUser();
+      if (!nowUser || nowUser.uid !== banUid) return;
       ui.ban.loading = false;
       applyAccountBan(ban);
       if (manual) {
@@ -5724,6 +5892,8 @@
         }
       }
     }, function () {
+      var nowUser2 = currentAuthUser();
+      if (!nowUser2 || nowUser2.uid !== banUid) return;
       ui.ban.loading = false;
       applyAccountBan(null);
       if (manual) {
@@ -6825,6 +6995,9 @@
         }, function () {}));
       } else {
         tasks.push(window.SekaiCloud.fetchMyInquiries(myUid).then(function (list) {
+          // v1.1.9: 계정 전환·로그아웃 뒤에 도착한 이전 계정 응답은 버린다
+          var nowUser = currentAuthUser();
+          if (!nowUser || nowUser.uid !== myUid) return;
           ui.notify.myInquiries = list || [];
         }, function () {}));
       }
@@ -7301,8 +7474,21 @@
   }
 
   function boot() {
-    var stored = loadFromStorage();
-    data = stored || L.defaultData();
+    // v1.1.9: 계정별 로컬 저장소 슬롯 — owner-uid 확인 · 예전 단일 키(sekai_data)는 guest 슬롯으로 보존(마이그레이션)
+    var migration = L.migrateLegacyOwner(window.localStorage);
+    storageOwner = L.normalizeOwnerToken(migration.owner);
+    storageReady = true;
+    // 지금 로그인돼 있는(또는 곧 복원될) 계정의 슬롯을 연다.
+    //   owner-uid 가 uid 슬롯을 가리키는데 로그인 세션이 없으면(로그아웃 상태) guest 슬롯으로 돌려놓는다.
+    var desiredOwner = desiredOwnerAtBoot();
+    if (desiredOwner !== storageOwner) {
+      var slotData = L.readSlot(window.localStorage, desiredOwner);
+      storageOwner = L.writeOwnerToken(window.localStorage, desiredOwner);
+      data = slotData || buildEmptyAccountData();
+      saveToStorage();
+    } else {
+      data = L.readSlot(window.localStorage, storageOwner) || L.defaultData();
+    }
     applyTheme();
 
     // 친구 링크(?friend=CODE)로 열었으면 커뮤니티 → 공개 프로필 세그먼트를 보여 주고 그 프로필을 바로 연다.
@@ -7370,8 +7556,14 @@
     if (cloudAvailable() && typeof window.SekaiCloud.onAuthChange === 'function') {
       window.SekaiCloud.onAuthChange(onAuthChanged);
     }
+    // v1.1.9: 계정 전환(로그인 · 가입 · 세션 복원 · 로그아웃 · 관리자 2차 비번 통과) → 로컬 데이터 슬롯 전환 · 서버 기록 자동 불러오기
+    if (cloudAvailable() && typeof window.SekaiCloud.onAccountDataChange === 'function') {
+      window.SekaiCloud.onAccountDataChange(handleCloudAccountChange);
+    }
     bindGlobalEvents();
     boot();
+    // v1.1.9: 페이지를 새로 열었을 때 로그인 세션 복원 + 서버 최신 기록 1회 백그라운드 확인 (다른 기기에서 바꾼 기록이 새로고침만으로 보이게)
+    refreshAuthFromCloud();
     // v1.1.4 원격 점검 모드: 앱 시작 시 즉시 siteConfig/status 를 읽고, 포그라운드로 돌아올 때(visibilitychange)도 다시 확인한다
     if (typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', function () {

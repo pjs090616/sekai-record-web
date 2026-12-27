@@ -53,6 +53,11 @@
  *     · 문서 { uid, email, updatedAt } — 가입 직후 · 로그인 · 로그인 세션 복원 때 본인 uid 로 best-effort 저장/갱신(실패해도 로그인 · 가입을 막지 않는다)
  *     · 비밀번호 찾기에서 식별코드 → doc(get) 조회 → email 이 있으면 화면에 이메일을 절대 노출하지 않고 sendPasswordResetEmail(email) 자동 발송
  *     · 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저) 안내 + `관리자에게 재설정 요청 보내기`(문의하기) 폴백
+ *   - v1.1.9 계정별 로컬 저장소 분리 · 자동 동기화
+ *     · 로그인 · 가입 · 세션 복원 · 관리자 2차 비밀번호 통과 때 `notifyAccountDataChange(uid)` 로 app.js 에 알린다
+ *       (관리자 2차 비밀번호 미통과 상태에서는 알리지 않는다 — 데이터를 건드리지 않음)
+ *     · 로그아웃(signOut) · 로그인 세션 만료(no user) · 관리자 로그인 취소 → `notifyAccountDataChange('')` → 앱이 guest 슬롯으로 전환
+ *     · publish 성공 · deleteMyShare 때 소유자별 마지막 동기화 시각(logic.writeOwnerSyncTime)을 기록해 서버 updatedAt 과 비교한다
  */
 (function (global) {
   'use strict';
@@ -109,6 +114,7 @@
   var fb = null; // { app, auth, db, fv }
   var lastUserCodeIndexSyncKey = ''; // v1.1.8: 이 페이지 세션에서 마지막으로 userCodeIndex 를 저장한 uid|email
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
+  var accountDataListeners = []; // v1.1.9: 계정 전환(로그인 · 로그아웃 · 세션 복원 · 관리자 통과)을 로컬 데이터 슬롯 전환(app.js)에 알린다
   // v1.5.3 관리자 2차 비밀번호(패스키) 게이트 — 세션 메모리 상태.
   // 2차 비밀번호 평문은 어디에도 저장하지 않고, 통과 여부(boolean)만 로컬 메타에 기록한다.
   var ADMIN_PASSKEY_MAX_ATTEMPTS = 5;
@@ -123,6 +129,29 @@
     for (var i = 0; i < authChangeListeners.length; i++) {
       try { authChangeListeners[i](); } catch (e) { /* 무시 */ }
     }
+  }
+
+  /** v1.1.9 계정이 바뀔 때(로그인 · 로그아웃 · 세션 복원 · 관리자 2차 비번 통과) 부를 콜백을 등록한다.
+   *  콜백 인자: { uid } — 로그아웃 · 세션 만료 · 관리자 로그인 취소면 uid '' */
+  function onAccountDataChange(cb) {
+    if (typeof cb === 'function' && accountDataListeners.indexOf(cb) < 0) accountDataListeners.push(cb);
+  }
+
+  function notifyAccountDataChange(uid) {
+    var info = { uid: String(uid == null ? '' : uid) };
+    for (var i = 0; i < accountDataListeners.length; i++) {
+      try { accountDataListeners[i](info); } catch (e) { /* 무시 */ }
+    }
+  }
+
+  /** v1.1.9 계정 슬롯별 마지막 서버 동기화 시각(ms) 기록 — 로컬 데이터와 서버 updatedAt 비교용 (logic 저장소 헬퍼). */
+  function rememberOwnerSyncTime(uid, ms) {
+    try {
+      var L = liteLogic();
+      if (L && typeof L.writeOwnerSyncTime === 'function' && global.localStorage) {
+        L.writeOwnerSyncTime(global.localStorage, L.ownerTokenFromUid(uid), ms);
+      }
+    } catch (e) { /* 무시 */ }
   }
 
   // ---------------------------------------------------------------- 오류
@@ -552,6 +581,9 @@
     if (verified) adminGate.pending = false;
     // v1.1.8: 가입 직후 · 로그인 · 세션 복원 · 관리자 2차 비밀번호 통과 직후 식별코드 → 이메일 인덱스를 백필/갱신한다 (비차단 best-effort)
     if (fb && fb.db) scheduleUserCodeIndexSync(fb, user);
+    // v1.1.9: 계정이 바뀌면 app.js 가 로컬 데이터 슬롯을 전환한다 (이전 계정 기록 보존 → 새 계정 슬롯 또는 빈 카탈로그 · 서버 기록 자동 불러오기)
+    //   관리자 2차 비밀번호를 아직 통과하지 못한 상태(adminBase && !verified)에서는 데이터를 건드리지 않는다
+    if (!adminBase || verified) notifyAccountDataChange(uid);
     return { uid: uid, username: uname, email: email, isAdmin: adminBase && verified };
   }
 
@@ -815,6 +847,7 @@
     }).catch(function () { /* 이미 로그아웃됐거나 SDK 를 못 불러도 아래 초기화는 진행 */ }).then(function () {
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
       clearTabSession();
+      notifyAccountDataChange('');
       notifyAuthChange();
       return true;
     });
@@ -909,7 +942,8 @@
     });
   }
 
-  /** 로그아웃: auth.signOut(). 기기의 기록은 그대로, 공유 메타만 비운다. */
+  /** 로그아웃: auth.signOut(). 공유 메타 · 관리자 상태 · userCodeIndex dedupe 키를 비우고,
+   *  v1.1.9: 앱이 현재 계정 기록을 slot(uid) 에 저장한 뒤 guest 슬롯(빈 카탈로그 또는 비회원 기록)으로 전환한다. */
   function signOut() {
     adminGate.pending = false;
     adminGate.verified = false;
@@ -920,6 +954,7 @@
     }).then(function () {
       patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
       clearTabSession();
+      notifyAccountDataChange('');
       notifyAuthChange();
       return true;
     }).catch(function (err) {
@@ -943,6 +978,8 @@
         lastUserCodeIndexSyncKey = '';
         patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
         clearTabSession();
+        // v1.1.9: 로그인 세션이 만료된 상태 — 활성 데이터를 guest 슬롯으로 되돌린다
+        notifyAccountDataChange('');
         notifyAuthChange();
         return null;
       });
@@ -1043,6 +1080,7 @@
               lastSyncedAt: Date.now(),
               uid: uid
             });
+            rememberOwnerSyncTime(uid, saved.lastSyncedAt);
             return { profile: profile, meta: saved };
           });
         });
@@ -1176,13 +1214,17 @@
 
   /** 클라우드에 올린 내 공유 데이터(profiles/{uid})를 지운다. 이 기기의 기록은 그대로. */
   function deleteMyShare() {
+    var uid = '';
     return requireUser().then(function (user) {
+      uid = user.uid;
       return fb.db.collection(COLLECTION).doc(user.uid).delete();
     }).then(function () {
+      rememberOwnerSyncTime(uid, 0);
       return patchMeta({ shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
     }).catch(function (err) {
       var n = normalizeError(err);
       if (n.code === 'not-found') {
+        rememberOwnerSyncTime(uid, 0);
         return patchMeta({ shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0 });
       }
       throw n;
@@ -1866,6 +1908,7 @@
     currentUser: currentUser,
     isAdmin: isAdmin,
     onAuthChange: onAuthChange,
+    onAccountDataChange: onAccountDataChange,
     lookupAccountIndex: lookupAccountIndex,
     signUp: signUp,
     signIn: signIn,

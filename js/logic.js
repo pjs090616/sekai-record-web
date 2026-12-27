@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.8: 비밀번호 찾기 식별코드(SR-XXXX-XXXX) → 가입 이메일로 재설정 메일 자동 발송 (userCodeIndex/{codeHash} · 404면 관리자 재설정 요청 폴백)
-  var APP_VERSION = '1.1.8';
+  // v1.1.9: 계정별 기록 저장소 분리(guest · uid:<uid> 슬롯) · 계정 전환 시 데이터 격리 · 로그인/세션 복원 시 서버 기록 자동 불러오기(updatedAt 비교)
+  var APP_VERSION = '1.1.9';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -227,6 +227,18 @@
   var REPORT_REASON_LABELS = REPORT_REASONS.map(function (r) { return r.label; });
   var STORAGE_NAME = 'sekai_record_prefs';
   var STORAGE_KEY = 'sekai_data';
+  // v1.1.9 계정별 로컬 저장소 슬롯 — 기존 단일 키(sekai_data)는 구버전 호환 미러(활성 계정 데이터)로만 쓰고,
+  // 실제 읽기 · 쓰기는 계정 소유자별 슬롯(guest · uid:<uid>)으로 분리한다.
+  //   · DATA_OWNER_KEY  : 현재 활성 데이터의 소유자 토큰 ('guest' | 'uid:<uid>')
+  //   · 슬롯 키         : sekai_data_slot_guest_v1 · sekai_data_slot_uid_<uid>_v1
+  //   · DATA_SYNC_KEY   : 소유자별 마지막 서버 동기화 시각 { 'guest': 0, 'uid:<uid>': ms } — 서버 updatedAt 비교용
+  var DATA_OWNER_KEY = 'sekai_data_owner_v1';
+  var DATA_SLOT_PREFIX = 'sekai_data_slot_';
+  var DATA_SYNC_KEY = 'sekai_data_sync_v1';
+  var DATA_OWNER_GUEST = 'guest';
+  var LOGOUT_MESSAGE = '로그아웃했어요. 다시 로그인하면 서버 기록을 자동으로 불러와요.';
+  var REMOTE_LOADED_TOAST_PREFIX = '서버 기록을 불러왔어요. (채보 ';
+  var REMOTE_LOADED_TOAST_SUFFIX = '개)';
 
   /** v1.4.0 거병 포스 (거병 점수 · 문어 점수) — 거병 세카이(drmiku.top) 공식 그대로 */
   var RATING_WEIGHTS = { AP: 8, FC: 7.65, CLEAR: 5 };
@@ -1767,6 +1779,185 @@
   function exportJson(d, exportedAt) {
     var stamp = exportedAt == null ? Date.now() : exportedAt;
     return JSON.stringify(toJsonObject(d, stamp), null, 2);
+  }
+
+  // ---------------------------------------------------------------- v1.1.9 계정별 로컬 저장소 슬롯 (guest · uid:<uid>)
+
+  /** 로그인 전(비회원) 소유자 토큰 */
+  function guestOwnerToken() { return DATA_OWNER_GUEST; }
+
+  /** uid → 소유자 토큰 ('uid:<uid>' · 비면 'guest') */
+  function ownerTokenFromUid(uid) {
+    var u = String(uid == null ? '' : uid).trim();
+    return u ? 'uid:' + u : DATA_OWNER_GUEST;
+  }
+
+  /** 소유자 토큰 정규화 — '' · 'guest' · 'uid:<uid>' · 맨 uid 모두 받아 'guest' 또는 'uid:<uid>' 로 통일 */
+  function normalizeOwnerToken(owner) {
+    var v = String(owner == null ? '' : owner).trim();
+    if (!v || v === DATA_OWNER_GUEST) return DATA_OWNER_GUEST;
+    if (v.indexOf('uid:') === 0) {
+      var uid = v.slice(4).trim();
+      return uid ? 'uid:' + uid : DATA_OWNER_GUEST;
+    }
+    return 'uid:' + v;
+  }
+
+  /** 소유자 토큰 → uid (guest 면 '') */
+  function ownerUidFromToken(owner) {
+    var t = normalizeOwnerToken(owner);
+    return t === DATA_OWNER_GUEST ? '' : t.slice(4);
+  }
+
+  function isGuestOwner(owner) { return normalizeOwnerToken(owner) === DATA_OWNER_GUEST; }
+
+  /** 소유자별 슬롯 저장 키 — sekai_data_slot_guest_v1 · sekai_data_slot_uid_<uid>_v1 (uid 의 특수문자는 _ 로 치환) */
+  function ownerSlotKey(owner) {
+    var t = normalizeOwnerToken(owner);
+    if (t === DATA_OWNER_GUEST) return DATA_SLOT_PREFIX + 'guest_v1';
+    return DATA_SLOT_PREFIX + 'uid_' + t.slice(4).replace(/[^A-Za-z0-9_-]/g, '_') + '_v1';
+  }
+
+  function storageGet(storage, key) {
+    try {
+      if (!storage || typeof storage.getItem !== 'function') return null;
+      return storage.getItem(key);
+    } catch (e) { return null; }
+  }
+
+  function storageSet(storage, key, value) {
+    try {
+      if (!storage || typeof storage.setItem !== 'function') return false;
+      storage.setItem(key, value);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /** owner-uid 키에 저장된 현재 소유자 토큰 (없으면 '') */
+  function readOwnerToken(storage) {
+    var raw = storageGet(storage, DATA_OWNER_KEY);
+    if (raw == null || String(raw).trim() === '') return '';
+    return normalizeOwnerToken(raw);
+  }
+
+  /** owner-uid 키에 소유자 토큰 저장 */
+  function writeOwnerToken(storage, owner) {
+    var t = normalizeOwnerToken(owner);
+    storageSet(storage, DATA_OWNER_KEY, t);
+    return t;
+  }
+
+  /** 소유자 슬롯 읽기 — 없거나 깨졌으면 null */
+  function readSlot(storage, owner) {
+    return parseStored(storageGet(storage, ownerSlotKey(owner)));
+  }
+
+  /** 소유자 슬롯 쓰기 — 성공 여부 */
+  function writeSlot(storage, owner, data) {
+    if (!data) return false;
+    return storageSet(storage, ownerSlotKey(owner), serializeForStorage(data));
+  }
+
+  /** 소유자별 동기화 시각 표 (ms) */
+  function readOwnerSyncTimes(storage) {
+    var raw = storageGet(storage, DATA_SYNC_KEY);
+    var out = {};
+    if (!raw) return out;
+    try {
+      var o = JSON.parse(raw);
+      if (!o || typeof o !== 'object' || Array.isArray(o)) return out;
+      var keys = Object.keys(o);
+      for (var i = 0; i < keys.length; i++) {
+        var ms = Number(o[keys[i]]);
+        if (isFinite(ms) && ms > 0) out[normalizeOwnerToken(keys[i])] = Math.trunc(ms);
+      }
+    } catch (e) { /* 무시 */ }
+    return out;
+  }
+
+  /** 소유자별 마지막 서버 동기화 시각(ms) — 없으면 0 */
+  function readOwnerSyncTime(storage, owner) {
+    var map = readOwnerSyncTimes(storage);
+    var t = normalizeOwnerToken(owner);
+    return map[t] > 0 ? map[t] : 0;
+  }
+
+  /** 소유자별 마지막 서버 동기화 시각 저장 (ms <= 0 이면 지운다) */
+  function writeOwnerSyncTime(storage, owner, ms) {
+    var map = readOwnerSyncTimes(storage);
+    var t = normalizeOwnerToken(owner);
+    var n = Number(ms);
+    if (isFinite(n) && n > 0) map[t] = Math.trunc(n);
+    else delete map[t];
+    storageSet(storage, DATA_SYNC_KEY, JSON.stringify(map));
+    return isFinite(n) && n > 0 ? Math.trunc(n) : 0;
+  }
+
+  /**
+   * v1.1.9 업그레이드 호환 — owner-uid 가 아직 없으면(첫 실행 · v1.1.8 이하에서 올라온 기기)
+   *   기존 단일 키(sekai_data)에 남아 있는 기록을 guest 슬롯으로 옮겨 보존한다.
+   *   로그인 세션으로 복원 중이어도 현재 로그인된 uid 로 자동 귀속하지 않는다(이전 계정 기록이 섞이는 사고 방지).
+   * 반환 { owner, migrated } — owner 는 이제 활성 소유자 토큰('guest' · 'uid:<uid>').
+   */
+  function migrateLegacyOwner(storage) {
+    var existing = readOwnerToken(storage);
+    if (existing) return { owner: existing, migrated: false };
+    var legacy = parseStored(storageGet(storage, STORAGE_KEY));
+    if (legacy) {
+      writeSlot(storage, DATA_OWNER_GUEST, legacy);
+      writeOwnerToken(storage, DATA_OWNER_GUEST);
+      return { owner: DATA_OWNER_GUEST, migrated: true };
+    }
+    writeOwnerToken(storage, DATA_OWNER_GUEST);
+    return { owner: DATA_OWNER_GUEST, migrated: false };
+  }
+
+  /**
+   * v1.1.9 계정 전환 — prevOwner !== nextOwner 일 때만 동작한다.
+   *   1) prevOwner 슬롯에 currentData 를 보존
+   *   2) nextOwner 슬롯 읽기 (없으면 data: null — 호출자가 깨끗한 기본 카탈로그로 초기화)
+   *   3) owner-uid = nextOwner 로 갱신
+   * 반환 { switched, prevOwner, nextOwner, data(null|데이터), saved(prevOwner 슬롯 저장 여부) }
+   */
+  function switchOwnerSlots(storage, prevOwner, nextOwner, currentData) {
+    var prev = normalizeOwnerToken(prevOwner);
+    var next = normalizeOwnerToken(nextOwner);
+    if (prev === next) return { switched: false, prevOwner: prev, nextOwner: next, data: null, saved: false };
+    var saved = currentData ? writeSlot(storage, prev, currentData) : false;
+    var loaded = readSlot(storage, next);
+    writeOwnerToken(storage, next);
+    return { switched: true, prevOwner: prev, nextOwner: next, data: loaded, saved: saved };
+  }
+
+  /** v1.1.9 새 계정의 깨끗한 기본 데이터 — 기록 0 · 최근 플레이 0 · 기본 곡 목록(카탈로그가 있을 때) */
+  function emptyAccountData(catalog) {
+    var base = defaultData();
+    if (Array.isArray(catalog) && catalog.length > 0) return syncCatalog(base, catalog).data;
+    return base;
+  }
+
+  /**
+   * v1.1.9 서버 profiles/{uid} 를 자동으로 로컬에 적용할지 판단한다.
+   *   local  = { recordCount: 로컬 기록 채보 수, lastSyncedAt: 마지막 서버 동기화 시각(ms) }
+   *   remote = { recordCount: 서버 records.length, updatedAt: ISO 문자열 | ms }
+   *   → 로컬이 비어 있으면 적용(true) · 서버 updatedAt 이 로컬보다 더 최신이면 적용(true) · 아니면 유지(false)
+   */
+  function shouldApplyRemoteProfile(local, remote) {
+    if (!remote) return false;
+    var remoteMs = parseSharedTime(remote.updatedAt);
+    var remoteCount = Math.max(0, Math.trunc(Number(remote.recordCount) || 0));
+    if (remoteMs <= 0 && remoteCount === 0) return false;
+    var localCount = Math.max(0, Math.trunc(Number(local && local.recordCount) || 0));
+    if (localCount === 0) return true;
+    var localMs = Math.max(0, Math.trunc(Number(local && local.lastSyncedAt) || 0));
+    if (localMs <= 0) return true;
+    return remoteMs > localMs;
+  }
+
+  /** v1.1.9 서버 기록 자동 적용 안내 토스트 문구 */
+  function remoteLoadedMessage(count) {
+    var n = Math.max(0, Math.trunc(Number(count) || 0));
+    return REMOTE_LOADED_TOAST_PREFIX + n + REMOTE_LOADED_TOAST_SUFFIX;
   }
 
   // ---------------------------------------------------------------- 데이터 변경 (Android SekaiViewModel 이식)
@@ -4153,6 +4344,30 @@
     ATTACHABLE_RECORD_LIMIT: ATTACHABLE_RECORD_LIMIT,
     STORAGE_NAME: STORAGE_NAME,
     STORAGE_KEY: STORAGE_KEY,
+    DATA_OWNER_KEY: DATA_OWNER_KEY,
+    DATA_SLOT_PREFIX: DATA_SLOT_PREFIX,
+    DATA_SYNC_KEY: DATA_SYNC_KEY,
+    DATA_OWNER_GUEST: DATA_OWNER_GUEST,
+    LOGOUT_MESSAGE: LOGOUT_MESSAGE,
+    REMOTE_LOADED_TOAST_PREFIX: REMOTE_LOADED_TOAST_PREFIX,
+    REMOTE_LOADED_TOAST_SUFFIX: REMOTE_LOADED_TOAST_SUFFIX,
+    guestOwnerToken: guestOwnerToken,
+    ownerTokenFromUid: ownerTokenFromUid,
+    normalizeOwnerToken: normalizeOwnerToken,
+    ownerUidFromToken: ownerUidFromToken,
+    isGuestOwner: isGuestOwner,
+    ownerSlotKey: ownerSlotKey,
+    readOwnerToken: readOwnerToken,
+    writeOwnerToken: writeOwnerToken,
+    readSlot: readSlot,
+    writeSlot: writeSlot,
+    readOwnerSyncTime: readOwnerSyncTime,
+    writeOwnerSyncTime: writeOwnerSyncTime,
+    migrateLegacyOwner: migrateLegacyOwner,
+    switchOwnerSlots: switchOwnerSlots,
+    emptyAccountData: emptyAccountData,
+    shouldApplyRemoteProfile: shouldApplyRemoteProfile,
+    remoteLoadedMessage: remoteLoadedMessage,
     UNITS: UNITS,
     UNIT_BY_NAME: UNIT_BY_NAME,
     THEME_UNIT_NAMES: THEME_UNIT_NAMES,
