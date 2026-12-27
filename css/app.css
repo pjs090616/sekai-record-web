@@ -2135,7 +2135,7 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .find-account-message { margin-top: 10px; white-space: pre-line; }
 .find-account-message.is-ok { background: var(--st-clear-bg); }
 .find-account-message.is-notice { background: var(--hi-soft); }
-/* v1.1.7 식별코드 → 관리자에게 재설정 요청 */
+/* v1.1.7 식별코드 → 관리자에게 재설정 요청 · v1.1.8 식별코드 404 폴백 안내 상자 */
 .find-code-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .find-code-notice {
   padding: 10px 12px;

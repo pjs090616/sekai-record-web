@@ -4231,7 +4231,7 @@
 
   // ------------------------------------------------ 내 공유 카드 동작
 
-  /** 아이디 / 비밀번호 찾기 모달 (v1.5.0 · v1.1.7 이메일 또는 식별코드) — 비밀번호 재설정 메일 + 식별코드 관리자 재설정 요청 + 아이디 찾기 안내 */
+  /** 아이디 / 비밀번호 찾기 모달 (v1.5.0 · v1.1.7 이메일 또는 식별코드 · v1.1.8 식별코드 → 가입 이메일로 재설정 메일 자동 발송 · 404면 관리자 재설정 요청 폴백) */
   function findAccountInner() {
     var help = L.FIND_USERNAME_HELP || '';
     return '<div class="modal-head find-account-head">' +
@@ -4241,7 +4241,7 @@
       '<div class="modal-scroll form-body find-account-body">' +
         '<div class="find-section">' +
           '<div class="section-label find-section-title">비밀번호 재설정</div>' +
-          '<div class="caption find-caption">가입할 때 적은 이메일을 넣으면 비밀번호 재설정 메일을 보내 드려요. 식별코드(SR-XXXX-XXXX)를 넣으면 관리자에게 재설정 요청을 보낼 수 있어요.</div>' +
+          '<div class="caption find-caption">가입한 이메일 또는 식별코드(SR-XXXX-XXXX)를 넣으면 가입 이메일로 비밀번호 재설정 메일을 보내 드려요.</div>' +
           '<label class="field-label" for="findAccountInput">' + esc(L.RESET_INPUT_LABEL) + '</label>' +
           '<input class="input" id="findAccountInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + esc(L.RESET_INPUT_PLACEHOLDER) + '" aria-label="' + esc(L.RESET_INPUT_LABEL) + '">' +
           '<button type="button" class="btn-primary btn-block find-reset-btn" id="findResetBtn" data-action="find-reset-submit">' + icon('mail', 16) + '<span>재설정 메일 보내기</span></button>' +
@@ -4287,18 +4287,18 @@
       }
       if (inp) inp.disabled = busy;
     }
-    function inputIsCode() {
-      var input = card.querySelector('#findAccountInput');
-      return !!(input && L.isUserCode(input.value));
-    }
-    /** v1.1.7: 식별코드면 `재설정 메일 보내기` 대신 안내 문구 + `관리자에게 재설정 요청 보내기` 버튼을 보여 준다 */
-    function syncResetMode() {
-      var isCode = inputIsCode();
-      var resetBtn = card.querySelector('#findResetBtn');
+    /** v1.1.8: 식별코드가 아직 인덱스에 없을 때(404) 보여 주는 폴백 — 안내 문구 + `관리자에게 재설정 요청 보내기` 버튼 */
+    function showCodeFallback(text) {
       var box = card.querySelector('#findCodeBox');
-      if (resetBtn) resetBtn.hidden = isCode;
-      if (box) box.hidden = !isCode;
+      var notice = card.querySelector('#findCodeNotice');
+      if (notice) notice.textContent = text || L.PASSWORD_RESET_CODE_NOTICE || '';
+      if (box) box.hidden = false;
       setFindMessage('', '');
+    }
+    function clearFindState() {
+      setFindMessage('', '');
+      var box = card.querySelector('#findCodeBox');
+      if (box) box.hidden = true;
     }
     function submitReset() {
       if (busy) return;
@@ -4310,20 +4310,14 @@
         if (input) { try { input.focus(); } catch (e) { /* 무시 */ } }
         return;
       }
-      if (inputIsCode()) {
-        // v1.1.7: 식별코드만으로는 자동 재설정 불가 — 서버 요청 없이 관리자 재설정 요청 버튼을 안내한다
-        syncResetMode();
-        var codeBtn = card.querySelector('#findCodeRequestBtn');
-        if (codeBtn) { try { codeBtn.focus(); } catch (e) { /* 무시 */ } }
-        return;
-      }
+      // v1.1.8: 이메일 · 식별코드 모두 `재설정 메일 보내기` 버튼(Enter 포함)으로 바로 발송한다
       setBusy(true);
-      setFindMessage('');
+      clearFindState();
       window.SekaiCloud.requestPasswordReset(value).then(function (res) {
         setBusy(false);
         var msg = (res && res.message) || '';
         if (res && res.sent) setFindMessage(msg, 'ok');
-        else if (res && res.code) { syncResetMode(); setFindMessage(msg, 'notice'); }
+        else if (res && res.code && !res.sent) showCodeFallback(msg);
         else if (res && res.legacy) setFindMessage(msg, 'notice');
         else setFindMessage(msg || '재설정 메일을 보내지 못했어요.', 'error');
       }, function (err) {
@@ -4341,7 +4335,7 @@
     }
 
     card.addEventListener('input', function (e) {
-      if (e.target && e.target.id === 'findAccountInput') syncResetMode();
+      if (e.target && e.target.id === 'findAccountInput') clearFindState();
     });
     card.addEventListener('click', function (e) {
       var a = e.target.closest ? e.target.closest('[data-action]') : null;

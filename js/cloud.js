@@ -48,6 +48,11 @@
  *   - v1.1.7 로그인: `아이디 또는 이메일` — '@' 가 있으면 이메일로 바로 signInWithEmailAndPassword (accountIndex 조회 생략)
  *     · 비밀번호 찾기: `이메일 또는 식별코드` — 이메일이면 sendPasswordResetEmail 발송,
  *       식별코드(SR-XXXX-XXXX)이면 SDK · Firestore 조회 없이 `{ sent: false, code: true, message }` 만 돌려준다(자동 재설정 · 가입 이메일 비노출)
+ *   - v1.1.8 식별코드 → 가입 이메일 인덱스 userCodeIndex/{codeHash}
+ *     · codeHash = SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code)) 소문자 hex 64자
+ *     · 문서 { uid, email, updatedAt } — 가입 직후 · 로그인 · 로그인 세션 복원 때 본인 uid 로 best-effort 저장/갱신(실패해도 로그인 · 가입을 막지 않는다)
+ *     · 비밀번호 찾기에서 식별코드 → doc(get) 조회 → email 이 있으면 화면에 이메일을 절대 노출하지 않고 sendPasswordResetEmail(email) 자동 발송
+ *     · 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저) 안내 + `관리자에게 재설정 요청 보내기`(문의하기) 폴백
  */
 (function (global) {
   'use strict';
@@ -98,8 +103,11 @@
   var ACCOUNT_BANS_COLLECTION = 'accountBans';
   // v1.1.5 레거시 phoneIndex/{phoneHash} — v1.1.6 부터 신규 회원가입에서는 쓰지 않고 기존 해시 삭제(DELETE)에만 쓴다
   var PHONE_INDEX_COLLECTION = 'phoneIndex';
+  // v1.1.8 식별코드 → 이메일 인덱스 userCodeIndex/{codeHash} — get 공개 · 쓰기/삭제는 본인 uid(또는 관리자)
+  var USER_CODE_INDEX_COLLECTION = 'userCodeIndex';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
+  var lastUserCodeIndexSyncKey = ''; // v1.1.8: 이 페이지 세션에서 마지막으로 userCodeIndex 를 저장한 uid|email
   var authChangeListeners = []; // v1.5.1: 로그인 · 로그아웃 · 세션 변화를 화면에 즉시 알린다 (관리자 문의 탭 노출용)
   // v1.5.3 관리자 2차 비밀번호(패스키) 게이트 — 세션 메모리 상태.
   // 2차 비밀번호 평문은 어디에도 저장하지 않고, 통과 여부(boolean)만 로컬 메타에 기록한다.
@@ -542,6 +550,8 @@
     else writeTabSession(uid, adminBase && verified);
     adminGate.verified = verified;
     if (verified) adminGate.pending = false;
+    // v1.1.8: 가입 직후 · 로그인 · 세션 복원 · 관리자 2차 비밀번호 통과 직후 식별코드 → 이메일 인덱스를 백필/갱신한다 (비차단 best-effort)
+    if (fb && fb.db) scheduleUserCodeIndexSync(fb, user);
     return { uid: uid, username: uname, email: email, isAdmin: adminBase && verified };
   }
 
@@ -551,6 +561,48 @@
 
   function accountRecoveryRef(f, uid) {
     return f.db.collection(ACCOUNT_RECOVERY_COLLECTION).doc(uid);
+  }
+
+  function userCodeIndexRef(f, codeHash) {
+    return f.db.collection(USER_CODE_INDEX_COLLECTION).doc(codeHash);
+  }
+
+  /**
+   * v1.1.8 지금 로그인한 계정의 식별코드 → 이메일 인덱스 userCodeIndex/{codeHash} 를 저장/갱신한다.
+   *   { uid, email, updatedAt } — email 은 auth.currentUser.email(실제 Firebase Auth 이메일).
+   *   best-effort — 어떤 실패 · 예외도 삼키고 false 만 돌려준다 (로그인 · 가입을 막지 않는다).
+   */
+  function syncUserCodeIndex(f, user) {
+    try {
+      var uid = (user && user.uid) || '';
+      var email = normalizeEmailInput((user && user.email) || '');
+      if (!f || !f.db || !uid || !email) return Promise.resolve(false);
+      var fromUidFn = liteLogicFn('userCodeFromUid');
+      var hashFn = liteLogicFn('userCodeResetHash');
+      var code = fromUidFn ? fromUidFn(uid) : '';
+      var codeHash = (hashFn && code) ? hashFn(code) : '';
+      if (!codeHash || codeHash.length !== 64) return Promise.resolve(false);
+      var doc = { uid: String(uid), email: email, updatedAt: new Date().toISOString() };
+      return Promise.resolve(userCodeIndexRef(f, codeHash).set(doc)).then(function () { return true; }, function () { return false; });
+    } catch (e) {
+      return Promise.resolve(false);
+    }
+  }
+
+  /** v1.1.8 비차단 호출 — 로그인 · 가입 · 세션 복원 처리를 기다리게 하지 않는다 (결과는 무시).
+   *  같은 페이지 세션에서 이미 저장한 uid|email 조합은 다시 쓰지 않는다 (탭을 열 때마다 반복되는 refreshAuthState 로 매번 쓰지 않도록). */
+  function scheduleUserCodeIndexSync(f, user) {
+    try {
+      var key = String((user && user.uid) || '') + '|' + normalizeEmailInput((user && user.email) || '');
+      if (key === '|' || key === lastUserCodeIndexSyncKey) return;
+      lastUserCodeIndexSyncKey = key;
+      var p = syncUserCodeIndex(f, user);
+      if (p && typeof p.then === 'function') {
+        p.then(function (ok) { if (!ok && lastUserCodeIndexSyncKey === key) lastUserCodeIndexSyncKey = ''; }, function () {
+          if (lastUserCodeIndexSyncKey === key) lastUserCodeIndexSyncKey = '';
+        });
+      }
+    } catch (e) { /* 무시 */ }
   }
 
   /** accountIndex/{loginId} 문서를 읽는다 (규칙상 누구나 get 가능). 없으면 null. */
@@ -757,6 +809,7 @@
     adminGate.pending = false;
     adminGate.verified = false;
     adminGate.fails = 0;
+    lastUserCodeIndexSyncKey = '';
     return loadSdk().then(function (f) {
       return f.auth.signOut();
     }).catch(function () { /* 이미 로그아웃됐거나 SDK 를 못 불러도 아래 초기화는 진행 */ }).then(function () {
@@ -768,9 +821,13 @@
   }
 
   /**
-   * v1.5.0 비밀번호 재설정 메일 요청 (v1.1.7: 이메일 또는 식별코드).
-   * - 식별코드(SR-XXXX-XXXX, 대소문자 무시) → 보안상 자동 재설정 · 가입 이메일 조회를 하지 않고
-   *   관리자에게 재설정 요청(문의하기) 안내만 돌려준다 (SDK · Firestore 호출 없음 · sent: false, code: true)
+   * v1.5.0 비밀번호 재설정 메일 요청 (v1.1.7: 이메일 또는 식별코드 · v1.1.8: 식별코드 → 가입 이메일로 자동 발송).
+   * - 식별코드(SR-XXXX-XXXX, 대소문자 무시) → codeHash = userCodeResetHash(code) → GET userCodeIndex/{codeHash}
+   *     · 문서에 email 이 있으면 화면에 이메일을 절대 노출하지 않고 sendPasswordResetEmail(email) 자동 발송
+   *       → { sent: true, code: true, identifierCode, message: PASSWORD_RESET_CODE_SENT_MESSAGE } (email 필드 없음)
+   *     · 문서가 없거나(404 · 아직 v1.1.8 로그인 전 기존 유저) 이메일이 없으면
+   *       → { sent: false, code: true, notFound: true, identifierCode, message: PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE } (관리자 재설정 요청 버튼 폴백)
+   *     · 합성 이메일(@sekai-record.app) 계정 → { sent: false, code: true, legacy: true, identifierCode, message: legacyResetMessage() }
    * - '@' 포함 이메일 → Firebase Auth sendPasswordResetEmail 바로 발송
    * - '@' 없는 기존 아이디(호환) → accountIndex/{loginId} 조회 → email
    * - 문서가 없거나 @sekai-record.app 합성 이메일 계정 → 자동 재설정 불가 안내 (sent: false, legacy: true)
@@ -784,11 +841,30 @@
     var normCodeFn = liteLogicFn('normalizeUserCode');
     var codeInput = isCodeFn ? isCodeFn(raw) : /^SR-[0-9A-F]{4}-[0-9A-F]{4}$/i.test(raw);
     if (codeInput) {
-      return Promise.resolve({
-        sent: false,
-        code: true,
-        identifierCode: normCodeFn ? normCodeFn(raw) : raw.toUpperCase(),
-        message: (L && L.PASSWORD_RESET_CODE_NOTICE) || '식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.'
+      var codeNorm = normCodeFn ? normCodeFn(raw) : raw.toUpperCase();
+      var hashFn = liteLogicFn('userCodeResetHash');
+      var codeHash = hashFn ? hashFn(codeNorm) : '';
+      var sentMessage = (L && L.PASSWORD_RESET_CODE_SENT_MESSAGE) || '식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.';
+      var notFoundMessage = (L && L.PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE) || '아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.';
+      return loadSdk().then(function (f) {
+        if (!codeHash) return { sent: false, code: true, notFound: true, identifierCode: codeNorm, message: notFoundMessage };
+        return userCodeIndexRef(f, codeHash).get().then(function (snap) {
+          var rawDoc = snap && snap.exists ? ((snap.data && snap.data()) || {}) : null;
+          var email = rawDoc && rawDoc.email ? normalizeEmailInput(rawDoc.email) : '';
+          if (!email) return { sent: false, code: true, notFound: true, identifierCode: codeNorm, message: notFoundMessage };
+          if (isLegacyEmailInput(email)) return { sent: false, code: true, legacy: true, identifierCode: codeNorm, message: legacyResetMessage() };
+          if (!isValidEmailInput(email)) return { sent: false, code: true, notFound: true, identifierCode: codeNorm, message: notFoundMessage };
+          return f.auth.sendPasswordResetEmail(email).then(function () {
+            return { sent: true, code: true, identifierCode: codeNorm, message: sentMessage };
+          }, function (err) {
+            if (err && (err.code === 'auth/user-not-found' || err.code === 'auth/invalid-email')) {
+              return { sent: false, code: true, notFound: true, identifierCode: codeNorm, message: notFoundMessage };
+            }
+            throw err;
+          });
+        });
+      }).catch(function (err) {
+        throw normalizeError(err);
       });
     }
     var p = parseLoginInput(raw);
@@ -838,6 +914,7 @@
     adminGate.pending = false;
     adminGate.verified = false;
     adminGate.fails = 0;
+    lastUserCodeIndexSyncKey = '';
     return loadSdk().then(function (f) {
       return f.auth.signOut();
     }).then(function () {
@@ -863,6 +940,7 @@
         if (u) return applyAccountMeta(u, m.username);
         adminGate.pending = false;
         adminGate.verified = false;
+        lastUserCodeIndexSyncKey = '';
         patchMeta({ uid: '', username: '', email: '', shareCode: '', shared: false, isPublic: false, lastSyncedAt: 0, adminPasskeyVerified: false });
         clearTabSession();
         notifyAuthChange();
@@ -1776,6 +1854,8 @@
     SITE_STATUS_DOC: SITE_STATUS_DOC,
     ACCOUNT_BANS_COLLECTION: ACCOUNT_BANS_COLLECTION,
     PHONE_INDEX_COLLECTION: PHONE_INDEX_COLLECTION,
+    USER_CODE_INDEX_COLLECTION: USER_CODE_INDEX_COLLECTION,
+    syncUserCodeIndex: syncUserCodeIndex,
     fetchAccountBan: fetchAccountBan,
     setAccountBan: setAccountBan,
     clearAccountBan: clearAccountBan,

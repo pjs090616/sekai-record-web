@@ -1,4 +1,4 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1.7)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1.8)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
 Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다. **v1.5.1** 에서는 **`설정 → 문의하기`** 가 외부 메일 대신 **앱 안의 문의하기 모달**로 열려 바로 접수(`inquiries/{inquiryId}` · 제목 1~60자 · 내용 1~1000자 · 회신처 선택 · 비회원 가능)되고, **관리자 계정(`pjs_0616`)으로 로그인했을 때만** 탭 막대 맨 오른쪽에 **`문의` 탭**이 생겨 전체 · 미처리 · 완료 필터, 완료 처리 ↔ 미처리로 되돌리기, 관리자 메모, 삭제를 할 수 있습니다. **v1.5.2** 에서는 신규 방문(초기) 기본 화면 모드를 **라이트**로 바꿉니다(이미 저장된 사용자의 선택은 그대로 유지). **v1.5.3** 에서는 관리자 전용 **`공지` 카테고리**(관리자 글쓰기 선택지 맨 앞 · `공지` 필터 칩 · 빨간 `공지` 배지)와 **최신 공지 배너**(`게시판 | 공개 프로필` 토글 바로 아래 · 카테고리 필터 칩 위 · 제목을 누르면 그 공지글 상세 모달 열림 · 공지 0건이면 숨김), 그리고 **관리자 2차 비밀번호(패스키)**(관리자 비밀번호 인증 직후 로그인 완료 전에 2차 비밀번호 모달 · 일치 때만 관리자 세션 활성화 · 취소 시 즉시 로그아웃 · 5회 연속 실패 시 자동 로그아웃)가 들어갑니다. 화면의 문의 이메일 주소 문구(`설정 → 문의하기` 카드 · 문의 모달 · 아이디 찾기 안내)는 없앴습니다. **v1.5.4** 에서는 다른 사람에게 보이는 모든 공개 화면(공개 프로필 · 게시글 · 댓글 · 내 공유 카드 · 글쓰기 안내)에서 로그인 **`@아이디`(`@username`)를 숨기고** 닉네임만 보여 줍니다(문의 작성자 표시 이름도 닉네임 → `회원` · `비회원` 순서이며, 신규 프로필 · 글 · 댓글 문서에는 `username` · `authorUsername` 필드를 빈 문자열로 저장합니다 · 본인만 보는 `설정 → 계정` 카드의 `@아이디 로그인 중` 배지만 예외). 로그인 화면에 **`로그인 상태 유지` 체크박스**(기본 체크)를 추가해 체크하면 `LOCAL`(새로고침 · 탭 닫아도 유지), 끄면 `SESSION`(탭 닫으면 자동 로그아웃) Persistence 로 로그인하고, 새로고침 직후에도 로그인(관리자는 2차 비밀번호 통과 상태까지)이 그대로 유지됩니다. 커뮤니티 카테고리 **`친구모집` → `라이브 팟`** 이름 변경과 옛 `친구모집` 글의 `라이브 팟` 표시(하위 호환)도 들어갑니다. 관리자(`pjs_0616`)의 공개 프로필 · 게시글 · 댓글 · 프로필 탭 본인 배너에 **`관리자`** 칭호 배지가 표시됩니다(`isAdmin` · `authorIsAdmin` 불리언으로 저장 · 옛 문서는 `username == pjs_0616` · `공지` 글로 판별 · 로그인 아이디는 화면에 출력하지 않음 — **v1.1** 부터는 닉네임 없이 `관리자` 배지 하나만 표시). **v1.5.5** 에서는 **`통계` 탭 상단에 `요약 | 서열표` 세그먼트 토글**을 추가해, 난이도별 **서열표(상수/티어표)** 를 볼 수 있습니다 — 난이도 필터(**`MASTER`**(기본) · `EXPERT` · `APPEND`), 달성 필터(**전체 · 미달성 · CL · FC · AP** · 칩에 카운트 표시 · 정확히 그 상태인 채보만), 상단 **AP / FC / CL / 달성(AP+FC+CL)** 카운트 타일과 스택 막대, 공식 레벨(일섭 `+` 포함) 구간 헤더(**`Lv.37+` · `Lv.37` · `Lv.36+` · `Lv.36` …** + 상수 범위 + 구간별 `AP · FC · CL · 총` 카운트) 아래 **자켓 타일 그리드**(모바일 4~5열 · PC 8~9열 · 상태 테두리/배지 · 상수 배지 · 미달성은 흐리게), **타일을 누르면 바로 그 곡 · 난이도 기록 입력 모달**이 열려 저장 즉시 서열표 달성 표시가 갱신됩니다. 상수는 AP 상수 우선(없으면 FC 상수)이고, 둘 다 없는 채보는 맨 아래 **`상수 미분류`** 구간에 모읍니다(기존 `요약` 화면은 그대로 · Android v1.5.5 와 같은 규칙). 또 **Service Worker 를 네트워크 우선(navigate · 앱 셸 요청 → 실패 시 캐시 폴백)** 으로 바꿔, 다음 업데이트부터는 **새로고침 한 번**만 하면 최신 버전이 바로 뜹니다(오프라인은 캐시로 동일 동작).
@@ -10,6 +10,7 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 **v1.1.5** 에서는 **계정 정지(커뮤니티 이용 정지)** 와 **회원가입 전화번호 중복 방지**가 들어옵니다. 관리자는 **공개 프로필 모달**(대상이 본인 · 관리자가 아닐 때) 과 **`문의 → 신고` 탭의 신고 카드**(대상 `authorUid` 가 있고 관리자가 아닐 때)의 **`계정 정지`** 버튼 → 기간 8종(**`1시간`(`1h`) · `6시간`(`6h`) · `12시간`(`12h`) · `1일`(`1d`) · `7일`(`7d`) · `31일`(`31d`) · `1년`(`1y`) · `영구 정지`(`permanent`)**) 칩 + 정지 사유(선택 · 최대 300자) → 확인 후 **`accountBans/{uid}`** 문서에 `{ uid, permanent, bannedUntil, durationKey, reason, bannedAt, bannedBy }` 를 저장하고, 이미 정지 중이면 모달의 **`정지 해제`** 로 문서를 지웁니다. 정지된 계정은 **전체 화면 잠금이 아니라 커뮤니티 쓰기 · 공개 활동만 막힙니다** — 앱 맨 위 안내 배너(**`커뮤니티 이용 정지 중`** · 해제 예정 시각(`YYYY-MM-DD HH:mm`) 또는 **`영구 정지`** · 정지 사유 · **`곡 기록·통계는 이용 가능`** · **`다시 확인`**) 가 표시되고, **곡 기록 · 통계 · 서열표 · 내 프로필 · 설정 · 로그아웃**은 평소처럼 이용할 수 있습니다. 정지 중에는 게시글 작성(`글쓰기`) · 게시글 수정(`수정`) · 댓글 작성 · 좋아요 · 본인 글 댓글 고정 · 공개 프로필 업로드/표시(`isPublic`) 만 차단되고(UI + 클라우드 호출 함수 초입 양쪽에서 검사), 차단 시 `커뮤니티 이용이 정지된 계정이에요. (해제 예정: 2026-12-28 10:00 / 영구 정지) · 사유: ... (곡 기록·통계는 계속 이용할 수 있어요.)` 를 안내합니다. 회원가입 모달에는 **`전화번호 (중복 가입 방지)`** 입력란(placeholder `010-1234-5678` · 자동 하이픈 · 안내 `전화번호는 암호화(해시)되어 중복 확인에만 쓰이며 다른 사람에게 공개되지 않아요.`) 이 추가되어, 가입 제출 시 한국 휴대폰 형식 검사(`올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)`) → **`GET phoneIndex/{phoneHash}`** 로 중복 확인(이미 있으면 `이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.`) → Firebase Auth 계정 생성 직후 **`phoneIndex/{phoneHash}`** 에 `{ uid, phoneHash, createdAt }` 를 저장합니다. 전화번호는 **고정 솔트(`sekai-record-phone-v1:`) + 숫자만 → SHA-256 hex 64자** 해시만 저장하고 원문은 절대 저장하지 않으며, 기존 구계정(`pjs_0616` 등 전화번호 없는 계정) 로그인은 그대로 동작합니다. `firestore.rules` 에 `accountBans/{userId}` · `phoneIndex/{phoneHash}` 블록을 추가했고, `sw.js` `VERSION = 'v1.1.5'` · `APP_VERSION = '1.1.5'` 로 올렸습니다.
 **v1.1.6** 에서는 **회원가입 전화번호를 완전히 없애고 고유 식별코드(SR-XXXX-XXXX)** 로 계정을 구분합니다. 회원가입 모달에서 `전화번호 (중복 가입 방지)` 입력란 · 자동 하이픈 · 형식 검사 · `phoneIndex/{phoneHash}` 중복 확인(`GET`) · 저장을 모두 제거해 **이메일 · 아이디 · 닉네임 · 비밀번호만으로 가입**되고, 대신 안내 문구 `전화번호 없이 이메일로 간편 가입할 수 있고, 계정마다 고유 식별코드(SR-XXXX-XXXX)가 자동 발급돼요.` 가 표시됩니다. 고유 식별코드는 `logic.js` 의 순수 함수 **`userCodeFromUid(uid)`** — `uid` 가 비어 있으면 `''`, 있으면 `SHA-256('sekai-record-uid-v1:' + String(uid).trim())` 의 대문자 16진수 앞 8자를 **`SR-XXXX-XXXX`** 로 반환합니다(추가 DB 쓰기 · 규칙 변경 없이 기존 · 신규 모든 계정이 로그인만 하면 동기로 즉시 발급). 표시 위치는 **`설정 → 계정` 카드**(`식별코드` 행 + `복사` 버튼 → 클립보드 · 토스트), **공개 프로필 모달**(`SR-XXXX-XXXX` 칩 · `@아이디` · 이메일은 절대 노출하지 않음), **관리자 `문의 | 신고` 탭 카드 · 계정 정지 모달**(대상자 uid 가 있으면 닉네임 옆에 함께 표시 · 관리자 본인은 `관리자` 단독 표기 유지)입니다. 또 v1.1.5에서 전화번호로 가입한 기존 유저를 위해 `설정 → 계정` 식별코드 아래 작은 **`기존 전화번호 기록 삭제`** 링크를 두었습니다 — 누르면 안내(`v1.1.5에서 가입할 때 입력한 전화번호를 다시 입력하면, 서버에 남은 해시(phoneIndex) 기록을 본인 확인 후 즉시 삭제해요.`)와 전화번호 입력란(자동 하이픈)이 뜨고, 제출하면 `phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만)` 을 계산해 **`DELETE phoneIndex/{phoneHash}`**(로그인 토큰 · 규칙이 `resource.data.uid == request.auth.uid` 만 허용)를 호출합니다. 응답별 안내는 성공 `기존 전화번호 해시 기록을 삭제했어요. 이제 식별코드(SR-XXXX-XXXX)로만 관리돼요.` · 404 `저장된 전화번호 해시 기록이 없어요.` · 403 `현재 계정에 등록된 번호가 아니에요.` 이며, 전화번호 원문은 입력칸에서 해시를 만든 직후 지워 `localStorage` · UI · 서버 어디에도 남기지 않습니다. 기존 `phoneIndex` 해시 유틸(`phoneHash`)은 이 삭제 전용 확인에서만 쓰고 신규 회원가입에서는 절대 호출하지 않습니다. `firestore.rules` 는 **v1.1.5 규칙에서 한 글자도 바꾸지 않았으므로 재게시가 필요 없습니다**(`phoneIndex` 블록은 레거시 주석만 추가). `sw.js` `VERSION = 'v1.1.6'` · `APP_VERSION = '1.1.6'` 으로 올렸습니다.
 **v1.1.7** 에서는 **공개 프로필에서 식별코드(`SR-XXXX-XXXX`)를 숨기고**, 로그인 입력란을 **`아이디 또는 이메일`**(placeholder `ichika_fan 또는 you@example.com`)로, 비밀번호 재설정 입력란을 **`이메일 또는 식별코드`**(placeholder `you@example.com 또는 SR-XXXX-XXXX`)로 바꿉니다. 로그인 입력값에 `@`가 있으면 이메일 형식으로 검증한 뒤 `accountIndex` 조회 없이 바로 `signInWithEmailAndPassword(이메일, 비밀번호)`로 로그인하고(`@`가 없으면 기존처럼 아이디 → `accountIndex/{id}` → 이메일), 관리자 계정은 아이디(`pjs_0616`)든 관리자 이메일이든 기존과 똑같이 **2차 비밀번호 모달**을 거칩니다. 비밀번호 찾기에 **이메일**을 넣으면 기존처럼 `sendPasswordResetEmail` 로 재설정 메일을 바로 보내고, **식별코드**(`^SR-[0-9A-F]{4}-[0-9A-F]{4}$`, 대소문자 무시)를 넣으면 보안상 자동 재설정 · 가입 이메일 조회를 하지 않고 `식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.` 안내와 **`관리자에게 재설정 요청 보내기`** 버튼을 보여 줍니다 — 누르면 **`문의하기` 모달**이 제목 `계정 · 비밀번호 찾기` · 본문 `비밀번호 재설정 요청\n식별코드: SR-XXXX-XXXX\n(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)` 로 미리 채워져 열립니다. 식별코드는 **`설정 → 계정` 로그인 상태 카드**(안내 `다른 사람에게 공개되지 않아요. 비번 분실 문의나 본인 확인 시 써 주세요.` + `복사` 버튼)와 **관리자 `문의 | 신고` 탭 카드·상세 · 계정 정지 모달**에만 계속 표시되고, 공개 프로필 모달 헤더의 식별코드 배지는 제거했습니다. `firestore.rules` 는 **v1.1.6 규칙에서 한 글자도 바꾸지 않았으므로 재게시가 필요 없습니다**. `sw.js` `VERSION = 'v1.1.7'` · `APP_VERSION = '1.1.7'` 으로 올렸습니다.
+**v1.1.8** 에서는 **비밀번호 찾기에서 식별코드(`SR-XXXX-XXXX`)만 넣으면 가입 이메일로 비밀번호 재설정 메일이 자동 발송**됩니다. 계정마다 `userCodeIndex/{codeHash}` 문서(`{ uid, email, updatedAt }` · `codeHash = SHA-256('sekai-record-code-reset-v1:' + 대문자 식별코드)` 소문자 hex 64자)를 두고, **회원가입 직후 · 로그인 · 로그인 세션 복원** 때마다 `auth.currentUser.email` 로 비차단 best-effort 저장/갱신합니다(실패해도 로그인 · 가입은 그대로). 비밀번호 찾기 모달에서 식별코드를 넣으면 **`재설정 메일 보내기` 버튼이 그대로 활성화**되어 있고(입력 중 버튼을 숨기지 않음), 누르면 `userCodeIndex/{codeHash}` 를 `get` 해서 문서에 이메일이 있으면 **화면에 이메일을 절대 노출하지 않고** 바로 `sendPasswordResetEmail` 로 발송한 뒤 `식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.` 를 보여 줍니다. 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저 등) `아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.` 안내와 기존 **`관리자에게 재설정 요청 보내기`** 버튼(문의하기 모달 미리 채움)이 폴백으로 나옵니다. `firestore.rules` 에는 **`userCodeIndex/{codeHash}`** 블록(get: 누구나 · list: 불가 · create/update: 본인 `uid` + `keys().hasOnly(['uid', 'email', 'updatedAt'])` · delete: 본인 또는 `isAdmin()`)을 추가해 **Firebase 콘솔에 규칙 게시가 필요**합니다. `sw.js` `VERSION = 'v1.1.8'` · `APP_VERSION = '1.1.8'` 으로 올렸습니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
 - 모든 경로가 **상대 경로(`./`)** 라서 GitHub Pages 하위 경로(`https://<아이디>.github.io/sekai-record-web/`)에서도 그대로 동작합니다.
@@ -26,12 +27,12 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #F3FAFE · 상대 경로)
-├── sw.js                      Service Worker (v1.1.7 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
+├── sw.js                      Service Worker (v1.1.8 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
 ├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
-├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 · 점검 모드 siteConfig/status(v1.1.4) · 계정 정지 accountBans(v1.1.5) · 레거시 전화번호 해시 삭제 phoneIndex(v1.1.6 DELETE 전용) (아이디/이메일 로그인(v1.1.7) · 이메일/식별코드 비밀번호 찾기(v1.1.7) · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 점검 오버레이/배너/점검 카드(v1.1.4) · 계정 정지 배너/모달(v1.1.5) · 식별코드 SR-XXXX-XXXX(본인 계정 카드 · 관리자 화면 전용 · v1.1.7 공개 프로필에서 숨김) · 기존 전화번호 기록 삭제 모달(v1.1.6) · 이메일/식별코드 비밀번호 찾기(v1.1.7))
+├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 · 점검 모드 siteConfig/status(v1.1.4) · 계정 정지 accountBans(v1.1.5) · 레거시 전화번호 해시 삭제 phoneIndex(v1.1.6 DELETE 전용) (아이디/이메일 로그인(v1.1.7) · 이메일/식별코드 비밀번호 찾기(v1.1.7 → v1.1.8 식별코드 자동 발송 · userCodeIndex/{codeHash} 인덱스) · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 점검 오버레이/배너/점검 카드(v1.1.4) · 계정 정지 배너/모달(v1.1.5) · 식별코드 SR-XXXX-XXXX(본인 계정 카드 · 관리자 화면 전용 · v1.1.7 공개 프로필에서 숨김) · 기존 전화번호 기록 삭제 모달(v1.1.6) · 이메일/식별코드 비밀번호 찾기(v1.1.7 → v1.1.8 식별코드 자동 발송 · 404 폴백 안내))
 ├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
 ├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
 ├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
@@ -51,12 +52,13 @@ sekai-record-pwa/
   - **로그인 입력란: `아이디 또는 이메일`** (v1.1.7 placeholder `ichika_fan 또는 you@example.com`) — `@`가 있으면 이메일 형식 검증만 하고 `accountIndex` 조회 없이 바로 Firebase `signInWithEmailAndPassword(이메일, 비밀번호)`로 로그인하며, 없으면 `accountIndex/{아이디}` 에서 이메일을 찾아 로그인합니다. 문서가 없는 **기존 구계정(`pjs_0616` 포함)** 은 `{아이디}@sekai-record.app` 합성 이메일로 폴백해서 **절대 깨지지 않습니다**. 관리자 계정은 아이디(`pjs_0616`)로 로그인하든 관리자 이메일로 로그인하든 uid/email 기준으로 관리자 판정이 유지되어 **2차 비밀번호 모달**이 똑같이 뜹니다.
   - **비밀번호 보기/숨기기 눈 버튼**: 로그인 비밀번호 · 회원가입 비밀번호 · 비밀번호 확인 입력란 오른쪽의 눈 아이콘(`aria-label="비밀번호 보기"` ↔ `"비밀번호 숨기기"`)으로 `password` ↔ `text` 를 바꿉니다.
   - **아이디 / 비밀번호 찾기** (로그인 폼 아래 링크 → 모달):
-    - **비밀번호 재설정 (v1.1.7 `이메일 또는 식별코드`)**: 입력란 라벨 `이메일 또는 식별코드` · placeholder `you@example.com 또는 SR-XXXX-XXXX`. **이메일**(`@` 포함)이면 Firebase `sendPasswordResetEmail` 로 재설정 메일을 바로 발송합니다. **식별코드**(`^SR-[0-9A-F]{4}-[0-9A-F]{4}$`, 대소문자 무시)이면 자동 재설정 · 가입 이메일 조회 없이 안내 `식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.` 와 **`관리자에게 재설정 요청 보내기`** 버튼을 보여 주고, 누르면 **`문의하기` 모달**이 제목 `계정 · 비밀번호 찾기` · 본문 `비밀번호 재설정 요청\n식별코드: SR-XXXX-XXXX\n(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)` 로 미리 채워져 열립니다. 기존 아이디로 넣으면 예전처럼 `accountIndex` 조회 → 이메일 발송 · 기존 아이디 전용(`@sekai-record.app`) 계정이거나 없으면 *"기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. 설정 → 문의하기로 문의해 주세요."*
+    - **비밀번호 재설정 (v1.1.8 `이메일 또는 식별코드` · 식별코드 자동 발송)**: 입력란 라벨 `이메일 또는 식별코드` · placeholder `you@example.com 또는 SR-XXXX-XXXX`. **이메일**(`@` 포함)이면 Firebase `sendPasswordResetEmail` 로 재설정 메일을 바로 발송합니다. **식별코드**(`^SR-[0-9A-F]{4}-[0-9A-F]{4}$`, 대소문자 무시)를 넣으면 **`재설정 메일 보내기` 버튼이 그대로 활성화**되어 바로 보낼 수 있고, `SekaiCloud.requestPasswordReset` 이 `userCodeIndex/{codeHash}` 를 조회해 연결된 가입 이메일로 **이메일을 화면에 노출하지 않고** `sendPasswordResetEmail` 을 자동 발송합니다 → `식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.` 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저 · 합성 이메일 계정) `아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.` 안내와 **`관리자에게 재설정 요청 보내기`** 버튼이 폴백으로 나오고, 누르면 **`문의하기` 모달**이 제목 `계정 · 비밀번호 찾기` · 본문 `비밀번호 재설정 요청\n식별코드: SR-XXXX-XXXX\n(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)` 로 미리 채워져 열립니다. (v1.1.7: 식별코드만으로는 자동 재설정 불가 안내만 표시 → v1.1.8 자동 발송으로 변경) 기존 아이디로 넣으면 예전처럼 `accountIndex` 조회 → 이메일 발송 · 기존 아이디 전용(`@sekai-record.app`) 계정이거나 없으면 *"기존 아이디 전용 계정은 자동 재설정 메일을 보낼 수 없어요. 설정 → 문의하기로 문의해 주세요."*
     - **아이디 찾기 안내**: 개인정보 보호상 전체 계정 목록 조회는 관리자 전용이라, 가입한 이메일로 그대로 로그인하거나 위 비밀번호 재설정으로 복구하고, 아이디 확인이 필요하면 `설정 → 문의하기` 로 문의하도록 안내합니다.
   - 화면에는 아이디만 보여 주며, Android 앱과 같은 규칙 · 같은 스키마라 **같은 계정으로 기록을 주고받습니다**.
   - 비밀번호는 6자 이상. **로그인하지 않아도 기록은 이 기기에 그대로 저장되고 모든 기능을 쓸 수 있습니다.**
   - 로그인하면 **`@아이디 로그인 중`** 과 **로그아웃** 이 보입니다. 관리자(`pjs_0616` = `pjs_0616@sekai-record.app`)로 로그인하면 옆에 조그만 **`관리자`** 배지가 붙습니다. (v1.5.4: 이 `@아이디` 배지는 **본인만 보는 계정 카드**에만 표시하고, 공개 UI — 공개 프로필 · 게시글 · 댓글 · 내 공유 카드 · 글쓰기 안내 — 에는 절대 표시하지 않습니다)
   - **고유 식별코드 `SR-XXXX-XXXX` (v1.1.6 · v1.1.7 공개 프로필에서 숨김)**: 로그인한 계정 카드에 **`식별코드`** 행(`SR-XXXX-XXXX`)과 **`복사`** 버튼(클립보드 복사 + 토스트) · 안내 `다른 사람에게 공개되지 않아요. 비번 분실 문의나 본인 확인 시 써 주세요.` 가 보입니다. 코드는 `userCodeFromUid(uid)` 로 uid 에서만 계산하는 값이라 기존 · 신규 모든 계정에 로그인만 하면 즉시 발급되고, 닉네임을 바꿔도 같은 코드로 동일 유저를 알아볼 수 있습니다. **v1.1.7 부터 공개 프로필 모달에는 식별코드를 표시하지 않으며**, 관리자 `문의 | 신고` 탭 카드 · 상세와 `계정 정지` 모달에서만 대상자 uid 옆에 함께 표시됩니다(관리자 계정은 기존처럼 `관리자` 단독 표기 · `@아이디` · 이메일은 어디에도 표시하지 않음).
+  - **식별코드 → 가입 이메일 인덱스 `userCodeIndex/{codeHash}` (v1.1.8)**: `{ uid, email, updatedAt }` — `codeHash = SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code))` 소문자 hex 64자(`logic.userCodeResetHash`). 회원가입 완료 직후 · 로그인 · 로그인 세션 복원 때마다 `auth.currentUser.email` 로 **비차단 best-effort** 저장/갱신하며 실패해도 로그인 · 가입을 막지 않습니다. 이메일은 비밀번호 찾기 자동 발송에만 쓰고 화면에는 절대 표시하지 않습니다.
   - **기존 전화번호 기록 삭제 (v1.1.6 · v1.1.5 전화번호 가입자용 선택 기능)**: 식별코드 아래 **`기존 전화번호 기록 삭제`** 링크 → 안내(`v1.1.5에서 가입할 때 입력한 전화번호를 다시 입력하면, 서버에 남은 해시(phoneIndex) 기록을 본인 확인 후 즉시 삭제해요.`) + 전화번호 입력란(자동 하이픈) + **`삭제`** 버튼. 제출하면 `phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만)` → `DELETE phoneIndex/{phoneHash}`(본인 확인은 Firestore 규칙 `resource.data.uid == request.auth.uid` 가 서버에서 판단) → 성공 `기존 전화번호 해시 기록을 삭제했어요. 이제 식별코드(SR-XXXX-XXXX)로만 관리돼요.` · 404 `저장된 전화번호 해시 기록이 없어요.` · 403 `현재 계정에 등록된 번호가 아니에요.`. 전화번호 원문은 해시를 만든 직후 입력칸에서 지우고 어디에도 저장하지 않습니다.
   - **로그인 상태 유지 (v1.5.4)**: 로그인 비밀번호 입력란 아래 · 로그인 버튼 위의 **`로그인 상태 유지`** 체크박스(기본 체크). 체크 **ON** → `firebase.auth.Auth.Persistence.LOCAL` (새로고침 · 탭을 닫았다 열어도 로그인 유지), **OFF** → `Auth.Persistence.SESSION` (새로고침 동안은 유지, 탭을 닫으면 자동 로그아웃). 로그인 직전에 `auth.setPersistence(...)` 를 호출하고, 새로고침 뒤에는 `authStateReady()` 로 저장된 Firebase 세션을 복원한 뒤 로그인 상태를 확인합니다. 관리자(`pjs_0616`)는 2차 비밀번호를 한 번 통과하면 새로고침해도 다시 묻지 않고 관리자 세션이 유지됩니다(ON → `localStorage` 메타의 `adminPasskeyVerified` 불리언, OFF → 그 탭의 `sessionStorage` 표시만 읽음 · 로그아웃 · 계정 전환 · 탭 종료 시 지워짐 · 2차 비밀번호 평문은 저장하지 않음). 아직 2차 비밀번호를 통과하지 못한 대기 상태에서 새로고침하면 로그아웃 상태로 남습니다.
 - **관리자 기능 (v1.5.0 · `pjs_0616` 전용)**: 로그인 이메일이 `pjs_0616@sekai-record.app`(소문자 비교)이면 관리자입니다. 실제 권한은 항상 Firestore 규칙 `isAdmin()` 이 서버에서 판단하고, UI 는 그때만 버튼을 보여 줍니다.
@@ -222,7 +224,7 @@ sekai-record-pwa/
 - **`firestore.rules`**: v1.1.5 규칙과 동일(로직 변경 없음 · `phoneIndex` 블록에 레거시/미사용 주석만 추가)이라 **재게시가 필요 없습니다**.
 
 ### 13. 🔑 이메일 로그인 · 식별코드 비공개 · 이메일/식별코드 비밀번호 찾기 (v1.1.7)
-- **목적**: 자동 발급 식별코드(`SR-XXXX-XXXX`)가 공개 프로필에도 보이던 것을 **비공개(본인 · 관리자 전용)** 로 되돌리고, 로그인은 **`아이디 또는 이메일`**, 비밀번호 찾기는 **`이메일 또는 식별코드`** 로 간단하게 합니다. (**새 Firestore 규칙 게시 불필요** — v1.1.6 규칙 그대로 · 새 컬렉션/필드 없음)
+- **목적**: 자동 발급 식별코드(`SR-XXXX-XXXX`)가 공개 프로필에도 보이던 것을 **비공개(본인 · 관리자 전용)** 로 되돌리고, 로그인은 **`아이디 또는 이메일`**, 비밀번호 찾기는 **`이메일 또는 식별코드`** 로 간단하게 합니다. (**v1.1.8 변경**: 식별코드 비밀번호 찾기는 문의 연결이 아니라 가입 이메일로 자동 발송됩니다 — 아래 14번 섹션 참고) (**새 Firestore 규칙 게시 불필요** — v1.1.6 규칙 그대로 · 새 컬렉션/필드 없음)
 - **공개 프로필에서 식별코드 제거**: `공개 프로필 모달`(친구 프로필 · 공개 프로필 목록 · 작성자 프로필 모두 같은 모달)의 헤더에서 `SR-XXXX-XXXX` 칩 배지(`#friendUserCode` · `.user-code-chip.friend-user-code` · `.hero-code-row`)를 완전히 제거했습니다. **계속 표시하는 곳** — ① 본인 `설정 → 계정` 로그인 상태 카드(`식별코드` + `복사` 버튼 + 안내 `다른 사람에게 공개되지 않아요. 비번 분실 문의나 본인 확인 시 써 주세요.`), ② 관리자 `문의 | 신고` 탭 카드 · 문의/신고 상세, ③ 계정 정지 모달(`대상: 닉네임 SR-XXXX-XXXX`). 관리자 본인 문의/신고와 관리자 프로필은 기존처럼 `관리자` 단독 표기(코드 없음)입니다.
 - **로그인 `아이디 또는 이메일` (`app.js` · `cloud.js`)**:
   - 입력란 라벨 `아이디 또는 이메일` · placeholder `ichika_fan 또는 you@example.com`.
@@ -241,6 +243,26 @@ sekai-record-pwa/
 - **`firestore.rules`**: v1.1.6 규칙과 동일(머리말 주석만 `v1.1.7 · v1.1.6 규칙에서 변경 없음 — 재게시 불필요`) — **재게시가 필요 없습니다**.
 
 
+### 14. 🔑 식별코드 비밀번호 재설정 자동 발송 · `userCodeIndex` (v1.1.8)
+- **목적**: 비밀번호를 잊은 유저가 **식별코드(`SR-XXXX-XXXX`)만 알면** 문의하지 않고 바로 가입 이메일로 재설정 메일을 받게 합니다. (**Firebase 콘솔에 새 규칙 게시 필요** — `userCodeIndex/{codeHash}` 블록 추가)
+- **식별코드 → 이메일 인덱스 `userCodeIndex/{codeHash}` (`cloud.js` · `logic.js`)**:
+  - `codeHash = SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code))` — 대문자 `SR-XXXX-XXXX` 기준, 소문자 hex 64자 (`logic.userCodeResetHash(code)`, 형식이 아니면 `''`).
+  - 문서 `{ uid, email, updatedAt(ISO) }` — `email` 은 `auth.currentUser.email`(실제 Firebase Auth 이메일).
+  - **자동 등록/갱신(백필 포함)**: 신규 회원가입 완료 직후(`signUp`) · 로그인(`signIn`) · 로그인 세션 복원(`refreshAuthState`) · 관리자 2차 비밀번호 통과(`completeAdminPasskey`) 직후 `applyAccountMeta` 에서 `syncUserCodeIndex(f, user)` 를 **비차단 best-effort**(`scheduleUserCodeIndexSync`)로 호출합니다 — 실패 · 예외는 모두 삼키고 로그인/가입을 막지 않습니다.
+- **식별코드로 비밀번호 재설정 (`SekaiCloud.requestPasswordReset`)**:
+  - `@` 포함 이메일 → 기존처럼 `sendPasswordResetEmail(이메일)` 발송(변경 없음).
+  - `^SR-[0-9A-F]{4}-[0-9A-F]{4}$`(대소문자 무시) 식별코드 → `codeHash` 계산 → `GET userCodeIndex/{codeHash}` → 문서에 `email` 이 있으면 **화면에 이메일을 절대 노출하지 않고** 바로 `sendPasswordResetEmail(email)` 발송 → `{ sent: true, code: true, identifierCode, message: '식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.' }` (응답에 `email` 필드 없음).
+  - 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저) → `{ sent: false, code: true, notFound: true, identifierCode, message: '아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.' }` + 기존 **`관리자에게 재설정 요청 보내기`** 버튼(`#findCodeRequestBtn` → `문의하기` 모달 미리 채움) 폴백 유지.
+  - 합성 이메일(`@sekai-record.app`) 계정 · 문서가 합성 이메일이면 → `{ sent: false, code: true, legacy: true, message: legacyResetMessage() }` + 같은 폴백 버튼. `auth/user-not-found` · `auth/invalid-email` 이면 404 폴백 안내로 처리합니다.
+- **비밀번호 찾기 모달 (`app.js`)**: 식별코드를 입력해도 **`재설정 메일 보내기` 버튼이 숨겨지거나 비활성화되지 않고** 바로 발송합니다(Enter 포함). 성공 → `#findAccountMessage` 에 성공 안내(`is-ok`). 404 폴백 → `#findCodeBox` 안내(`#findCodeNotice`) + `관리자에게 재설정 요청 보내기` 버튼 표시. 입력을 고치면 안내 · 폴백 상자를 지웁니다. 모달 캡션 `가입한 이메일 또는 식별코드(SR-XXXX-XXXX)를 넣으면 가입 이메일로 비밀번호 재설정 메일을 보내 드려요.`
+- **`firestore.rules` — `userCodeIndex/{codeHash}` 블록 추가**:
+  - `allow get: if true;` (식별코드로 가입 이메일을 찾아 재설정 메일 발송) · `allow list: if false;`
+  - `allow create`: 로그인 + `request.resource.data.uid == request.auth.uid` + `keys().hasOnly(['uid', 'email', 'updatedAt'])` + `email` · `updatedAt` 문자열
+  - `allow update`: `resource.data.uid == request.auth.uid` + `request.resource.data.uid == request.auth.uid` + 같은 키 제한
+  - `allow delete`: 본인(`resource.data.uid == request.auth.uid`) 또는 `isAdmin()`
+  - **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 전체를 붙여넣고 게시**해야 v1.1.8 인덱스 저장과 식별코드 자동 발송이 서버에서 동작합니다(게시 전에는 인덱스 저장이 조용히 실패하고, 식별코드는 404 폴백 안내로 떨어집니다).
+- **`logic.js` 헬퍼 · 문구**: `userCodeResetHash(code)` · `USER_CODE_RESET_SALT` · `USER_CODE_INDEX_COLLECTION` · `PASSWORD_RESET_CODE_SENT_MESSAGE` · `PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE` · `PASSWORD_RESET_CODE_NOTICE`(v1.1.8 부터 404 폴백 안내와 같은 문구).
+
 ## Firebase 설정 (친구 공유 켜기)
 
 Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에 이미 들어 있습니다.
@@ -258,7 +280,7 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.7 · 2026-12-27 · v1.1.6 규칙에서 변경 없음 — 재게시 불필요)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.8 · 2026-12-27 · userCodeIndex 추가 — Firebase 콘솔에 새 규칙 게시 필요)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -326,6 +348,11 @@ rules_version = '2';
 //      { uid, phoneHash(SHA-256 hex 64자), createdAt(ISO) }  · 전화번호 원문은 저장하지 않음
 //      · get(단건 읽기): 누구나 (목록 list 는 관리자만)  · 만들기: 로그인한 본인 uid + phoneHash 가 문서 id 와 같을 때만
 //      · 수정 · 삭제: 본인(uid == auth.uid) 또는 관리자 — v1.1.6 `기존 전화번호 기록 삭제`(DELETE)도 이 규칙으로 본인만 지운다
+//  12) userCodeIndex/{codeHash}  (v1.1.8 식별코드 → 가입 이메일 인덱스 · 비밀번호 찾기 자동 재설정 메일)
+//      { uid, email, updatedAt(ISO) }  · codeHash = SHA-256('sekai-record-code-reset-v1:' + SR-XXXX-XXXX) 소문자 hex 64자
+//      · get(단건 읽기): 누구나 (식별코드로 가입 이메일을 찾아 재설정 메일을 보낸다 · 이메일은 화면에 표시하지 않음)  · list: 불가
+//      · 만들기 · 수정: 로그인한 본인 uid 일 때만 (uid == auth.uid · 키는 uid · email · updatedAt 만)
+//      · 삭제: 본인(uid == auth.uid) 또는 관리자
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -485,12 +512,34 @@ service cloud.firestore {
       allow update, delete: if request.auth != null
                             && (resource.data.uid == request.auth.uid || isAdmin());
     }
+
+    // v1.1.8 식별코드 → 가입 이메일 인덱스 — userCodeIndex/{codeHash}
+    //   codeHash = SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code)) 소문자 hex 64자
+    //   · get: 누구나 (비밀번호 찾기 자동 발송)  · list: 불가  · 만들기 · 수정: 본인 uid 만  · 삭제: 본인 또는 관리자
+    match /userCodeIndex/{codeHash} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+                    && request.resource.data.email is string
+                    && request.resource.data.updatedAt is string;
+      allow update: if request.auth != null
+                    && resource.data.uid == request.auth.uid
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['uid', 'email', 'updatedAt'])
+                    && request.resource.data.email is string
+                    && request.resource.data.updatedAt is string;
+      allow delete: if (request.auth != null && resource.data.uid == request.auth.uid)
+                    || isAdmin();
+    }
   }
 }
 ```
 
 - **v1.5.4 규칙(로컬 반영 · 2026-12-26)**: `posts/{postId}` 만들기 허용 카테고리의 `'친구모집'` → `'라이브 팟'` 이름 변경. Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 내용을 그대로 붙여넣고 **게시**해야 `라이브 팟` 글이 저장됩니다. (읽기 · 화면 표시는 규칙 게시 없이도 동작)
 - **v1.1.1 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `posts/{postId}` 만들기 `body.size()` 를 카테고리별로 나눠 **일반 게시물 500자 이하 · `공지` 1,000자 이하**로 제한합니다(제목 1~60자 등 나머지 조건 그대로). Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 **게시**해야 서버에서도 500자 제한이 적용됩니다(그 전에도 앱 화면은 500자로 막습니다).
+- **v1.1.8 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 게시 필요)**: **`userCodeIndex/{codeHash}`** 블록 추가 — `allow get: if true;`(비밀번호 찾기가 식별코드로 가입 이메일을 찾아 재설정 메일을 보낸다 · 이메일은 화면에 표시하지 않음) · `allow list: if false;` · `allow create`: 로그인 + `request.resource.data.uid == request.auth.uid` + `request.resource.data.keys().hasOnly(['uid', 'email', 'updatedAt'])` + `email` · `updatedAt` 문자열 · `allow update`: `resource.data.uid == request.auth.uid` + `request.resource.data.uid == request.auth.uid` + 같은 키 제한 · `allow delete`: 본인 또는 `isAdmin()`. 기존 v1.1.7 규칙(profiles · accountIndex · accountRecovery · posts · comments · likes · inquiries · reports · siteConfig · accountBans · phoneIndex)은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 그대로 붙여넣고 게시해야** v1.1.8 인덱스 저장 · 식별코드 자동 발송이 서버에서 동작합니다(게시 전에도 앱은 404 폴백 안내로 동작).
 - **v1.1.7 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 재게시 불필요)**: 규칙 로직 변경 없음 — v1.1.6 규칙 그대로입니다(머리말 주석만 v1.1.7 로 수정). 식별코드 숨김(화면 표시) · 이메일 로그인 · 이메일/식별코드 비밀번호 찾기는 모두 기존 컬렉션(`accountIndex` get 공개 · `inquiries` 만들기)과 Firebase Auth 만 쓰므로 **새 규칙 게시가 필요 없습니다**.
 - **v1.1.6 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 재게시 불필요)**: 규칙 로직 변경 없음 — v1.1.5 규칙 그대로입니다(`phoneIndex` 블록 주석만 `레거시/미사용 · v1.1.6 삭제 전용` 으로 수정). v1.1.5 의 `phoneIndex` update/delete 허용(`resource.data.uid == request.auth.uid || isAdmin()`)이 `기존 전화번호 기록 삭제`(DELETE)를 그대로 처리하므로 **새 규칙 게시가 필요 없습니다**. 식별코드 `userCodeFromUid(uid)` 도 DB 를 쓰지 않습니다.
 - **v1.1.5 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 게시 전)**: **`accountBans/{userId}`** 블록(get: 본인 또는 관리자 · list: 관리자 · create/update/delete: 관리자만 — 유저가 스스로 정지를 풀 수 없음)과 **`phoneIndex/{phoneHash}`** 블록(get: 누구나 — 가입 전 중복 확인 · list: 관리자 · create: 본인 uid + `phoneHash == 문서 id` · update/delete: 본인 또는 관리자)을 `siteConfig` 뒤에 추가했습니다. 기존 v1.1.4 규칙은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 게시**해야 계정 정지 · 정지 해제와 회원가입 전화번호 중복 확인 · 저장이 서버에서 동작합니다.

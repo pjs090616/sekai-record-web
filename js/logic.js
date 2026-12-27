@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.7: 공개 프로필 식별코드 숨김 + 로그인 `아이디 또는 이메일` + 비밀번호 찾기 `이메일 또는 식별코드`(관리자 재설정 요청)
-  var APP_VERSION = '1.1.7';
+  // v1.1.8: 비밀번호 찾기 식별코드(SR-XXXX-XXXX) → 가입 이메일로 재설정 메일 자동 발송 (userCodeIndex/{codeHash} · 404면 관리자 재설정 요청 폴백)
+  var APP_VERSION = '1.1.8';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -81,11 +81,19 @@
   var RESET_EMPTY_ERROR = '이메일 또는 식별코드를 입력해 주세요.';
   var RESET_CODE_FORMAT_ERROR = '식별코드 형식이 올바르지 않아요. 예: SR-XXXX-XXXX';
   var RESET_INVALID_ERROR = '이메일 또는 식별코드를 올바르게 입력해 주세요. 예: you@example.com 또는 SR-XXXX-XXXX';
-  var PASSWORD_RESET_CODE_NOTICE = '식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.';
   var PASSWORD_RESET_CODE_BUTTON_LABEL = '관리자에게 재설정 요청 보내기';
   var PASSWORD_RESET_INQUIRY_TITLE = '계정 · 비밀번호 찾기';
   var PASSWORD_RESET_INQUIRY_BODY_HEADER = '비밀번호 재설정 요청';
   var PASSWORD_RESET_INQUIRY_BODY_TAIL = '(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)';
+  // v1.1.8 식별코드 → 이메일 인덱스 userCodeIndex/{codeHash} — 비밀번호 찾기에서 식별코드만으로 재설정 메일을 자동 발송한다
+  //   codeHash = SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code)) 소문자 hex 64자 (대문자 SR-XXXX-XXXX 기준)
+  //   · 가입 직후 · 로그인 · 로그인 세션 복원 시 { uid, email, updatedAt } 를 best-effort 로 저장/갱신 (이메일은 어떤 화면에도 표시하지 않는다)
+  var USER_CODE_RESET_SALT = 'sekai-record-code-reset-v1:';
+  var USER_CODE_INDEX_COLLECTION = 'userCodeIndex';
+  var PASSWORD_RESET_CODE_SENT_MESSAGE = '식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.';
+  var PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE = '아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.';
+  // v1.1.8: 식별코드가 아직 인덱스(userCodeIndex)에 없을 때 보여 주는 404 폴백 안내 (v1.1.7 문구 대체 · 이름 호환 유지)
+  var PASSWORD_RESET_CODE_NOTICE = PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE;
   // v1.1.6 레거시 전화번호 해시 삭제(선택) — v1.1.5 에서 전화번호로 가입한 기존 유저 전용. 신규 회원가입에서는 절대 쓰지 않는다.
   var LEGACY_PHONE_DELETE_LABEL = '기존 전화번호 기록 삭제';
   var LEGACY_PHONE_DELETE_TITLE = '기존 전화번호 기록 삭제';
@@ -3962,6 +3970,19 @@
     return isUserCode(raw) ? raw.toUpperCase() : '';
   }
 
+  // ---------------------------------------------------------------- v1.1.8 식별코드 → 이메일 인덱스 해시
+
+  /**
+   * v1.1.8 식별코드 → userCodeIndex 문서 id (동기 · 순수 함수).
+   *   SHA-256('sekai-record-code-reset-v1:' + normalizeUserCode(code)) 소문자 hex 64자.
+   *   식별코드 형식이 아니면 ''.
+   */
+  function userCodeResetHash(code) {
+    var norm = normalizeUserCode(code);
+    if (!norm) return '';
+    return sha256Hex(USER_CODE_RESET_SALT + norm);
+  }
+
   /**
    * v1.1.7 비밀번호 찾기 입력을 해석한다.
    *   '@' 포함 → 이메일 / SR-XXXX-XXXX(대소문자 무시) → 식별코드 / 그 밖 → 기존 아이디(호환)
@@ -3973,7 +3994,7 @@
     return { kind: 'username', value: normalizeUsername(raw) };
   }
 
-  /** v1.1.7 비밀번호 찾기 입력 검증. 문제가 있으면 안내 문구, 없으면 null. (식별코드이면 null — 자동 발송 없음) */
+  /** v1.1.7 비밀번호 찾기 입력 검증. 문제가 있으면 안내 문구, 없으면 null. (식별코드이면 null — v1.1.8 자동 발송) */
   function resetIdentifierError(value) {
     var raw = String(value == null ? '' : value).trim();
     if (raw === '') return RESET_EMPTY_ERROR;
@@ -4372,6 +4393,11 @@
     parseResetIdentifier: parseResetIdentifier,
     resetIdentifierError: resetIdentifierError,
     passwordResetInquiryBody: passwordResetInquiryBody,
+    USER_CODE_RESET_SALT: USER_CODE_RESET_SALT,
+    USER_CODE_INDEX_COLLECTION: USER_CODE_INDEX_COLLECTION,
+    PASSWORD_RESET_CODE_SENT_MESSAGE: PASSWORD_RESET_CODE_SENT_MESSAGE,
+    PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE: PASSWORD_RESET_CODE_NOT_FOUND_MESSAGE,
+    userCodeResetHash: userCodeResetHash,
     LEGACY_PHONE_DELETE_LABEL: LEGACY_PHONE_DELETE_LABEL,
     LEGACY_PHONE_DELETE_TITLE: LEGACY_PHONE_DELETE_TITLE,
     LEGACY_PHONE_DELETE_NOTICE: LEGACY_PHONE_DELETE_NOTICE,
