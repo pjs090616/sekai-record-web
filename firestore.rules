@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.6 · 2026-12-27 · v1.1.5 규칙에서 변경 없음 — 재게시 불필요)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.7 · 2026-12-27 · v1.1.6 규칙에서 변경 없음 — 재게시 불필요)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)

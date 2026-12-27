@@ -45,6 +45,9 @@
  *     · phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만) 소문자 hex 64자 — 전화번호 원문은 절대 저장하지 않는다
  *     · v1.1.6: `기존 전화번호 기록 삭제`(DELETE phoneIndex/{phoneHash} · 본인 uid 또는 관리자만 규칙 허용) 전용
  *   - v1.1.6 고유 식별코드 SR-XXXX-XXXX 는 uid 에서 계산한다(logic.js userCodeFromUid) — DB 쓰기 없음
+ *   - v1.1.7 로그인: `아이디 또는 이메일` — '@' 가 있으면 이메일로 바로 signInWithEmailAndPassword (accountIndex 조회 생략)
+ *     · 비밀번호 찾기: `이메일 또는 식별코드` — 이메일이면 sendPasswordResetEmail 발송,
+ *       식별코드(SR-XXXX-XXXX)이면 SDK · Firestore 조회 없이 `{ sent: false, code: true, message }` 만 돌려준다(자동 재설정 · 가입 이메일 비노출)
  */
 (function (global) {
   'use strict';
@@ -136,7 +139,7 @@
     'auth/email-already-in-use': '이미 사용 중인 아이디예요.',
     'username-taken': '이미 사용 중인 아이디예요.',
     'invalid-email': '이메일 형식이 올바르지 않아요. 예: name@example.com',
-    'empty-reset': '아이디 또는 이메일을 입력해 주세요.',
+    'empty-reset': '이메일 또는 식별코드를 입력해 주세요.',
     'auth/missing-email': '이메일을 입력해 주세요.',
     'auth/invalid-credential': '아이디 또는 비밀번호가 맞지 않아요.',
     'auth/user-not-found': '아이디 또는 비밀번호가 맞지 않아요.',
@@ -765,15 +768,29 @@
   }
 
   /**
-   * v1.5.0 비밀번호 재설정 메일 요청.
-   * - '@' 없는 아이디 → accountIndex/{loginId} 조회 → email
+   * v1.5.0 비밀번호 재설정 메일 요청 (v1.1.7: 이메일 또는 식별코드).
+   * - 식별코드(SR-XXXX-XXXX, 대소문자 무시) → 보안상 자동 재설정 · 가입 이메일 조회를 하지 않고
+   *   관리자에게 재설정 요청(문의하기) 안내만 돌려준다 (SDK · Firestore 호출 없음 · sent: false, code: true)
+   * - '@' 포함 이메일 → Firebase Auth sendPasswordResetEmail 바로 발송
+   * - '@' 없는 기존 아이디(호환) → accountIndex/{loginId} 조회 → email
    * - 문서가 없거나 @sekai-record.app 합성 이메일 계정 → 자동 재설정 불가 안내 (sent: false, legacy: true)
-   * - 실제 이메일 → Firebase Auth sendPasswordResetEmail
-   * 결과: { sent, legacy?, notFound?, email?, message }
+   * 결과: { sent, code?, identifierCode?, legacy?, notFound?, email?, message }
    */
   function requestPasswordReset(identifier) {
     var raw = String(identifier == null ? '' : identifier).trim();
-    if (!raw) return Promise.reject(makeError('empty-reset', '아이디 또는 이메일을 입력해 주세요.'));
+    if (!raw) return Promise.reject(makeError('empty-reset', '이메일 또는 식별코드를 입력해 주세요.'));
+    var L = liteLogic();
+    var isCodeFn = liteLogicFn('isUserCode');
+    var normCodeFn = liteLogicFn('normalizeUserCode');
+    var codeInput = isCodeFn ? isCodeFn(raw) : /^SR-[0-9A-F]{4}-[0-9A-F]{4}$/i.test(raw);
+    if (codeInput) {
+      return Promise.resolve({
+        sent: false,
+        code: true,
+        identifierCode: normCodeFn ? normCodeFn(raw) : raw.toUpperCase(),
+        message: (L && L.PASSWORD_RESET_CODE_NOTICE) || '식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.'
+      });
+    }
     var p = parseLoginInput(raw);
     return loadSdk().then(function (f) {
       var emailPromise;

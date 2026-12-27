@@ -2135,6 +2135,19 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 .find-account-message { margin-top: 10px; white-space: pre-line; }
 .find-account-message.is-ok { background: var(--st-clear-bg); }
 .find-account-message.is-notice { background: var(--hi-soft); }
+/* v1.1.7 식별코드 → 관리자에게 재설정 요청 */
+.find-code-box { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.find-code-notice {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--hi-soft);
+  color: var(--ink);
+  font-size: 12.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.find-code-btn { gap: 6px; }
 .find-help { font-size: 12.5px; line-height: 1.6; color: var(--sub); margin: 2px 0 10px; white-space: pre-line; }
 
 /* v1.5.3 관리자 2차 비밀번호(패스키) 모달 */
@@ -3093,13 +3106,7 @@ html[data-theme="dark"] .ban-banner { background: #5C2E00; }
 }
 .user-code-chip.is-small { padding: 2px 7px; font-size: 10.5px; }
 
-/* 공개 프로필 모달 헤더 배지 — 유닛 그라디언트 위에서도 잘 보이게 */
-.hero-code-row { display: flex; margin-top: 2px; }
-.friend-hero .user-code-chip {
-  background: rgba(255, 255, 255, 0.22);
-  color: #FFFFFF;
-  border: 1px solid rgba(255, 255, 255, 0.48);
-}
+/* v1.1.7: 공개 프로필 헤더에는 식별코드 배지를 두지 않는다 (본인 계정 카드 · 관리자 화면 전용) */
 
 /* 설정 → 계정 카드: 식별코드 행 + 복사 + 기존 전화번호 기록 삭제 */
 .account-code-box {

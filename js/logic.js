@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.6: 회원가입 전화번호 제거 + 자동 발급 식별코드(SR-XXXX-XXXX · userCodeFromUid) + 계정 정지 · 원격 점검 모드 포함
-  var APP_VERSION = '1.1.6';
+  // v1.1.7: 공개 프로필 식별코드 숨김 + 로그인 `아이디 또는 이메일` + 비밀번호 찾기 `이메일 또는 식별코드`(관리자 재설정 요청)
+  var APP_VERSION = '1.1.7';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -72,6 +72,20 @@
   var USER_CODE_COPY_LABEL = '복사';
   var USER_CODE_SIGNUP_NOTICE = '전화번호 없이 이메일로 간편 가입할 수 있고, 계정마다 고유 식별코드(SR-XXXX-XXXX)가 자동 발급돼요.';
   var USER_CODE_COPIED_TOAST_PREFIX = '식별코드를 복사했어요: ';
+  // v1.1.7 계정 · 로그인 · 비밀번호 찾기 문구 (식별코드는 본인 계정 카드 · 관리자 화면에만 · 공개 프로필에는 표시하지 않는다)
+  var ACCOUNT_CODE_NOTICE = '다른 사람에게 공개되지 않아요. 비번 분실 문의나 본인 확인 시 써 주세요.';
+  var LOGIN_INPUT_LABEL = '아이디 또는 이메일';
+  var LOGIN_INPUT_PLACEHOLDER = 'ichika_fan 또는 you@example.com';
+  var RESET_INPUT_LABEL = '이메일 또는 식별코드';
+  var RESET_INPUT_PLACEHOLDER = 'you@example.com 또는 SR-XXXX-XXXX';
+  var RESET_EMPTY_ERROR = '이메일 또는 식별코드를 입력해 주세요.';
+  var RESET_CODE_FORMAT_ERROR = '식별코드 형식이 올바르지 않아요. 예: SR-XXXX-XXXX';
+  var RESET_INVALID_ERROR = '이메일 또는 식별코드를 올바르게 입력해 주세요. 예: you@example.com 또는 SR-XXXX-XXXX';
+  var PASSWORD_RESET_CODE_NOTICE = '식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.';
+  var PASSWORD_RESET_CODE_BUTTON_LABEL = '관리자에게 재설정 요청 보내기';
+  var PASSWORD_RESET_INQUIRY_TITLE = '계정 · 비밀번호 찾기';
+  var PASSWORD_RESET_INQUIRY_BODY_HEADER = '비밀번호 재설정 요청';
+  var PASSWORD_RESET_INQUIRY_BODY_TAIL = '(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)';
   // v1.1.6 레거시 전화번호 해시 삭제(선택) — v1.1.5 에서 전화번호로 가입한 기존 유저 전용. 신규 회원가입에서는 절대 쓰지 않는다.
   var LEGACY_PHONE_DELETE_LABEL = '기존 전화번호 기록 삭제';
   var LEGACY_PHONE_DELETE_TITLE = '기존 전화번호 기록 삭제';
@@ -3935,6 +3949,54 @@
     return USER_CODE_PREFIX + hex.slice(0, 4) + '-' + hex.slice(4, 8);
   }
 
+  // ---------------------------------------------------------------- v1.1.7 이메일 로그인 · 이메일/식별코드 비밀번호 찾기
+
+  /** 입력값이 식별코드 SR-XXXX-XXXX (대소문자 무시 · 앞뒤 공백 허용) 인지 */
+  function isUserCode(value) {
+    return /^SR-[0-9A-F]{4}-[0-9A-F]{4}$/i.test(String(value == null ? '' : value).trim());
+  }
+
+  /** 식별코드를 대문자 SR-XXXX-XXXX 로 정리한다. 형식이 아니면 '' */
+  function normalizeUserCode(value) {
+    var raw = String(value == null ? '' : value).trim();
+    return isUserCode(raw) ? raw.toUpperCase() : '';
+  }
+
+  /**
+   * v1.1.7 비밀번호 찾기 입력을 해석한다.
+   *   '@' 포함 → 이메일 / SR-XXXX-XXXX(대소문자 무시) → 식별코드 / 그 밖 → 기존 아이디(호환)
+   */
+  function parseResetIdentifier(value) {
+    var raw = String(value == null ? '' : value).trim();
+    if (raw.indexOf('@') >= 0) return { kind: 'email', value: raw.toLowerCase() };
+    if (isUserCode(raw)) return { kind: 'code', value: normalizeUserCode(raw) };
+    return { kind: 'username', value: normalizeUsername(raw) };
+  }
+
+  /** v1.1.7 비밀번호 찾기 입력 검증. 문제가 있으면 안내 문구, 없으면 null. (식별코드이면 null — 자동 발송 없음) */
+  function resetIdentifierError(value) {
+    var raw = String(value == null ? '' : value).trim();
+    if (raw === '') return RESET_EMPTY_ERROR;
+    var p = parseResetIdentifier(raw);
+    if (p.kind === 'email') {
+      if (hasLegacyDomain(p.value)) {
+        var local = p.value.slice(0, p.value.length - EMAIL_DOMAIN.length - 1);
+        return isValidUsername(local) ? null : RESET_INVALID_ERROR;
+      }
+      if (p.value.length > 254 || !REAL_EMAIL_PATTERN.test(p.value)) return '이메일 형식이 올바르지 않아요. 예: name@example.com';
+      return null;
+    }
+    if (p.kind === 'code') return null;
+    if (/^sr-/i.test(raw)) return RESET_CODE_FORMAT_ERROR;
+    if (isValidUsername(p.value)) return null;
+    return RESET_INVALID_ERROR;
+  }
+
+  /** v1.1.7 식별코드로 관리자에게 보낼 비밀번호 재설정 문의 본문 (문의하기 모달에 미리 채운다) */
+  function passwordResetInquiryBody(code) {
+    return PASSWORD_RESET_INQUIRY_BODY_HEADER + '\n' + '식별코드: ' + (normalizeUserCode(code) || String(code == null ? '' : code).trim()) + '\n' + PASSWORD_RESET_INQUIRY_BODY_TAIL;
+  }
+
   // ---------------------------------------------------------------- v1.1.5 레거시 전화번호 해시 (v1.1.6 부터 삭제 전용 확인)
   //   신규 회원가입에서는 절대 호출하지 않는다 — 설정 → 계정의 `기존 전화번호 기록 삭제` 모달에서만 쓴다.
 
@@ -4292,6 +4354,24 @@
     USER_CODE_SIGNUP_NOTICE: USER_CODE_SIGNUP_NOTICE,
     USER_CODE_COPIED_TOAST_PREFIX: USER_CODE_COPIED_TOAST_PREFIX,
     userCodeFromUid: userCodeFromUid,
+    ACCOUNT_CODE_NOTICE: ACCOUNT_CODE_NOTICE,
+    LOGIN_INPUT_LABEL: LOGIN_INPUT_LABEL,
+    LOGIN_INPUT_PLACEHOLDER: LOGIN_INPUT_PLACEHOLDER,
+    RESET_INPUT_LABEL: RESET_INPUT_LABEL,
+    RESET_INPUT_PLACEHOLDER: RESET_INPUT_PLACEHOLDER,
+    RESET_EMPTY_ERROR: RESET_EMPTY_ERROR,
+    RESET_CODE_FORMAT_ERROR: RESET_CODE_FORMAT_ERROR,
+    RESET_INVALID_ERROR: RESET_INVALID_ERROR,
+    PASSWORD_RESET_CODE_NOTICE: PASSWORD_RESET_CODE_NOTICE,
+    PASSWORD_RESET_CODE_BUTTON_LABEL: PASSWORD_RESET_CODE_BUTTON_LABEL,
+    PASSWORD_RESET_INQUIRY_TITLE: PASSWORD_RESET_INQUIRY_TITLE,
+    PASSWORD_RESET_INQUIRY_BODY_HEADER: PASSWORD_RESET_INQUIRY_BODY_HEADER,
+    PASSWORD_RESET_INQUIRY_BODY_TAIL: PASSWORD_RESET_INQUIRY_BODY_TAIL,
+    isUserCode: isUserCode,
+    normalizeUserCode: normalizeUserCode,
+    parseResetIdentifier: parseResetIdentifier,
+    resetIdentifierError: resetIdentifierError,
+    passwordResetInquiryBody: passwordResetInquiryBody,
     LEGACY_PHONE_DELETE_LABEL: LEGACY_PHONE_DELETE_LABEL,
     LEGACY_PHONE_DELETE_TITLE: LEGACY_PHONE_DELETE_TITLE,
     LEGACY_PHONE_DELETE_NOTICE: LEGACY_PHONE_DELETE_NOTICE,

@@ -1879,11 +1879,17 @@
       '</div>';
   }
 
-  function openInquiryModal() {
+  /** v1.1.7: prefill({ title, body }) 을 넘기면 제목 · 내용을 미리 채워서 연다 (비밀번호 재설정 요청 등) */
+  function openInquiryModal(prefill) {
+    var opts = prefill && typeof prefill === 'object' ? prefill : {};
     var layer = createModalLayer();
     var card = layer.querySelector('.modal-card');
     card.classList.add('form-card', 'inquiry-form-card');
     card.innerHTML = inquiryFormInner();
+    var prefillTitle = card.querySelector('#inquiryTitleInput');
+    var prefillBody = card.querySelector('#inquiryBodyInput');
+    if (prefillTitle && typeof opts.title === 'string' && opts.title) prefillTitle.value = opts.title.slice(0, L.INQUIRY_TITLE_MAX);
+    if (prefillBody && typeof opts.body === 'string' && opts.body) prefillBody.value = opts.body.slice(0, L.INQUIRY_BODY_MAX);
     var entry = { el: layer, type: 'modal' };
     var busy = false;
 
@@ -2553,8 +2559,8 @@
         '<label class="field-label" for="authPassword2Input">비밀번호 확인</label>' +
         passwordFieldHtml('authPassword2Input', 'new-password', busy, '비밀번호 확인');
     } else {
-      html += '<label class="field-label" for="authUsernameInput">아이디 또는 이메일</label>' +
-        '<input class="input" id="authUsernameInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디 또는 이메일" aria-label="아이디 또는 이메일" value="' + esc(ui.friends.authUsername || '') + '"' + (busy ? ' disabled' : '') + '>' +
+      html += '<label class="field-label" for="authUsernameInput">' + esc(L.LOGIN_INPUT_LABEL) + '</label>' +
+        '<input class="input" id="authUsernameInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + esc(L.LOGIN_INPUT_PLACEHOLDER) + '" aria-label="' + esc(L.LOGIN_INPUT_LABEL) + '" value="' + esc(ui.friends.authUsername || '') + '"' + (busy ? ' disabled' : '') + '>' +
         '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
         passwordFieldHtml('authPasswordInput', 'current-password', busy, '비밀번호');
     }
@@ -2607,7 +2613,7 @@
           '<span class="user-code-chip" id="myUserCode">' + esc(myCode) + '</span>' +
           '<button type="button" class="btn-outline btn-sm account-code-copy" data-action="copy-user-code" data-code="' + esc(myCode) + '" aria-label="식별코드 복사">' + icon('copy', 14) + esc(L.USER_CODE_COPY_LABEL) + '</button>' +
         '</div>' +
-        '<div class="caption account-code-caption">닉네임을 바꿔도 이 식별코드로 같은 계정을 확인할 수 있어요.</div>' +
+        '<div class="caption account-code-caption">' + esc(L.ACCOUNT_CODE_NOTICE) + '</div>' +
         '<button type="button" class="text-btn legacy-phone-open" data-action="legacy-phone-open">' + esc(L.LEGACY_PHONE_DELETE_LABEL) + '</button>' +
       '</div>';
     }
@@ -4225,7 +4231,7 @@
 
   // ------------------------------------------------ 내 공유 카드 동작
 
-  /** 아이디 / 비밀번호 찾기 모달 (v1.5.0) — 비밀번호 재설정 메일 + 아이디 찾기 안내 */
+  /** 아이디 / 비밀번호 찾기 모달 (v1.5.0 · v1.1.7 이메일 또는 식별코드) — 비밀번호 재설정 메일 + 식별코드 관리자 재설정 요청 + 아이디 찾기 안내 */
   function findAccountInner() {
     var help = L.FIND_USERNAME_HELP || '';
     return '<div class="modal-head find-account-head">' +
@@ -4235,10 +4241,14 @@
       '<div class="modal-scroll form-body find-account-body">' +
         '<div class="find-section">' +
           '<div class="section-label find-section-title">비밀번호 재설정</div>' +
-          '<div class="caption find-caption">가입할 때 적은 이메일(또는 아이디)을 넣으면 비밀번호 재설정 메일을 보내 드려요.</div>' +
-          '<label class="field-label" for="findAccountInput">아이디 또는 이메일</label>' +
-          '<input class="input" id="findAccountInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="아이디 또는 이메일" aria-label="아이디 또는 이메일">' +
+          '<div class="caption find-caption">가입할 때 적은 이메일을 넣으면 비밀번호 재설정 메일을 보내 드려요. 식별코드(SR-XXXX-XXXX)를 넣으면 관리자에게 재설정 요청을 보낼 수 있어요.</div>' +
+          '<label class="field-label" for="findAccountInput">' + esc(L.RESET_INPUT_LABEL) + '</label>' +
+          '<input class="input" id="findAccountInput" type="text" maxlength="254" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="' + esc(L.RESET_INPUT_PLACEHOLDER) + '" aria-label="' + esc(L.RESET_INPUT_LABEL) + '">' +
           '<button type="button" class="btn-primary btn-block find-reset-btn" id="findResetBtn" data-action="find-reset-submit">' + icon('mail', 16) + '<span>재설정 메일 보내기</span></button>' +
+          '<div class="find-code-box" id="findCodeBox" hidden>' +
+            '<div class="find-code-notice" id="findCodeNotice">' + esc(L.PASSWORD_RESET_CODE_NOTICE) + '</div>' +
+            '<button type="button" class="btn-primary btn-block find-code-btn" id="findCodeRequestBtn" data-action="find-code-request">' + icon('mail', 16) + '<span>' + esc(L.PASSWORD_RESET_CODE_BUTTON_LABEL) + '</span></button>' +
+          '</div>' +
           '<div class="friend-message find-account-message" id="findAccountMessage" role="status" hidden></div>' +
         '</div>' +
         '<div class="find-section">' +
@@ -4277,13 +4287,34 @@
       }
       if (inp) inp.disabled = busy;
     }
+    function inputIsCode() {
+      var input = card.querySelector('#findAccountInput');
+      return !!(input && L.isUserCode(input.value));
+    }
+    /** v1.1.7: 식별코드면 `재설정 메일 보내기` 대신 안내 문구 + `관리자에게 재설정 요청 보내기` 버튼을 보여 준다 */
+    function syncResetMode() {
+      var isCode = inputIsCode();
+      var resetBtn = card.querySelector('#findResetBtn');
+      var box = card.querySelector('#findCodeBox');
+      if (resetBtn) resetBtn.hidden = isCode;
+      if (box) box.hidden = !isCode;
+      setFindMessage('', '');
+    }
     function submitReset() {
       if (busy) return;
       var input = card.querySelector('#findAccountInput');
       var value = input ? input.value : '';
-      if (!String(value).trim()) {
-        setFindMessage('아이디 또는 이메일을 입력해 주세요.', 'error');
+      var problem = L.resetIdentifierError(value);
+      if (problem) {
+        setFindMessage(problem, 'error');
         if (input) { try { input.focus(); } catch (e) { /* 무시 */ } }
+        return;
+      }
+      if (inputIsCode()) {
+        // v1.1.7: 식별코드만으로는 자동 재설정 불가 — 서버 요청 없이 관리자 재설정 요청 버튼을 안내한다
+        syncResetMode();
+        var codeBtn = card.querySelector('#findCodeRequestBtn');
+        if (codeBtn) { try { codeBtn.focus(); } catch (e) { /* 무시 */ } }
         return;
       }
       setBusy(true);
@@ -4292,6 +4323,7 @@
         setBusy(false);
         var msg = (res && res.message) || '';
         if (res && res.sent) setFindMessage(msg, 'ok');
+        else if (res && res.code) { syncResetMode(); setFindMessage(msg, 'notice'); }
         else if (res && res.legacy) setFindMessage(msg, 'notice');
         else setFindMessage(msg || '재설정 메일을 보내지 못했어요.', 'error');
       }, function (err) {
@@ -4299,12 +4331,24 @@
         setFindMessage(cloudFriendly(err), 'error');
       });
     }
+    /** v1.1.7: 식별코드 → 문의하기 모달을 `계정 · 비밀번호 찾기` 제목 · 재설정 요청 본문 템플릿으로 미리 채워 연다 */
+    function requestResetByCode() {
+      var input = card.querySelector('#findAccountInput');
+      var code = L.normalizeUserCode(input ? input.value : '');
+      if (!code) return;
+      closeModal(entry);
+      openInquiryModal({ title: L.PASSWORD_RESET_INQUIRY_TITLE, body: L.passwordResetInquiryBody(code) });
+    }
 
+    card.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'findAccountInput') syncResetMode();
+    });
     card.addEventListener('click', function (e) {
       var a = e.target.closest ? e.target.closest('[data-action]') : null;
       if (!a) return;
       if (a.dataset.action === 'find-close') { closeModal(entry); return; }
       if (a.dataset.action === 'find-reset-submit') { submitReset(); return; }
+      if (a.dataset.action === 'find-code-request') { requestResetByCode(); return; }
     });
     card.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && e.target && e.target.id === 'findAccountInput') {
@@ -4992,15 +5036,13 @@
     var canAdminDelete = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid);
     // v1.1.5: 관리자 — 상대가 본인 · 관리자가 아닐 때만 계정 정지 UI
     var canAdminBan = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid) && !L.isAdminProfile(p);
-    // v1.1.6 공개 프로필 식별코드 배지 (관리자는 `관리자` 단독 표기 유지 · @아이디 · 이메일 절대 노출 금지)
-    var profileCode = L.isAdminProfile(p) ? '' : L.userCodeFromUid(p.uid);
+    // v1.1.7: 공개 프로필에는 식별코드(SR-XXXX-XXXX)를 표시하지 않는다 (본인 계정 카드 · 관리자 화면에만)
     return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
           '<div class="hero-text">' +
             '<div class="hero-name friend-hero-name">' + adminDisplayNameHtml(p.nickname, L.isAdminProfile(p)) + '</div>' +
             '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
-            (profileCode ? '<div class="hero-code-row">' + userCodeChipHtml(p.uid, 'friend-user-code', 'friendUserCode') + '</div>' : '') +
             (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
             (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
           '</div>' +
