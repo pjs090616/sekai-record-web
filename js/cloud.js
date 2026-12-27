@@ -37,13 +37,14 @@
  *   - siteConfig/status  { maintenance, message(<=300자), eta(<=80자), updatedAt(ISO), updatedBy }
  *   - 읽기: 누구나 (없거나 실패하면 maintenance:false 로 안전 폴백)  · 쓰기: 관리자(isAdmin())만
  *
- * v1.1.5 계정 정지 · 전화번호 중복 방지
+ * v1.1.5 계정 정지 · 전화번호 중복 방지 / v1.1.6 레거시 전화번호 해시 삭제
  *   - accountBans/{uid}  { uid, permanent, bannedUntil(ISO), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }
  *     · 읽기: 본인 또는 관리자  · 만들기·수정·삭제: 관리자(isAdmin())만
  *     · 정지된 계정은 커뮤니티 쓰기 · 공개 활동(글쓰기 · 수정 · 댓글 · 좋아요 · 댓글 고정 · 공개 프로필 업로드/표시)만 막힌다 (곡 기록·통계는 그대로)
- *   - phoneIndex/{phoneHash}  { uid, phoneHash, createdAt(ISO) }
+ *   - phoneIndex/{phoneHash}  { uid, phoneHash, createdAt(ISO) }  (v1.1.5 레거시 — v1.1.6 회원가입에서는 쓰지 않는다)
  *     · phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만) 소문자 hex 64자 — 전화번호 원문은 절대 저장하지 않는다
- *     · get: 누구나(가입 시 중복 체크)  · list: 관리자  · create: 본인 uid · update/delete: 본인 또는 관리자
+ *     · v1.1.6: `기존 전화번호 기록 삭제`(DELETE phoneIndex/{phoneHash} · 본인 uid 또는 관리자만 규칙 허용) 전용
+ *   - v1.1.6 고유 식별코드 SR-XXXX-XXXX 는 uid 에서 계산한다(logic.js userCodeFromUid) — DB 쓰기 없음
  */
 (function (global) {
   'use strict';
@@ -92,7 +93,7 @@
   var SITE_STATUS_DOC = 'status';
   // v1.1.5 계정 정지: accountBans/{uid} — 읽기 본인/관리자 · 쓰기/삭제는 관리자만
   var ACCOUNT_BANS_COLLECTION = 'accountBans';
-  // v1.1.5 회원가입 전화번호 중복 방지: phoneIndex/{phoneHash} — SHA-256 해시만 저장 (원문 저장 금지)
+  // v1.1.5 레거시 phoneIndex/{phoneHash} — v1.1.6 부터 신규 회원가입에서는 쓰지 않고 기존 해시 삭제(DELETE)에만 쓴다
   var PHONE_INDEX_COLLECTION = 'phoneIndex';
   var sdkPromise = null;
   var fb = null; // { app, auth, db, fv }
@@ -166,11 +167,11 @@
     'sdk-load-failed': 'Firebase 를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.\n오프라인에서도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
     'sdk-timeout': 'Firebase 를 불러오는 데 시간이 오래 걸려요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.\n오프라인에서도 기록 저장 · 통계는 이 기기에서 그대로 동작해요.',
     'invalid-code': '친구 코드는 6자리 영문 대문자 · 숫자예요. (0 · O · 1 · I 는 쓰지 않아요)',
-    // v1.1.5 계정 정지 · 전화번호 중복 방지
+    // v1.1.5 계정 정지 · v1.1.6 레거시 전화번호 해시 삭제
     'account-banned': '커뮤니티 이용이 정지된 계정이에요. (곡 기록·통계는 계속 이용할 수 있어요.)',
-    'phone-taken': '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.',
-    'phone-check-failed': '전화번호 중복 확인에 실패했어요. 잠시 후 다시 시도해 주세요.',
-    'invalid-phone': '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)'
+    'invalid-phone': '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)',
+    'legacy-phone-login-required': '로그인한 뒤 다시 시도해 주세요.',
+    'legacy-phone-delete-failed': '전화번호 기록을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.'
   };
 
   function friendlyError(err) {
@@ -179,7 +180,6 @@
     // v1.1.5: 정지 안내는 기간 · 사유가 들어간 동적 문구(err.message)를 그대로 보여 준다
     if (code === 'account-banned' && err.message) return String(err.message);
     if (code === 'invalid-phone' && err.message) return String(err.message);
-    if (code === 'phone-check-failed' && err.message) return String(err.message);
     if (MESSAGES[code]) return MESSAGES[code];
     if (String(code).indexOf('auth/') === 0) {
       return '로그인하지 못했어요. (' + code + ')\n잠시 뒤 다시 시도해 주세요.';
@@ -589,15 +589,14 @@
   }
 
   /**
-   * v1.5.0 회원가입 (v1.1.5: 전화번호 중복 방지 phoneIndex 해시 추가)
+   * v1.5.0 회원가입 (v1.1.6: 전화번호 입력 · phoneIndex 중복 확인 · 저장 완전 제거 — 이메일 · 아이디 · 닉네임 · 비밀번호만)
    *   1) accountIndex/{아이디} 확인 → 이미 있으면 "이미 사용 중인 아이디예요."
-   *   2) phoneIndex/{phoneHash} 중복 확인 → 이미 있으면 "이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요."
-   *   3) Firebase Auth createUserWithEmailAndPassword(실제 이메일, 비밀번호)
-   *   4) accountIndex/{아이디} = { uid, loginId, email, createdAt }
-   *   5) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
-   *   6) phoneIndex/{phoneHash} = { uid, phoneHash, createdAt }  (전화번호 원문은 절대 저장하지 않는다)
+   *   2) Firebase Auth createUserWithEmailAndPassword(실제 이메일, 비밀번호)
+   *   3) accountIndex/{아이디} = { uid, loginId, email, createdAt }
+   *   4) accountRecovery/{uid} = { uid, loginId, email, updatedAt }
+   *   고유 식별코드(SR-XXXX-XXXX)는 uid 에서 계산하므로 별도 저장 · 규칙 변경이 없다.
    */
-  function signUp(username, email, password, keepLoggedIn, phone) {
+  function signUp(username, email, password, keepLoggedIn) {
     var keep = keepLoggedIn !== false;
     var uname = normalizeUsernameInput(username);
     if (!isValidUsernameInput(uname)) return Promise.reject(makeError('invalid-username', '아이디 형식이 올바르지 않아요.'));
@@ -608,13 +607,6 @@
       return Promise.reject(makeError('invalid-email', (emailErrFn && emailErrFn(realEmail)) || '이메일 형식이 올바르지 않아요. 예: name@example.com'));
     }
     if (!isValidPasswordInput(password)) return Promise.reject(makeError('weak-password', '비밀번호는 6자 이상으로 입력해 주세요.'));
-    // v1.1.5 전화번호 형식 검사 + SHA-256 해시 (원문은 어디에도 저장 · 전송하지 않는다)
-    var phoneErrFn = liteLogicFn('phoneError');
-    var phoneProblem = phoneErrFn ? phoneErrFn(phone) : (isValidPhoneFallback(phone) ? '' : '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)');
-    if (phoneProblem) return Promise.reject(makeError('invalid-phone', phoneProblem));
-    var phoneHashFn = liteLogicFn('phoneHash');
-    var pHash = phoneHashFn ? phoneHashFn(phone) : '';
-    if (!pHash) return Promise.reject(makeError('invalid-phone', '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)'));
     return loadSdk().then(function (f) {
       // v1.5.4: 가입 직후 로그인도 체크박스에 맞는 Persistence 로 (ON LOCAL · OFF SESSION)
       return setAuthPersistence(f, keep).then(function () {
@@ -622,39 +614,28 @@
         return accountIndexRef(f, uname).get();
       }).then(function (snap) {
         if (snap && snap.exists) throw makeError('username-taken', '이미 사용 중인 아이디예요.');
-        // v1.1.5: 전화번호 중복 확인 — phoneIndex/{phoneHash} 가 이미 있으면 가입 중단한다
-        return checkPhoneRegistered(pHash).then(function (taken) {
-          if (taken) throw makeError('phone-taken', '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.');
-          return f.auth.createUserWithEmailAndPassword(realEmail, password);
-        });
+        return f.auth.createUserWithEmailAndPassword(realEmail, password);
       }).then(function (cred) {
         var user = (cred && cred.user) || f.auth.currentUser;
         var uid = (user && user.uid) || '';
         var now = new Date().toISOString();
         var indexDoc = { uid: uid, loginId: uname, email: realEmail, createdAt: now };
         var recoveryDoc = { uid: uid, loginId: uname, email: realEmail, updatedAt: now };
-        var phoneDoc = { uid: uid, phoneHash: pHash, createdAt: now };
         return Promise.all([
           accountIndexRef(f, uname).set(indexDoc),
-          accountRecoveryRef(f, uid).set(recoveryDoc),
-          f.db.collection(PHONE_INDEX_COLLECTION).doc(pHash).set(phoneDoc)
+          accountRecoveryRef(f, uid).set(recoveryDoc)
         ]).then(function () {
           return applyAccountMeta(user, uname);
         }, function (indexErr) {
           // 인증 계정은 이미 만들어졌으므로 로그인 상태는 유지하고, 연결 정보 저장 실패를 알린다.
           var acc = applyAccountMeta(user, uname);
-          acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 · 전화번호 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
+          acc.indexWarning = '계정은 만들어졌지만 아이디 · 이메일 연결 정보를 저장하지 못했어요.\n' + friendlyError(indexErr);
           return acc;
         }).then(function (res) { notifyAuthChange(); return res; });
       });
     }).catch(function (err) {
       throw normalizeError(err);
     });
-  }
-
-  function isValidPhoneFallback(value) {
-    var d = String(value == null ? '' : value).replace(/[^0-9]/g, '');
-    return /^01[016789][0-9]{7,8}$/.test(d);
   }
 
   /**
@@ -1709,54 +1690,43 @@
     return requireUser().then(check);
   }
 
-  // ---------------------------------------------------------------- v1.1.5 전화번호 중복 방지 (phoneIndex/{phoneHash})
+  // ---------------------------------------------------------------- v1.1.6 레거시 전화번호 해시 삭제 (phoneIndex/{phoneHash}) — 신규 가입에서는 쓰지 않는다
 
-  /** REST GET phoneIndex/{phoneHash} 주소 (rules: allow get: if true — 로그인 전 가입 화면에서 호출) */
+  /** REST phoneIndex/{phoneHash} 주소 (삭제는 로그인 토큰 필요 — 규칙: 본인 uid 또는 관리자만 delete 허용) */
   function phoneIndexRestUrl(hash) {
     return 'https://firestore.googleapis.com/v1/projects/' + FIREBASE_CONFIG.projectId + '/databases/(default)/documents/' +
       PHONE_INDEX_COLLECTION + '/' + encodeURIComponent(hash) + '?key=' + FIREBASE_CONFIG.apiKey;
   }
 
   /**
-   * 전화번호 해시가 이미 가입에 쓰였는지 확인한다 (GET phoneIndex/{phoneHash}).
-   *   · 200 → true (이미 있음)  · 404 → false (없음)
-   *   · 규칙 미게시(403) · 네트워크 · 그 밖의 오류 → false 로 열어 둔다 — 중복 확인을 못 했다고 가입 자체를 막지 않는다.
-   *     (규칙을 게시하기 전에는 phoneIndex 저장도 같이 막혀서 가입 경고로 안내된다)
+   * v1.1.6 기존 전화번호 해시 기록 삭제 — DELETE phoneIndex/{phoneHash} (본인 확인은 Firestore 규칙이 서버에서 판단)
+   *   · 성공(200/204) → { ok:true, status, result:'deleted' }
+   *   · 404 → { ok:false, status:404, result:'not-found' }  (저장된 해시 기록 없음)
+   *   · 403 → { ok:false, status:403, result:'forbidden' }  (다른 계정 소유 — 규칙이 거부)
+   *   · 그 밖의 오류 · 네트워크 실패 → { ok:false, status, result:'error' }
+   *   전화번호 원문은 여기로 오지 않는다 — 호출자가 계산한 64자 해시만 받는다.
    */
-  function checkPhoneRegistered(hash) {
-    var h = String(hash == null ? '' : hash).trim();
-    if (!h) return Promise.resolve(false);
-    function viaSdk(f) {
-      return f.db.collection(PHONE_INDEX_COLLECTION).doc(h).get().then(function (snap) {
-        return !!(snap && snap.exists);
-      }, function () {
-        return viaRest();
-      });
-    }
-    function viaRest() {
-      if (typeof global.fetch !== 'function') return Promise.resolve(false);
-      return global.fetch(phoneIndexRestUrl(h), { method: 'GET', cache: 'no-store' }).then(function (res) {
-        var status = res && typeof res.status === 'number' ? res.status : 0;
-        if (status === 200) {
-          return res.json().then(function (json) { return !!(json && json.fields); }, function () { return true; });
-        }
-        return false;
-      }, function () {
-        return false;
-      });
-    }
-    var task = fb ? viaSdk(fb) : viaRest();
-    return task.catch(function () { return false; });
-  }
-
-  /** 가입 직후 phoneIndex/{phoneHash} = { uid, phoneHash, createdAt } 저장 (규칙: 본인 uid · 해시 == 문서 id) */
-  function registerPhoneIndex(uid, hash) {
-    var id = String(uid == null ? '' : uid).trim();
-    var h = String(hash == null ? '' : hash).trim();
-    if (!id || !h) return Promise.reject(makeError('invalid-argument', '전화번호 정보가 올바르지 않아요.'));
+  function deleteLegacyPhoneIndex(hash) {
+    var h = String(hash == null ? '' : hash).trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(h)) return Promise.reject(makeError('invalid-phone', '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)'));
     return loadSdk().then(function (f) {
-      var doc = { uid: id, phoneHash: h, createdAt: new Date().toISOString() };
-      return f.db.collection(PHONE_INDEX_COLLECTION).doc(h).set(doc).then(function () { return doc; });
+      var user = f && f.auth && f.auth.currentUser;
+      if (!user) return Promise.reject(makeError('legacy-phone-login-required', '로그인한 뒤 다시 시도해 주세요.'));
+      var tokenTask = typeof user.getIdToken === 'function' ? Promise.resolve(user.getIdToken()) : Promise.resolve('');
+      return tokenTask.then(function (token) {
+        if (typeof global.fetch !== 'function') return { ok: false, status: 0, result: 'error', hash: h };
+        var opts = { method: 'DELETE', cache: 'no-store', headers: {} };
+        if (token) opts.headers.Authorization = 'Bearer ' + token;
+        return global.fetch(phoneIndexRestUrl(h), opts).then(function (res) {
+          var status = res && typeof res.status === 'number' ? res.status : 0;
+          if (status === 200 || status === 204) return { ok: true, status: status, result: 'deleted', hash: h };
+          if (status === 404) return { ok: false, status: status, result: 'not-found', hash: h };
+          if (status === 403) return { ok: false, status: status, result: 'forbidden', hash: h };
+          return { ok: false, status: status, result: 'error', hash: h };
+        }, function () {
+          return { ok: false, status: 0, result: 'error', hash: h };
+        });
+      });
     }).catch(function (err) {
       throw normalizeError(err);
     });
@@ -1792,8 +1762,7 @@
     fetchAccountBan: fetchAccountBan,
     setAccountBan: setAccountBan,
     clearAccountBan: clearAccountBan,
-    checkPhoneRegistered: checkPhoneRegistered,
-    registerPhoneIndex: registerPhoneIndex,
+    deleteLegacyPhoneIndex: deleteLegacyPhoneIndex,
     fetchSiteStatus: fetchSiteStatus,
     setSiteStatus: setSiteStatus,
     loadSdk: loadSdk,

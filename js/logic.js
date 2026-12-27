@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.5: Android v1.1.5 와 같은 버전 이름 (계정 정지 accountBans · 전화번호 중복 방지 phoneIndex · 원격 점검 모드 포함)
-  var APP_VERSION = '1.1.5';
+  // v1.1.6: 회원가입 전화번호 제거 + 자동 발급 식별코드(SR-XXXX-XXXX · userCodeFromUid) + 계정 정지 · 원격 점검 모드 포함
+  var APP_VERSION = '1.1.6';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -64,15 +64,30 @@
   var BAN_APPLIED_TOAST = '계정을 정지했어요.';
   var BAN_RELEASED_TOAST = '정지 해제했어요.';
   var BAN_RELEASE_CONFIRM_TITLE = '정지 해제';
-  // v1.1.5 회원가입 전화번호 중복 방지(phoneIndex/{phoneHash}) — 전화번호 원문은 절대 저장하지 않는다 (SHA-256 해시만)
+  // v1.1.6 고유 식별코드 SR-XXXX-XXXX — 계정 uid 에서만 계산한다 (추가 DB 쓰기 · 규칙 변경 없음)
+  //   userCodeFromUid(uid) = SHA-256('sekai-record-uid-v1:' + uid.trim()) 대문자 hex 앞 8자 → SR-XXXX-XXXX
+  var USER_CODE_SALT = 'sekai-record-uid-v1:';
+  var USER_CODE_PREFIX = 'SR-';
+  var USER_CODE_LABEL = '식별코드';
+  var USER_CODE_COPY_LABEL = '복사';
+  var USER_CODE_SIGNUP_NOTICE = '전화번호 없이 이메일로 간편 가입할 수 있고, 계정마다 고유 식별코드(SR-XXXX-XXXX)가 자동 발급돼요.';
+  var USER_CODE_COPIED_TOAST_PREFIX = '식별코드를 복사했어요: ';
+  // v1.1.6 레거시 전화번호 해시 삭제(선택) — v1.1.5 에서 전화번호로 가입한 기존 유저 전용. 신규 회원가입에서는 절대 쓰지 않는다.
+  var LEGACY_PHONE_DELETE_LABEL = '기존 전화번호 기록 삭제';
+  var LEGACY_PHONE_DELETE_TITLE = '기존 전화번호 기록 삭제';
+  var LEGACY_PHONE_DELETE_NOTICE = 'v1.1.5에서 가입할 때 입력한 전화번호를 다시 입력하면, 서버에 남은 해시(phoneIndex) 기록을 본인 확인 후 즉시 삭제해요.';
+  var LEGACY_PHONE_DELETE_FIELD_LABEL = 'v1.1.5 가입 전화번호';
+  var LEGACY_PHONE_DELETE_PLACEHOLDER = '010-1234-5678';
+  var LEGACY_PHONE_DELETE_BUTTON = '삭제';
+  var LEGACY_PHONE_DELETE_SUCCESS = '기존 전화번호 해시 기록을 삭제했어요. 이제 식별코드(SR-XXXX-XXXX)로만 관리돼요.';
+  var LEGACY_PHONE_DELETE_NOT_FOUND = '저장된 전화번호 해시 기록이 없어요.';
+  var LEGACY_PHONE_DELETE_FORBIDDEN = '현재 계정에 등록된 번호가 아니에요.';
+  var LEGACY_PHONE_DELETE_ERROR = '전화번호 기록을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.';
+  var LEGACY_PHONE_DELETE_LOGIN_REQUIRED = '로그인한 뒤 다시 시도해 주세요.';
+  // v1.1.5 레거시 phoneIndex/{phoneHash} — 전화번호 원문은 절대 저장하지 않는다 (SHA-256 해시만 · v1.1.6 부터 삭제 전용)
   var PHONE_INDEX_COLLECTION = 'phoneIndex';
   var PHONE_SALT = 'sekai-record-phone-v1:';
-  var PHONE_FIELD_LABEL = '전화번호 (중복 가입 방지)';
-  var PHONE_PLACEHOLDER = '010-1234-5678';
-  var PHONE_NOTICE = '전화번호는 암호화(해시)되어 중복 확인에만 쓰이며 다른 사람에게 공개되지 않아요.';
   var PHONE_ERROR = '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)';
-  var PHONE_DUPLICATE_MESSAGE = '이미 가입된 전화번호예요. 한 번호당 하나의 계정만 만들 수 있어요.';
-  var PHONE_CHECK_FAILED_MESSAGE = '전화번호 중복 확인에 실패했어요. 잠시 후 다시 시도해 주세요.';
   var SCHEMA = 1;
   /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
   var CATALOG_VERSION = 1;
@@ -3906,7 +3921,22 @@
     return BAN_BLOCKED_MESSAGE_PREFIX + ' (' + until + ')' + (reason ? ' · 사유: ' + reason : '') + ' ' + BAN_NOTICE_TAIL;
   }
 
-  // ---------------------------------------------------------------- v1.1.5 회원가입 전화번호 중복 방지 (phoneIndex/{phoneHash})
+  // ---------------------------------------------------------------- v1.1.6 고유 식별코드(SR-XXXX-XXXX)
+
+  /**
+   * 계정 uid → 고유 식별코드 `SR-XXXX-XXXX` (동기 · 순수 함수 · 추가 DB 쓰기/규칙 변경 없음).
+   *   uid 가 비어 있으면 ''. 있으면 SHA-256('sekai-record-uid-v1:' + String(uid).trim()) 대문자 hex 앞 8자.
+   *   기존 · 신규 모든 계정이 로그인만 하면 같은 식별코드를 즉시 가진다.
+   */
+  function userCodeFromUid(uid) {
+    var id = String(uid == null ? '' : uid).trim();
+    if (!id) return '';
+    var hex = sha256Hex(USER_CODE_SALT + id).toUpperCase();
+    return USER_CODE_PREFIX + hex.slice(0, 4) + '-' + hex.slice(4, 8);
+  }
+
+  // ---------------------------------------------------------------- v1.1.5 레거시 전화번호 해시 (v1.1.6 부터 삭제 전용 확인)
+  //   신규 회원가입에서는 절대 호출하지 않는다 — 설정 → 계정의 `기존 전화번호 기록 삭제` 모달에서만 쓴다.
 
   /** 전화번호 입력값 → 숫자만 (검사 · 해시용 · 자리 수는 자르지 않는다) */
   function phoneDigits(value) {
@@ -3944,7 +3974,7 @@
     return isValidKoreanPhone(value) ? '' : PHONE_ERROR;
   }
 
-  /** 전화번호 해시 — SHA-256(SALT + 정규화 숫자) 소문자 hex 64자 (원문은 절대 저장하지 않는다) */
+  /** 레거시 전화번호 해시 — SHA-256(SALT + 정규화 숫자) 소문자 hex 64자 (원문은 절대 저장하지 않는다 · v1.1.6 삭제 전용 확인에서만 사용) */
   function phoneHash(value) {
     var digits = phoneDigits(value);
     if (!/^01[016789][0-9]{7,8}$/.test(digits)) return '';
@@ -4255,14 +4285,27 @@
     banUntilSentence: banUntilSentence,
     banRemainingText: banRemainingText,
     banNoticeMessage: banNoticeMessage,
+    USER_CODE_SALT: USER_CODE_SALT,
+    USER_CODE_PREFIX: USER_CODE_PREFIX,
+    USER_CODE_LABEL: USER_CODE_LABEL,
+    USER_CODE_COPY_LABEL: USER_CODE_COPY_LABEL,
+    USER_CODE_SIGNUP_NOTICE: USER_CODE_SIGNUP_NOTICE,
+    USER_CODE_COPIED_TOAST_PREFIX: USER_CODE_COPIED_TOAST_PREFIX,
+    userCodeFromUid: userCodeFromUid,
+    LEGACY_PHONE_DELETE_LABEL: LEGACY_PHONE_DELETE_LABEL,
+    LEGACY_PHONE_DELETE_TITLE: LEGACY_PHONE_DELETE_TITLE,
+    LEGACY_PHONE_DELETE_NOTICE: LEGACY_PHONE_DELETE_NOTICE,
+    LEGACY_PHONE_DELETE_FIELD_LABEL: LEGACY_PHONE_DELETE_FIELD_LABEL,
+    LEGACY_PHONE_DELETE_PLACEHOLDER: LEGACY_PHONE_DELETE_PLACEHOLDER,
+    LEGACY_PHONE_DELETE_BUTTON: LEGACY_PHONE_DELETE_BUTTON,
+    LEGACY_PHONE_DELETE_SUCCESS: LEGACY_PHONE_DELETE_SUCCESS,
+    LEGACY_PHONE_DELETE_NOT_FOUND: LEGACY_PHONE_DELETE_NOT_FOUND,
+    LEGACY_PHONE_DELETE_FORBIDDEN: LEGACY_PHONE_DELETE_FORBIDDEN,
+    LEGACY_PHONE_DELETE_ERROR: LEGACY_PHONE_DELETE_ERROR,
+    LEGACY_PHONE_DELETE_LOGIN_REQUIRED: LEGACY_PHONE_DELETE_LOGIN_REQUIRED,
     PHONE_INDEX_COLLECTION: PHONE_INDEX_COLLECTION,
     PHONE_SALT: PHONE_SALT,
-    PHONE_FIELD_LABEL: PHONE_FIELD_LABEL,
-    PHONE_PLACEHOLDER: PHONE_PLACEHOLDER,
-    PHONE_NOTICE: PHONE_NOTICE,
     PHONE_ERROR: PHONE_ERROR,
-    PHONE_DUPLICATE_MESSAGE: PHONE_DUPLICATE_MESSAGE,
-    PHONE_CHECK_FAILED_MESSAGE: PHONE_CHECK_FAILED_MESSAGE,
     phoneDigits: phoneDigits,
     normalizePhone: normalizePhone,
     formatPhoneInput: formatPhoneInput,

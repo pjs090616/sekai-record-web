@@ -175,7 +175,6 @@
       authError: false,
       authUsername: '',
       authEmail: '',
-      authPhone: '',
       keepLoggedIn: true
     },
     community: {
@@ -2486,6 +2485,13 @@
     return !!(u && u.isAdmin);
   }
 
+  /** v1.1.6 고유 식별코드 배지 — uid 에서 계산한 SR-XXXX-XXXX (uid 가 비면 빈 문자열) */
+  function userCodeChipHtml(uid, extraClass, id) {
+    var code = L.userCodeFromUid(uid);
+    if (!code) return '';
+    return '<span class="user-code-chip' + (extraClass ? ' ' + extraClass : '') + '"' + (id ? ' id="' + esc(id) + '"' : '') + '>' + esc(code) + '</span>';
+  }
+
   /** 비밀번호 입력칸 + 보기/숨기기 눈 버튼 (v1.5.0) */
   function passwordFieldHtml(id, autocomplete, busy, ariaLabel) {
     return '<div class="password-field">' +
@@ -2541,9 +2547,7 @@
         '<label class="field-label" for="authEmailInput">이메일 <span class="field-optional">(복구용 · 필수)</span></label>' +
         '<input class="input" id="authEmailInput" type="email" maxlength="254" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="예: name@example.com" aria-label="이메일" value="' + esc(ui.friends.authEmail || '') + '"' + (busy ? ' disabled' : '') + '>' +
         '<div class="caption auth-email-caption">비밀번호를 잊었을 때 재설정 메일을 받을 실제 이메일이에요. 친구에게는 보이지 않아요.</div>' +
-        '<label class="field-label" for="authPhoneInput">' + esc(L.PHONE_FIELD_LABEL) + '</label>' +
-        '<input class="input" id="authPhoneInput" type="tel" inputmode="numeric" maxlength="13" autocomplete="tel" placeholder="' + esc(L.PHONE_PLACEHOLDER) + '" aria-label="' + esc(L.PHONE_FIELD_LABEL) + '" value="' + esc(ui.friends.authPhone || '') + '"' + (busy ? ' disabled' : '') + '>' +
-        '<div class="caption auth-phone-caption">' + esc(L.PHONE_NOTICE) + '</div>' +
+        '<div class="caption signup-code-notice" id="signupCodeNotice">' + esc(L.USER_CODE_SIGNUP_NOTICE) + '</div>' +
         '<label class="field-label" for="authPasswordInput">비밀번호</label>' +
         passwordFieldHtml('authPasswordInput', 'new-password', busy, '비밀번호') +
         '<label class="field-label" for="authPassword2Input">비밀번호 확인</label>' +
@@ -2593,6 +2597,19 @@
       '</div>';
     if (ui.friends.authMessage) {
       html += '<div class="friend-message' + (ui.friends.authError ? ' is-error' : '') + '" id="authMessage" role="' + (ui.friends.authError ? 'alert' : 'status') + '">' + esc(ui.friends.authMessage) + '</div>';
+    }
+    // v1.1.6 고유 식별코드 SR-XXXX-XXXX — uid 에서 즉시 계산 (전화번호 · 이메일 · @아이디는 표시하지 않는다)
+    var myCode = L.userCodeFromUid(user.uid);
+    if (myCode) {
+      html += '<div class="account-code-box" id="myUserCodeBox">' +
+        '<div class="account-code-row">' +
+          '<span class="account-code-label">' + esc(L.USER_CODE_LABEL) + '</span>' +
+          '<span class="user-code-chip" id="myUserCode">' + esc(myCode) + '</span>' +
+          '<button type="button" class="btn-outline btn-sm account-code-copy" data-action="copy-user-code" data-code="' + esc(myCode) + '" aria-label="식별코드 복사">' + icon('copy', 14) + esc(L.USER_CODE_COPY_LABEL) + '</button>' +
+        '</div>' +
+        '<div class="caption account-code-caption">닉네임을 바꿔도 이 식별코드로 같은 계정을 확인할 수 있어요.</div>' +
+        '<button type="button" class="text-btn legacy-phone-open" data-action="legacy-phone-open">' + esc(L.LEGACY_PHONE_DELETE_LABEL) + '</button>' +
+      '</div>';
     }
     html += '<button type="button" class="btn-primary btn-block" data-action="share-sync"' + (busy ? ' disabled' : '') + '>' + icon('cloud', 17) + (busy ? '처리 중…' : '내 기록 올리기 (동기화)') + '</button>' +
       '<button type="button" class="btn-outline btn-block" data-action="share-pull"' + (busy ? ' disabled' : '') + '>' + icon('refresh', 17) + '서버 기록 불러오기</button>' +
@@ -3208,7 +3225,7 @@
 
     function toggleLike() {
       if (state.busy) return;
-      // v1.1.5: 커뮤니티 이용 정지 중이면 좋아요 불가
+      // v1.1.6: 커뮤니티 이용 정지 중이면 좋아요 불가
       if (blockIfBanned()) return;
       if (!currentAuthUser()) {
         state.message = '좋아요를 누르려면 @아이디로 로그인해 주세요.\n설정 탭의 계정 카드에서 로그인할 수 있어요.';
@@ -3236,7 +3253,7 @@
 
     function submitComment() {
       if (state.busy) return;
-      // v1.1.5: 커뮤니티 이용 정지 중이면 댓글 작성 불가
+      // v1.1.6: 커뮤니티 이용 정지 중이면 댓글 작성 불가
       if (blockIfBanned()) return;
       var input = card.querySelector('#postCommentInput');
       var body = input ? input.value : '';
@@ -3378,7 +3395,7 @@
     /** v1.1.2 댓글 고정/해제 — 글 작성자 본인 또는 관리자만. posts/{postId} 의 pinnedCommentId PATCH (1개만 고정 · 자동 교체) */
     function toggleCommentPin(commentId) {
       if (state.busy || !commentId) return;
-      // v1.1.5: 커뮤니티 이용 정지 중이면 댓글 고정 불가
+      // v1.1.6: 커뮤니티 이용 정지 중이면 댓글 고정 불가
       if (blockIfBanned()) return;
       var pinId = state.post.pinnedCommentId || '';
       var unpin = pinId === commentId;
@@ -4341,15 +4358,10 @@
       if (usernameProblem) { fail(usernameProblem); return; }
       var emailProblem = L.emailError(email);
       if (emailProblem) { fail(emailProblem); return; }
-      // v1.1.5: 전화번호 (중복 가입 방지) — 형식 검사 후 가입 시 중복 확인
-      var phoneEl = $('authPhoneInput');
-      var phoneRaw = phoneEl ? phoneEl.value : (ui.friends.authPhone || '');
-      var phoneProblem = L.phoneError(phoneRaw);
-      ui.friends.authPhone = L.formatPhoneInput(phoneRaw);
-      if (phoneProblem) { fail(phoneProblem); return; }
       if (!L.isValidPassword(password)) { fail('비밀번호는 6자 이상으로 입력해 주세요.'); return; }
       if (password !== password2) { fail('비밀번호가 서로 달라요. 비밀번호 확인을 다시 입력해 주세요.'); return; }
-      call = window.SekaiCloud.signUp(username, email, password, keepLoggedIn, phoneRaw);
+      // v1.1.6: 전화번호 없이 이메일 · 아이디 · 닉네임 · 비밀번호만으로 가입
+      call = window.SekaiCloud.signUp(username, email, password, keepLoggedIn);
     } else {
       var identifier = String(identifierRaw == null ? '' : identifierRaw).trim();
       ui.friends.authUsername = L.parseLoginIdentifier(identifier).value;
@@ -4377,7 +4389,6 @@
       ui.friends.authBusy = false;
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
-      ui.friends.authPhone = '';
       ui.friends.authMessage = '';
       ui.friends.authError = false;
       ui.friends.cardMessage = isSignup
@@ -4537,7 +4548,6 @@
       ui.friends.authMode = 'signin';
       ui.friends.authUsername = '';
       ui.friends.authEmail = '';
-      ui.friends.authPhone = '';
       ui.friends.authMessage = '로그아웃했어요. 기록은 이 기기에 그대로 남아 있어요.';
       ui.friends.authError = false;
       if (ui.tab === 'settings') refreshMyShareCard();
@@ -4550,11 +4560,109 @@
     });
   }
 
+  /** v1.1.6 레거시 전화번호 해시 기록 삭제 모달 — v1.1.5 에서 전화번호로 가입한 기존 유저 전용(선택)
+   *   · 입력한 전화번호 원문은 입력칸에만 잠시 있다가 해시를 만든 직후 지운다 (ui 상태 · localStorage · 서버에 절대 저장하지 않음)
+   *   · phoneHash = SHA-256('sekai-record-phone-v1:' + 숫자만) → DELETE phoneIndex/{phoneHash} (본인 확인은 Firestore 규칙이 서버에서)
+   *   · 응답별 안내: 성공 · 404(없음) · 403(다른 계정 소유) */
+  function openLegacyPhoneDeleteModal() {
+    if (!cloudAvailable()) { showToast('이 브라우저에서는 사용할 수 없어요.'); return null; }
+    var user = currentAuthUser();
+    if (!user || !user.uid) { showToast(L.LEGACY_PHONE_DELETE_LOGIN_REQUIRED); return null; }
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('form-card', 'legacy-phone-modal-card');
+    var entry = { el: layer, type: 'modal' };
+    card.innerHTML = '<div class="modal-head legacy-phone-modal-head">' +
+        '<h2 class="form-title">' + esc(L.LEGACY_PHONE_DELETE_TITLE) + '</h2>' +
+      '</div>' +
+      '<div class="modal-scroll form-body legacy-phone-modal-body">' +
+        '<div class="legacy-phone-notice">' + esc(L.LEGACY_PHONE_DELETE_NOTICE) + '</div>' +
+        '<label class="field-label" for="legacyPhoneInput">' + esc(L.LEGACY_PHONE_DELETE_FIELD_LABEL) + '</label>' +
+        '<input class="input" id="legacyPhoneInput" type="tel" inputmode="numeric" maxlength="13" autocomplete="off" placeholder="' + esc(L.LEGACY_PHONE_DELETE_PLACEHOLDER) + '" aria-label="' + esc(L.LEGACY_PHONE_DELETE_FIELD_LABEL) + '">' +
+        '<div class="caption legacy-phone-caption">입력한 번호는 해시로 바꿔 삭제 확인에만 쓰고, 어디에도 저장하지 않아요.</div>' +
+        '<div class="friend-message" id="legacyPhoneMessage" role="status" hidden></div>' +
+      '</div>' +
+      '<div class="modal-actions legacy-phone-actions">' +
+        '<button type="button" class="btn-danger legacy-phone-delete-btn" data-action="legacy-phone-delete">' + esc(L.LEGACY_PHONE_DELETE_BUTTON) + '</button>' +
+        '<button type="button" class="btn-outline legacy-phone-close-btn" data-action="legacy-phone-close">닫기</button>' +
+      '</div>';
+    var busy = false;
+
+    function setBusy(next) {
+      busy = next;
+      var btn = card.querySelector('.legacy-phone-delete-btn');
+      var closeBtn = card.querySelector('.legacy-phone-close-btn');
+      var inp = card.querySelector('#legacyPhoneInput');
+      if (btn) { btn.disabled = next; btn.textContent = next ? '삭제 중…' : L.LEGACY_PHONE_DELETE_BUTTON; }
+      if (closeBtn) closeBtn.disabled = next;
+      if (inp) inp.disabled = next;
+    }
+
+    function setMessage(text, isError) {
+      var m = card.querySelector('#legacyPhoneMessage');
+      if (!m) return;
+      m.textContent = text || '';
+      m.className = 'friend-message' + (isError ? ' is-error' : '');
+      m.setAttribute('role', isError ? 'alert' : 'status');
+      m.hidden = !text;
+    }
+
+    function submit() {
+      if (busy) return;
+      var inp = card.querySelector('#legacyPhoneInput');
+      var raw = inp ? inp.value : '';
+      var problem = L.phoneError(raw);
+      if (problem) { setMessage(problem, true); return; }
+      var hash = L.phoneHash(raw);
+      if (!hash) { setMessage(L.PHONE_ERROR, true); return; }
+      // 원문은 해시를 만든 직후 입력칸에서 즉시 지운다
+      if (inp) inp.value = '';
+      setBusy(true);
+      setMessage('', false);
+      window.SekaiCloud.deleteLegacyPhoneIndex(hash).then(function (res) {
+        setBusy(false);
+        var result = res && res.result;
+        if (result === 'deleted') {
+          setMessage(L.LEGACY_PHONE_DELETE_SUCCESS, false);
+          showToast(L.LEGACY_PHONE_DELETE_SUCCESS);
+        } else if (result === 'not-found') {
+          setMessage(L.LEGACY_PHONE_DELETE_NOT_FOUND, false);
+        } else if (result === 'forbidden') {
+          setMessage(L.LEGACY_PHONE_DELETE_FORBIDDEN, true);
+        } else {
+          setMessage(L.LEGACY_PHONE_DELETE_ERROR + (res && res.status ? ' (' + res.status + ')' : ''), true);
+        }
+      }, function (err) {
+        setBusy(false);
+        setMessage(cloudFriendly(err), true);
+      });
+    }
+
+    card.addEventListener('input', function (e) {
+      // v1.1.6 레거시 전화번호 기록 삭제 모달 입력란 자동 하이픈 (010-1234-5678 · 원문은 ui 상태에 저장하지 않는다)
+      if (e.target && e.target.id === 'legacyPhoneInput') {
+        var formattedPhone = L.formatPhoneInput(e.target.value);
+        if (formattedPhone !== e.target.value) e.target.value = formattedPhone;
+      }
+    });
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      if (a.dataset.action === 'legacy-phone-close') { if (!busy) closeModal(entry); return; }
+      if (a.dataset.action === 'legacy-phone-delete') { submit(); return; }
+    });
+    card.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target && e.target.id === 'legacyPhoneInput') { e.preventDefault(); submit(); }
+    });
+    addModal(entry);
+    return entry;
+  }
+
   function syncMyShare() {
     if (ui.friends.busy) return;
     if (!cloudAvailable()) { ui.friends.cardMessage = '이 브라우저에서는 친구 공유 기능을 사용할 수 없어요.'; ui.friends.cardError = true; refreshMyShareCard(); return; }
     if (!currentAuthUser()) { ui.friends.cardMessage = '먼저 로그인해 주세요.'; ui.friends.cardError = true; if (ui.tab === 'settings') refreshMyShareCard(); return; }
-    // v1.1.5: 커뮤니티 이용 정지 중이면 공개 프로필 업로드(동기화) 불가
+    // v1.1.6: 커뮤니티 이용 정지 중이면 공개 프로필 업로드(동기화) 불가
     if (blockIfBanned()) return;
     var meta = cloudMeta();
     var firstTime = !meta.shared;
@@ -4644,7 +4752,7 @@
   function toggleMyPublic() {
     if (ui.friends.busy) return;
     if (!cloudAvailable()) return;
-    // v1.1.5: 커뮤니티 이용 정지 중이면 전체 공개 표시(isPublic) 변경 불가
+    // v1.1.6: 커뮤니티 이용 정지 중이면 전체 공개 표시(isPublic) 변경 불가
     if (blockIfBanned()) return;
     var meta = cloudMeta();
     if (!meta.shared) return;
@@ -4710,6 +4818,13 @@
     } else {
       fail();
     }
+  }
+
+  /** v1.1.6 식별코드 복사 — 클립보드 + 토스트 */
+  function copyUserCode(code) {
+    var text = String(code == null ? '' : code).trim();
+    if (!text) return;
+    copyTextWithToast(text, L.USER_CODE_COPIED_TOAST_PREFIX + text);
   }
 
   function shareLinkFor(code) {
@@ -4877,12 +4992,15 @@
     var canAdminDelete = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid);
     // v1.1.5: 관리자 — 상대가 본인 · 관리자가 아닐 때만 계정 정지 UI
     var canAdminBan = authUserIsAdmin() && !!p.uid && (!me || me.uid !== p.uid) && !L.isAdminProfile(p);
+    // v1.1.6 공개 프로필 식별코드 배지 (관리자는 `관리자` 단독 표기 유지 · @아이디 · 이메일 절대 노출 금지)
+    var profileCode = L.isAdminProfile(p) ? '' : L.userCodeFromUid(p.uid);
     return '<div class="friend-hero" style="background:linear-gradient(135deg, ' + theme.gradient[0] + ', ' + theme.gradient[1] + ' 55%, ' + theme.gradient[2] + ')">' +
         '<div class="hero-content">' +
           avatarHtml(p.photoData, p.favoriteUnit, 50, 'friend-avatar') +
           '<div class="hero-text">' +
             '<div class="hero-name friend-hero-name">' + adminDisplayNameHtml(p.nickname, L.isAdminProfile(p)) + '</div>' +
             '<div class="hero-line">Lv. ' + p.rank + ' · ' + esc(u.label) + '</div>' +
+            (profileCode ? '<div class="hero-code-row">' + userCodeChipHtml(p.uid, 'friend-user-code', 'friendUserCode') + '</div>' : '') +
             (p.favoriteCharacter ? '<div class="hero-line dim">최애: ' + esc(p.favoriteCharacter) + '</div>' : '') +
             (p.bio ? '<div class="hero-bio">' + esc(p.bio) + '</div>' : '') +
           '</div>' +
@@ -5651,7 +5769,7 @@
       }
       return '<div class="modal-head ban-modal-head">' +
           '<h2 class="form-title">' + esc(L.BAN_BUTTON_LABEL) + '</h2>' +
-          '<div class="ban-modal-sub">대상: ' + esc(name) + '</div>' +
+          '<div class="ban-modal-sub">대상: ' + esc(name) + ' ' + userCodeChipHtml(uid, 'is-small ban-target-code', 'banTargetCode') + '</div>' +
         '</div>' +
         '<div class="modal-scroll form-body ban-modal-body">' +
           statusHtml +
@@ -5883,14 +6001,25 @@
 
   /** v1.1 문의 작성자 표시 이름 — 관리자 본인이 보낸 문의는 닉네임 대신 '관리자' (문의 탭은 관리자만 본다) */
   function inquiryAuthorName(it) {
+    return L.adminDisplayName(it && it.authorName, inquiryAuthorIsAdminSelf(it));
+  }
+
+  /** 관리자 본인이 보낸 문의인지 — 관리자는 `관리자` 단독 표기(식별코드도 붙이지 않음) */
+  function inquiryAuthorIsAdminSelf(it) {
     var u = currentAuthUser();
-    var isAdmin = !!(it && u && u.isAdmin === true && it.authorUid && it.authorUid === u.uid);
-    return L.adminDisplayName(it && it.authorName, isAdmin);
+    return !!(it && u && u.isAdmin === true && it.authorUid && it.authorUid === u.uid);
+  }
+
+  /** v1.1.6 관리자 문의 카드 · 상세의 작성자 식별코드 (대상 uid 가 있고 관리자가 아닐 때만) */
+  function inquiryUserCodeHtml(it, cls) {
+    if (!it || !it.authorUid || inquiryAuthorIsAdminSelf(it)) return '';
+    return userCodeChipHtml(it.authorUid, 'is-small' + (cls ? ' ' + cls : ''));
   }
 
   function inquiryCardHtml(it) {
     var done = it.status === L.INQUIRY_STATUS_DONE;
     var preview = String(it.body || '').replace(/\s+/g, ' ').trim();
+    var iqCode = inquiryUserCodeHtml(it, 'inquiry-user-code');
     return '<button type="button" class="inquiry-card' + (done ? ' is-done' : '') + '" data-action="inquiry-card-open" data-inquiry-id="' + esc(it.id) + '" aria-label="' + esc(it.title) + ' 문의 상세 보기">' +
         '<span class="inquiry-card-top">' +
           '<span class="inquiry-card-title">' + esc(it.title) + '</span>' +
@@ -5899,6 +6028,7 @@
         '<span class="inquiry-card-preview">' + esc(preview) + '</span>' +
         '<span class="inquiry-card-meta">' +
           '<span class="inquiry-meta-author">' + esc(inquiryAuthorName(it)) + '</span>' +
+          (iqCode ? '<span class="inquiry-meta-sep">·</span>' + iqCode : '') +
           '<span class="inquiry-meta-sep">·</span>' +
           '<span class="inquiry-meta-platform">' + esc(L.inquiryPlatformLabel(it.platform)) + '</span>' +
           '<span class="inquiry-meta-sep">·</span>' +
@@ -6020,6 +6150,7 @@
         '<span class="report-target-line">' +
           '<span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span>' +
           '<span class="report-target-author">' + adminDisplayNameHtml(it.postAuthorName, reportTargetAuthorIsAdmin(it)) + '</span>' +
+          (!reportTargetAuthorIsAdmin(it) ? userCodeChipHtml(banUid, 'is-small report-user-code') : '') +
         '</span>' +
         (it.postExcerpt ? '<span class="inquiry-card-preview">' + esc(it.postExcerpt) + '</span>' : '') +
         '<span class="inquiry-card-meta">' +
@@ -6192,7 +6323,7 @@
         '<div class="modal-scroll inquiry-detail-scroll">' +
           '<h3 class="inquiry-detail-title">' + esc(it.title) + '</h3>' +
           '<div class="inquiry-detail-meta">' +
-            metaRow('작성자', esc(inquiryAuthorName(it))) +
+            metaRow('작성자', esc(inquiryAuthorName(it)) + (inquiryUserCodeHtml(it, 'inquiry-detail-user-code') ? ' ' + inquiryUserCodeHtml(it, 'inquiry-detail-user-code') : '')) +
             metaRow('회신처', esc(it.contact || '—')) +
             metaRow('플랫폼', esc(L.inquiryPlatformLabel(it.platform))) +
             metaRow('버전', esc(it.appVersion ? 'v' + it.appVersion : '—')) +
@@ -6361,7 +6492,8 @@
           '<div class="report-target-card">' +
             '<div class="report-target-label">' + (isProfile ? '신고 대상 · 프로필' : '신고 대상 · 게시물') + '</div>' +
             '<div class="report-target-title"><span class="post-cat ' + categoryClass(it.postCategory) + '">' + esc(it.postCategory) + '</span> ' + esc(it.postTitle) + '</div>' +
-            '<div class="report-target-sub">' + (isProfile ? '공개 프로필' : '작성자') + ' · ' + adminDisplayNameHtml(it.postAuthorName, reportTargetAuthorIsAdmin(it)) + '</div>' +
+            '<div class="report-target-sub">' + (isProfile ? '공개 프로필' : '작성자') + ' · ' + adminDisplayNameHtml(it.postAuthorName, reportTargetAuthorIsAdmin(it)) +
+              (!reportTargetAuthorIsAdmin(it) ? ' ' + userCodeChipHtml(it.postAuthorUid, 'is-small report-detail-user-code') : '') + '</div>' +
             (it.postExcerpt ? '<div class="report-target-excerpt">' + esc(it.postExcerpt) + '</div>' : '') +
             (targetPost && targetPost.imageData ? '<div class="report-target-image"><img class="post-image-thumb" src="' + esc(targetPost.imageData) + '" alt="신고 대상 게시글 사진"></div>' : '') +
           '</div>' +
@@ -6960,6 +7092,10 @@
       case 'share-delete': deleteMyShare(); break;
       case 'share-copy-code': shareMyCode(); break;
       case 'share-copy-link': shareMyLink(); break;
+      case 'copy-user-code':
+        copyUserCode(target.dataset.code || (currentAuthUser() ? L.userCodeFromUid(currentAuthUser().uid) : ''));
+        break;
+      case 'legacy-phone-open': openLegacyPhoneDeleteModal(); break;
       case 'friend-search': searchFriendByCode(); break;
       case 'friend-retry-list': ensurePublicList(true); break;
       case 'friend-open': {
@@ -7004,13 +7140,6 @@
     $('screen').addEventListener('input', function (e) {
       var t = e.target;
       if (!t) return;
-      // v1.1.5 회원가입 전화번호 자동 하이픈 포맷 (010-1234-5678)
-      if (t.id === 'authPhoneInput') {
-        var formatted = L.formatPhoneInput(t.value);
-        if (formatted !== t.value) t.value = formatted;
-        ui.friends.authPhone = formatted;
-        return;
-      }
       if (t.id === 'maintenanceMessageInput') {
         ui.maintenance.draftMessage = t.value;
         ui.maintenance.draftDirty = true;
@@ -7214,7 +7343,7 @@
       });
     }
     refreshSiteStatus();
-    // v1.1.5 계정 정지: 앱 시작 시 로그인 세션이 있으면 내 accountBans/{uid} 를 확인한다
+    // v1.1.6 계정 정지: 앱 시작 시 로그인 세션이 있으면 내 accountBans/{uid} 를 확인한다
     refreshAccountBan();
     // v1.1 알림창: 로그인/공유 중인 사용자면 기존 데이터로 알림을 미리 불러 둔다 (게스트는 열 때 불러옴)
     if (cloudAvailable() && (cloudMeta().uid || currentAuthUser())) {

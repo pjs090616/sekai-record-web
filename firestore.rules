@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.5 · 2026-12-27 로컬 변경 · Firebase 콘솔 게시 전)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.1.6 · 2026-12-27 · v1.1.5 규칙에서 변경 없음 — 재게시 불필요)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -64,11 +64,10 @@ rules_version = '2';
 //      { uid, permanent, bannedUntil(ISO · permanent면 ''), durationKey, reason(<=300자), bannedAt(ISO), bannedBy }
 //      · 읽기(단건 get): 본인(uid == auth.uid) 또는 관리자(isAdmin())  · 목록(list): 관리자만
 //      · 만들기 · 수정 · 삭제: 관리자만 — 유저는 절대 스스로 정지 문서를 수정 · 삭제할 수 없습니다
-//  11) phoneIndex/{phoneHash}  (v1.1.5 회원가입 전화번호 중복 방지 · 전화번호 원문은 저장하지 않음)
-//      { uid, phoneHash(SHA-256 hex 64자), createdAt(ISO) }
-//      · get(단건 읽기): 누구나 — 회원가입 전 중복 확인에서 phoneIndex/{phoneHash} 를 읽습니다 (목록 list 는 관리자만)
-//      · 만들기: 로그인한 본인 uid + phoneHash 가 문서 id 와 같을 때만
-//      · 수정 · 삭제: 본인(uid == auth.uid) 또는 관리자
+//  11) phoneIndex/{phoneHash}  (v1.1.5 레거시 · v1.1.6 부터 신규 회원가입에서는 미사용 — 기존 전화번호 해시 삭제 전용)
+//      { uid, phoneHash(SHA-256 hex 64자), createdAt(ISO) }  · 전화번호 원문은 저장하지 않음
+//      · get(단건 읽기): 누구나 (목록 list 는 관리자만)  · 만들기: 로그인한 본인 uid + phoneHash 가 문서 id 와 같을 때만
+//      · 수정 · 삭제: 본인(uid == auth.uid) 또는 관리자 — v1.1.6 `기존 전화번호 기록 삭제`(DELETE)도 이 규칙으로 본인만 지운다
 //   · 그 밖의 모든 경로는 기본적으로 거부됩니다 (허용 규칙 없음).
 
 service cloud.firestore {
@@ -218,7 +217,7 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
-    // v1.1.5 회원가입 전화번호 중복 방지 — phoneIndex/{phoneHash} (해시만 저장 · 원문 금지)
+    // v1.1.5 레거시(미사용) — phoneIndex/{phoneHash} (해시만 저장 · 원문 금지 · v1.1.6 부터 신규 가입에서는 쓰지 않고 기존 해시 삭제에만 쓴다)
     match /phoneIndex/{phoneHash} {
       allow get: if true;
       allow list: if isAdmin();
