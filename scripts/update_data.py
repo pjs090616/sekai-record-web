@@ -262,7 +262,7 @@ def main():
         print('\n저장 완료: data/constants.json')
         return
 
-    print('[1/6] 마스터 DB 내려받는 중…')
+    print('[1/7] 마스터 DB 내려받는 중…')
     jp_musics = fetch_json(JP_DB + 'musics.json')
     jp_diffs = fetch_json(JP_DB + 'musicDifficulties.json')
     jp_events = fetch_json(JP_DB + 'events.json')
@@ -287,7 +287,7 @@ def main():
     krd = diff_map(kr_diffs)
 
     # ------------------------------------------------------------ songs_kr.json (한섭 654곡 보존 + levels)
-    print('[2/6] songs_kr.json 갱신 (채보별 한섭/일섭 레벨)')
+    print('[2/7] songs_kr.json 갱신 (채보별 한섭/일섭 레벨)')
     kr_songs = load_json(os.path.join(DATA, 'songs_kr.json'))
     kr_ids = set()
     chart_stats = {'charts': 0, 'jpDiffLabel': 0, 'numericChanged': 0, 'plusSameLevel': 0, 'plusDiffLevel': 0}
@@ -343,7 +343,7 @@ def main():
         s.update(out)
 
     # ------------------------------------------------------------ songs_jp.json (일섭 DB - 한섭 카탈로그)
-    print('[3/6] songs_jp.json 생성 (한섭 카탈로그에 없는 일섭 곡)')
+    print('[3/7] songs_jp.json 생성 (한섭 카탈로그에 없는 일섭 곡)')
     jp_songs = []
     jp_tags = {}
     jp_jackets = {}
@@ -412,7 +412,7 @@ def main():
             jp_tags['jp_%d' % mid] = tag
 
     # ------------------------------------------------------------ jackets.json
-    print('[4/6] jackets.json 갱신 (한섭 jackets 유지 + jpJackets)')
+    print('[4/7] jackets.json 갱신 (한섭 jackets 유지 + jpJackets)')
     jackets = load_json(os.path.join(DATA, 'jackets.json'))
     jackets['generatedAt'] = today
     jackets['note'] = ('곡별 자켓 이미지 URL (assetbundleName = jacket_s_NNN). jackets = 한섭 654곡 · '
@@ -420,7 +420,7 @@ def main():
     jackets['jpJackets'] = jp_jackets
 
     # ------------------------------------------------------------ song_meta.json
-    print('[5/6] song_meta.json 갱신 (jpTags · jpPlus · jp 서버 정보)')
+    print('[5/7] song_meta.json 갱신 (jpTags · jpPlus · jp 서버 정보)')
     meta = load_json(os.path.join(DATA, 'song_meta.json'))
     meta['generatedAt'] = today
     meta['alignedWith'] = 'sekai-record-pwa scripts/update_data.py (PWA v1.2.0 · Android v1.2.0 공통)'
@@ -477,7 +477,7 @@ def main():
         '한섭 기준 표시 = krLevel · 일섭 기준 표시 = jpLevel + (jpIsPlus ? "+" : "").')
 
     # ------------------------------------------------------------ future_kr.json
-    print('[6/6] future_kr.json 생성 (미래시 곡 · 이벤트)')
+    print('[6/7] future_kr.json 생성 (미래시 곡 · 이벤트)')
     # 최근 공통 이벤트의 한섭 지연(중앙값) — 실측 근거
     kr_event_by_id = {e['id']: e for e in kr_events}
     lag_pairs = sorted(((e['startAt'], (kr_event_by_id[e['id']]['startAt'] - e['startAt']) / 86400000.0)
