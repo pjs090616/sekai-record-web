@@ -101,9 +101,20 @@
     return '<span class="origin-badge origin-' + tag + '" title="' + esc(title) + '">' + esc(info ? info.label : tag) + '</span>';
   }
 
-  /** 난이도 표기 (일섭 공식 + 반영: 29 → 29+) */
-  function levelText(songId, difficulty, level) {
-    return L.levelLabel(level, songId, difficulty);
+  /** v1.2.0 일섭 전용 곡(jp_N) 배지 */
+  function jpOnlyBadgeHtml(songId) {
+    if (!L.isJpSongId(songId)) return '';
+    return '<span class="jp-only-badge" title="일섭에만 있는 곡 (한섭 미출시)">' + esc(L.JP_ONLY_BADGE) + '</span>';
+  }
+
+  /** 지금 곡 기록 화면의 레벨 기준: 한섭 필터면 한섭 공식 레벨(krLevel), 그 밖에는 일섭 최신 패치 레벨(jpLevel + jpIsPlus) */
+  function currentChartBasis() {
+    return L.basisForServerFilter(ui.songs.server);
+  }
+
+  /** 난이도 표기 (기준별: 한섭 34 · 일섭 33+) */
+  function levelText(songId, difficulty, level, basis) {
+    return L.chartBasisLabel(songId, difficulty, level, basis === undefined ? currentChartBasis() : basis);
   }
 
   function formatLevelPlus(v) {
@@ -111,13 +122,22 @@
     return (Math.floor(v) === v) ? String(v) : v.toFixed(1);
   }
 
-  var cachedCatalogLevels = null;
+  var cachedCatalogLevels = {};
   var cachedCatalogLevelsSrc = null;
 
-  /** 곡별 공식 정수 레벨 표 (catalog 기준). 거병/문어 계산은 기록 레벨보다 이 공식 레벨을 우선한다. */
-  function catalogLevelMap() {
+  /**
+   * 기준(basis)별 곡→채보 공식 정수 레벨 표.
+   *   일섭 기준(기본) = jpLevel(없으면 한섭 전용 곡은 krLevel · jpIsPlus 는 거병·문어에 안 쓰고 정수만)
+   *   한섭 기준 = krLevel (일섭 전용 곡은 빈 행 → 계산·서열표에서 제외)
+   */
+  function catalogLevelMap(basis) {
+    var b = L.normalizeChartServer(basis === undefined ? currentChartBasis() : basis);
+    var fromLevels = L.buildBasisLevelMap(b);
+    if (fromLevels) return fromLevels;
+    // 채보별 레벨표가 없을 때(구 데이터 호환): 카탈로그 채보 레벨을 그대로 쓴다
     if (!catalog) return null;
-    if (cachedCatalogLevels && cachedCatalogLevelsSrc === catalog) return cachedCatalogLevels;
+    if (cachedCatalogLevelsSrc !== catalog) { cachedCatalogLevels = {}; cachedCatalogLevelsSrc = catalog; }
+    if (cachedCatalogLevels[b]) return cachedCatalogLevels[b];
     var map = {};
     for (var i = 0; i < catalog.length; i++) {
       var c = catalog[i];
@@ -129,13 +149,13 @@
       }
       map[c.id] = m;
     }
-    cachedCatalogLevels = map;
-    cachedCatalogLevelsSrc = catalog;
+    cachedCatalogLevels[b] = map;
     return map;
   }
 
   function currentRating() {
-    return L.computeRating(data.songs, { levels: catalogLevelMap() });
+    var basis = currentChartBasis();
+    return L.computeRating(data.songs, { levels: catalogLevelMap(basis), basis: basis });
   }
 
   // ---------------------------------------------------------------- 상태
@@ -150,7 +170,7 @@
     renderedTab: null,
     settingsMessage: '',
     scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
-    // v1.5.5 통계 탭 보기: 요약 | 서열표 (서열표 난이도 · 달성 필터)
+    // v1.5.5 통계 탭 보기: 요약 | 서열표 · v1.2.0 미래시 추가 (서열표 난이도 · 달성 필터)
     stats: {
       view: 'summary',
       tierDiff: 'MASTER',
@@ -238,6 +258,8 @@
       favoriteOnly: false,
       minLevel: null,
       maxLevel: null,
+      // v1.2.0 서버 필터: 전체('all', 기본 · 일섭 최신 패치 레벨로 표시) | 한섭('kr' · 한섭 공식 레벨) | 일섭('jp' · 일섭 기준 전곡)
+      server: 'all',
       sort: 'RECENT',
       limit: CHUNK
     },
@@ -489,7 +511,7 @@
       return;
     }
     fetchCatalog().then(function (c) {
-      catalog = c;
+      setCatalogInMemory(c);
       if (!data || data.catalogVersion >= L.CATALOG_VERSION) return;
       data = L.syncCatalog(data, c).data;
       saveToStorage();
@@ -753,13 +775,30 @@
     ui.filtered = L.filterSongs(data.songs, ui.songs);
   }
 
+  function serverChipsHtml() {
+    var server = L.normalizeSongServerFilter(ui.songs.server);
+    return L.SONG_SERVER_FILTERS.map(function (f) {
+      var on = server === f.name;
+      return '<button type="button" class="chip server-chip server-chip-' + f.name + (on ? ' selected' : '') + '" data-action="pick-server" data-server="' + f.name + '" aria-pressed="' + on + '">' + esc(f.label) + '</button>';
+    }).join('');
+  }
+
+  /** 지금 선택한 서버 필터에 따른 난이도 표시 기준 안내 */
+  function basisNoteText() {
+    var server = L.normalizeSongServerFilter(ui.songs.server);
+    if (server === 'kr') return '난이도 표시: 한섭 공식 레벨 · 한섭 곡만 보여요';
+    if (server === 'jp') return '난이도 표시: 일섭 최신 난이도 패치 레벨(+ 포함) · 일섭 기준 전곡';
+    return '난이도 표시: 일섭 최신 난이도 패치 레벨(+ 포함) · 일섭 전용 곡 포함';
+  }
+
   function filterChipsHtml() {
     var s = ui.songs;
     var unitLabel = s.unit ? L.unitOf(s.unit).shortLabel : '유닛 전체';
     var diffLabel = s.difficulty || '난이도 전체';
     var statusLabel = s.status ? '상태: ' + L.statusLabel(s.status) : '상태 전체';
     var levelActive = s.minLevel != null || s.maxLevel != null;
-    return '<button type="button" class="chip' + (s.unit ? ' selected' : '') + '" data-action="pick-unit" aria-haspopup="dialog">' + esc(unitLabel) + icon('chevronDown', 13) + '</button>' +
+    return '<span class="server-chip-group" role="group" aria-label="서버 필터와 난이도 기준">' + serverChipsHtml() + '</span>' +
+      '<button type="button" class="chip' + (s.unit ? ' selected' : '') + '" data-action="pick-unit" aria-haspopup="dialog">' + esc(unitLabel) + icon('chevronDown', 13) + '</button>' +
       '<button type="button" class="chip' + (s.difficulty ? ' selected' : '') + '" data-action="pick-difficulty" aria-haspopup="dialog">' + esc(diffLabel) + icon('chevronDown', 13) + '</button>' +
       '<button type="button" class="chip' + (s.status ? ' selected' : '') + '" data-action="pick-status" aria-haspopup="dialog">' + esc(statusLabel) + icon('chevronDown', 13) + '</button>' +
       '<button type="button" class="chip' + (s.favoriteOnly ? ' selected' : '') + '" data-action="toggle-favonly" aria-pressed="' + s.favoriteOnly + '">★ 즐겨찾기만</button>' +
@@ -783,11 +822,13 @@
       ? '전체 ' + data.songs.length + '곡'
       : '검색 결과 ' + ui.filtered.length + ' / 전체 ' + data.songs.length + '곡';
     if (btn) btn.hidden = L.isDefaultFilter(ui.songs);
+    var note = $('basisNote');
+    if (note) note.textContent = basisNoteText();
   }
 
   function loadingHtml() {
     return '<div class="state-panel"><div class="spinner" aria-hidden="true"></div>' +
-      '<div class="state-title">한섭 전곡 DB 654곡을 불러오는 중이에요…</div>' +
+      '<div class="state-title">한섭 전곡 DB와 일섭 추가 곡을 불러오는 중이에요…</div>' +
       '<div class="state-desc">처음 한 번만 내려받으면, 다음부터는 인터넷 없이도 바로 열려요.</div></div>';
   }
 
@@ -827,7 +868,7 @@
       '<div class="song-top">' +
         jacketHtml(song.id, song.unit, 'sm') +
         '<div class="song-info">' +
-          '<div class="song-title-row"><span class="song-title">' + esc(song.title) + '</span>' + originBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+          '<div class="song-title-row"><span class="song-title">' + esc(song.title) + '</span>' + originBadgeHtml(song.id) + jpOnlyBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
           (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
           '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
         '</div>' +
@@ -936,6 +977,7 @@
     ui.songs.favoriteOnly = false;
     ui.songs.minLevel = null;
     ui.songs.maxLevel = null;
+    ui.songs.server = 'all';
     ui.songs.sort = 'RECENT';
     var input = $('searchInput');
     if (input) input.value = '';
@@ -988,6 +1030,7 @@
           '</div>' +
           '<div class="chip-row" id="filterChips">' + filterChipsHtml() + '</div>' +
           '<div class="count-row"><span id="countLabel" class="count-label"></span><button type="button" id="resetFilters" class="text-btn" data-action="reset-filters" hidden>필터 초기화</button></div>' +
+          '<div class="basis-note" id="basisNote"></div>' +
         '</header>' +
         '<div class="scroll-area" id="songScroll">' +
           '<div id="songList" class="song-list"></div>' +
@@ -1056,6 +1099,19 @@
 
   // ---------------------------------------------------------------- 곡 상세 · 곡 편집 · 기록 편집 모달
 
+  /** 채보의 한섭·일섭 레벨이 다를 때 둘을 나란히 보여 주는 참고 힌트 (상세 화면) */
+  function levelCrossHintHtml(songId, difficulty) {
+    if (!L.chartLevelInfo(songId, difficulty)) return '';
+    var krOnly = !L.isJpSongId(songId) && !L.isJpAvailableSong(songId);
+    if (krOnly) return '<div class="diff-level-cross">한섭 전용 곡 · 일섭 미출시</div>';
+    var info = L.chartLevelInfo(songId, difficulty);
+    if (!info.krLevel) return '<div class="diff-level-cross">일섭 전용 · 한섭 미출시</div>';
+    var kr = String(info.krLevel);
+    var jp = info.jpLevel > 0 ? (info.jpLevel + (info.jpIsPlus ? '+' : '')) : kr;
+    if (kr === jp) return '';
+    return '<div class="diff-level-cross">한섭 Lv ' + esc(kr) + ' · 일섭 Lv ' + esc(jp) + '</div>';
+  }
+
   function difficultyRowHtml(d, rec, songId) {
     var hasRecord = rec && L.recIsNotEmpty(rec);
     var info;
@@ -1067,8 +1123,10 @@
       var acc = L.accuracyPercent(rec);
       if (acc != null) parts.push('계산 정확도 ' + L.formatAccuracy(acc));
       if (rec.updatedAt > 0) parts.push(L.formatDate(rec.updatedAt));
-      info = '<div class="diff-row-top"><span class="diff-level">' + (rec.level > 0 ? 'Lv ' + esc(levelText(songId, d.name, rec.level)) : '레벨 미입력') + '</span>' +
+      var lvLabel = rec.level > 0 ? levelText(songId, d.name, rec.level) : '';
+      info = '<div class="diff-row-top"><span class="diff-level">' + (lvLabel ? 'Lv ' + esc(lvLabel) : '레벨 미입력') + '</span>' +
         statusPillHtml(rec.status, 'lg') + '</div>' +
+        levelCrossHintHtml(songId, d.name) +
         (parts.length ? '<div class="diff-row-parts">' + esc(parts.join(' · ')) + '</div>' : '');
     }
     return '<button type="button" class="diff-row" data-action="detail-diff" data-diff="' + d.name + '">' +
@@ -1086,7 +1144,7 @@
         '<div class="detail-title-row">' +
           jacketHtml(song.id, song.unit, 'md') +
           '<div class="detail-title-text">' +
-            '<div class="song-title-row"><h2 class="detail-title">' + esc(song.title) + '</h2>' + originBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
+            '<div class="song-title-row"><h2 class="detail-title">' + esc(song.title) + '</h2>' + originBadgeHtml(song.id) + jpOnlyBadgeHtml(song.id) + (song.isSample ? '<span class="sample-badge">샘플</span>' : '') + '</div>' +
             (song.altTitle ? '<div class="song-alt">' + esc(song.altTitle) + '</div>' : '') +
             '<div class="song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span><span class="song-sub">' + esc(unit.label) + (song.artist ? ' · ' + esc(song.artist) : '') + '</span></div>' +
             '<a class="youtube-btn" id="songYoutubeLink" href="' + esc(yt) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(song.title) + ' YouTube에서 찾기">' + icon('play', 15) + 'YouTube에서 찾기</a>' +
@@ -1096,9 +1154,9 @@
       '</div>' +
       '<div class="modal-scroll">' +
         '<div class="section-label">채보 기록</div>' +
-        '<p class="hint">난이도를 눌러 상태·스코어·판정을 기록하세요. 레벨은 한섭 DB 기준으로 채워져 있어요.</p>' +
+        '<p class="hint">난이도를 눌러 상태·스코어·판정을 기록하세요. 지금은 <b>' + (currentChartBasis() === 'kr' ? '한섭 공식 레벨' : '일섭 최신 난이도 패치 레벨(+ 포함)') + '</b> 기준으로 보여요.</p>' +
         '<div class="diff-list">' + rows + '</div>' +
-        '<p class="hint detail-note">레벨 옆 + 표시(예: 29+)는 일섭 공식 난이도 세분화(isPlus) 기준이에요.</p>' +
+        '<p class="hint detail-note">레벨 옆 + 표시(예: 29+)는 일섭 공식 난이도 세분화(isPlus) 기준이에요. 한섭·일섭 레벨이 다르면 난이도 아래에 <b>한섭 Lv · 일섭 Lv</b> 를 나란히 보여 줘요.</p>' +
       '</div>' +
       '<div class="modal-actions">' +
         '<button type="button" class="btn-outline" data-action="detail-edit">정보 수정</button>' +
@@ -1568,6 +1626,7 @@
     var r = currentRating();
     var ci = r.constantsInfo;
     var meta = L.getSongMeta();
+    var basis = currentChartBasis();
     var basisBadge = ci.loaded
       ? '<span class="rating-basis-badge is-const">서열표 상수 적용</span>'
       : '<span class="rating-basis-badge is-basic">기본 레벨(추정)</span>';
@@ -1576,15 +1635,17 @@
       basisLine = '난이도 상수(Level+): ' + esc(ci.sourceLabel || '셐포스') + (ci.updatedAt ? ' · ' + esc(ci.updatedAt) + ' 기준' : '') +
         ' · ' + ci.matchedSongs + ' / ' + ci.totalSongs + '곡 반영' +
         ' · 상수 있는 채보 ' + L.formatNumber(ci.constantCharts) + ' / ' + L.formatNumber(ci.totalCharts) + '채보' +
-        ' (상수 없는 채보는 공식 레벨로 계산) · CLEAR 와 EASY~HARD 는 항상 공식 레벨';
+        ' (상수 없는 채보는 기준 정수 레벨로 계산) · CLEAR 와 EASY~HARD 는 항상 정수 레벨';
     } else {
-      basisLine = '서열표 상수(Level+)를 불러오지 못해 모든 채보를 곡의 공식 정수 레벨로 계산했어요.';
+      basisLine = '서열표 상수(Level+)를 불러오지 못해 모든 채보를 기준 정수 레벨로 계산했어요.';
     }
     var plusLine = '';
     if (meta && meta.plusSource) {
       var pc = meta.plusCounts || {};
-      plusLine = '<br>난이도 +(예: 29+): 일섭 공식 isPlus 기준 · 한섭 레벨과 같은 ' + (pc.matchedKrLevel != null ? pc.matchedKrLevel : 0) + '채보에 표시';
+      plusLine = '<br>난이도 +(예: 29+): 일섭 공식 isPlus 기준 · 일섭 기준 ' + (pc.jpPlusCharts != null ? pc.jpPlusCharts : 0) + '채보에 표시 (한섭 기준은 공식 정수 레벨)';
     }
+    var basisNowLine = '<br><b>지금 기준: ' + (basis === 'kr' ? L.KR_SERVER_BASIS_NOTE : L.JP_SERVER_BASIS_NOTE) + '</b>' +
+      (basis === 'kr' ? ' · 일섭 전용 곡 기록은 한섭 기준 점수에서 빠져요' : ' · 한섭 전용 곡은 한섭 레벨로 대체');
     var geo = r.geobyeong;
     var mun = r.muneo;
     return '<section class="section-card rating-card" id="ratingCard">' +
@@ -1606,26 +1667,29 @@
         '</div>' +
         ratingDetailsHtml('geobyeong', geo, '아직 클리어한 Easy~Master 채보가 없어요. 곡 기록에서 상태를 올리면 여기에 쌓여요.') +
         ratingDetailsHtml('muneo', mun, '아직 클리어한 Append 채보가 없어요. Append 클리어·FC·AP 기록이 여기에 쌓여요.') +
-        '<p class="rating-basis">' + basisLine + plusLine + '</p>' +
+        '<p class="rating-basis">' + basisLine + plusLine + basisNowLine + '</p>' +
       '</section>';
   }
 
   // ------------------------------------------------ v1.5.5 서열표 (상수/티어표 · Android v1.5.5 TierTable 과 같은 규칙)
 
+  function normalizeStatsView(view) {
+    if (view === 'tier' || view === 'future') return view;
+    return 'summary';
+  }
+
   function statsSegmentInner() {
-    var view = ui.stats.view === 'tier' ? 'tier' : 'summary';
-    var defs = [{ id: 'summary', label: '요약' }, { id: 'tier', label: '서열표' }];
+    var view = normalizeStatsView(ui.stats.view);
+    var defs = [{ id: 'summary', label: '요약' }, { id: 'tier', label: '서열표' }, { id: 'future', label: '미래시' }];
     return defs.map(function (d) {
       var on = view === d.id;
       return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="stats-view" data-view="' + d.id + '">' + d.label + '</button>';
     }).join('');
   }
 
-  function statsHeaderHtml(isTier) {
+  function statsHeaderHtml(sub) {
     return '<header class="topbar stats-top">' +
-        '<div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">' +
-          (isTier ? '난이도 상수 서열표에서 내 AP · FC · CL 달성 현황을 봐요' : '등록한 채보 기록을 한눈에 정리했어요') +
-        '</p></div>' +
+        '<div class="title-text"><h1 class="page-title">통계</h1><p class="page-sub">' + sub + '</p></div>' +
         '<div class="segment-row compact stats-segment" role="tablist" aria-label="통계 보기">' + statsSegmentInner() + '</div>' +
       '</header>';
   }
@@ -1634,6 +1698,15 @@
     return L.TIER_DIFFICULTIES.map(function (d) {
       var on = ui.stats.tierDiff === d;
       return '<button type="button" class="chip tier-diff-chip diff-chip-' + d + (on ? ' selected' : '') + '" data-action="tier-diff" data-diff="' + d + '" aria-pressed="' + on + '">' + d + '</button>';
+    }).join('');
+  }
+
+  /** v1.2.0 서열표 레벨 기준: 한섭 기준(krLevel) | 일섭 기준(jpLevel + jpIsPlus) — 곡 기록 탭 서버 필터와 같은 상태를 공유한다 */
+  function tierBasisChipsHtml() {
+    var basis = currentChartBasis();
+    return L.CHART_SERVERS.map(function (s) {
+      var on = basis === s.name;
+      return '<button type="button" class="chip tier-basis-chip basis-chip-' + s.name + (on ? ' selected' : '') + '" data-action="tier-basis" data-basis="' + s.name + '" aria-pressed="' + on + '">' + esc(s.label) + '</button>';
     }).join('');
   }
 
@@ -1681,6 +1754,9 @@
     var total = c.total;
     var d = L.DIFFICULTY_BY_NAME[table.difficulty];
     var source = tierConstantsSourceText();
+    var basis = currentChartBasis();
+    var basisLine = '<p class="hint tier-basis-note" id="tierBasisNote"><b>' + (basis === 'kr' ? esc(L.KR_SERVER_BASIS_NOTE) : esc(L.JP_SERVER_BASIS_NOTE)) + '</b>' +
+      (basis === 'kr' ? ' · 일섭 전용 곡은 한섭 서열표에서 빠져요' : ' · 한섭 전용 곡은 한섭 레벨로 표시') + '</p>';
     var note = source
       ? '서열표 상수: ' + esc(source) + ' · AP 상수 우선(없으면 FC 상수) 기준이에요. 달성 필터와 카운트는 AP · FC · CL · 미달성 상태를 정확히 나눠 센 값이고, 상수가 없는 채보는 맨 아래 <b>상수 미분류</b>에 모아요.'
       : '서열표 상수(Level+)를 불러오지 못해 모든 채보를 <b>상수 미분류</b>에 모았어요. 온라인이 되면 다시 불러와 주세요.';
@@ -1690,6 +1766,7 @@
           '<div class="tier-summary-total">총 <b>' + L.formatNumber(total) + '</b>채보 · 상수 <b>' + L.formatNumber(c.withConstant) + '</b>' +
             (c.unclassified > 0 ? ' · 상수 미분류 ' + L.formatNumber(c.unclassified) : '') + '</div>' +
         '</div>' +
+        basisLine +
         '<div class="tier-stat-grid">' +
           tierStatTileHtml('ts-ap', 'AP', c.ap, total) +
           tierStatTileHtml('ts-fc', 'FC', c.fc, total) +
@@ -1756,7 +1833,7 @@
   }
 
   function tierDynamicInner(table) {
-    table = table || L.buildTierTable(data.songs, ui.stats.tierDiff);
+    table = table || L.buildTierTable(data.songs, ui.stats.tierDiff, { basis: currentChartBasis() });
     var filter = ui.stats.tierFilter || 'ALL';
     var groups = L.filterTierGroups(table.groups, filter);
     var body;
@@ -1776,11 +1853,13 @@
   }
 
   function renderStatsTierScreen() {
-    var table = L.buildTierTable(data.songs, ui.stats.tierDiff);
+    var table = L.buildTierTable(data.songs, ui.stats.tierDiff, { basis: currentChartBasis() });
     $('screen').innerHTML = '<div class="screen-col">' +
-      statsHeaderHtml(true) +
+      statsHeaderHtml('난이도 상수 서열표에서 내 AP · FC · CL 달성 현황을 봐요') +
       '<div class="scroll-area" id="pageScroll"><div class="page-pad tier-pad">' +
         '<section class="section-card tier-controls" id="tierControls">' +
+          '<div class="tier-control-row"><div class="tier-control-label">레벨 기준 (곡 기록 탭 서버 필터와 연동)</div>' +
+            '<div class="chip-row wrap tier-chips" id="tierBasisChips" role="group" aria-label="서열표 레벨 기준">' + tierBasisChipsHtml() + '</div></div>' +
           '<div class="tier-control-row"><div class="tier-control-label">난이도</div>' +
             '<div class="chip-row wrap tier-chips" id="tierDiffChips" role="group" aria-label="서열표 난이도">' + tierDiffChipsHtml() + '</div></div>' +
           '<div class="tier-control-row"><div class="tier-control-label">달성 필터</div>' +
@@ -1792,14 +1871,16 @@
     ensureNotifyBell();
   }
 
-  /** 서열표 필터·난이도 변경: 칩 상태와 아래 내용만 다시 그린다 (스크롤 위치 유지 옵션). */
+  /** 서열표 필터·난이도·기준 변경: 칩 상태와 아래 내용만 다시 그린다 (스크롤 위치 유지 옵션). */
   function refreshTierDynamic(keepScroll) {
     var dyn = $('tierDynamic');
     if (!dyn) { if (ui.tab === 'stats') renderStatsScreen(); return; }
     var sc = $('pageScroll');
     var top = sc ? sc.scrollTop : 0;
-    var table = L.buildTierTable(data.songs, ui.stats.tierDiff);
+    var table = L.buildTierTable(data.songs, ui.stats.tierDiff, { basis: currentChartBasis() });
     dyn.innerHTML = tierDynamicInner(table);
+    var basisWrap = $('tierBasisChips');
+    if (basisWrap) basisWrap.innerHTML = tierBasisChipsHtml();
     var diffWrap = $('tierDiffChips');
     if (diffWrap) diffWrap.innerHTML = tierDiffChipsHtml();
     var fltWrap = $('tierFilterChips');
@@ -1808,7 +1889,7 @@
   }
 
   function switchStatsView(view) {
-    var next = view === 'tier' ? 'tier' : 'summary';
+    var next = normalizeStatsView(view);
     if (ui.stats.view === next) return;
     ui.stats.view = next;
     if (ui.tab === 'stats') {
@@ -1820,6 +1901,7 @@
 
   function renderStatsScreen() {
     if (ui.stats.view === 'tier') { renderStatsTierScreen(); return; }
+    if (ui.stats.view === 'future') { renderStatsFutureScreen(); return; }
     var songs = data.songs;
     var overall = L.overallStats(songs);
     var diffStats = L.difficultyStats(songs);
@@ -1871,7 +1953,7 @@
         }).join('');
 
     $('screen').innerHTML = '<div class="screen-col">' +
-      statsHeaderHtml(false) +
+      statsHeaderHtml('등록한 채보 기록을 한눈에 정리했어요') +
       '<div class="scroll-area" id="pageScroll"><div class="page-pad stats-grid">' +
         ratingCardHtml() +
         '<section class="section-card">' +
@@ -1890,6 +1972,122 @@
         '<section class="section-card"><div class="card-title">유닛별 현황</div>' + unitRows + '</section>' +
         '<section class="section-card"><div class="card-title">최근 기록 타임라인</div>' + timeline + '</section>' +
       '</div></div>' +
+    '</div>';
+    ensureNotifyBell();
+  }
+
+  // ------------------------------------------------ v1.2.0 미래시 (통계 탭 — 요약 | 서열표 | 미래시)
+
+  function futureBannerHtml(ev) {
+    var inner = ev.bannerUrl
+      ? '<img class="future-banner-img" src="' + esc(ev.bannerUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+      : '<span class="future-banner-fallback">' + esc(ev.eventTypeLabel || '이벤트') + '</span>';
+    return '<div class="future-banner" style="background:linear-gradient(135deg, rgba(51,170,238,0.55), rgba(136,68,153,0.45))">' + inner + '</div>';
+  }
+
+  function futureSongRowHtml(s) {
+    var unit = L.unitOf(s.unit);
+    var dateLine;
+    if (s.kind === 'krUpcoming') {
+      dateLine = '<span class="future-date-tag is-official">' + esc(L.KR_OFFICIAL_TAG) + ' ' + esc(s.krPublishedDate || '—') + '</span>' +
+        '<span class="future-date-sub">일섭 ' + esc(s.jpPublishedDate || '—') + '</span>';
+    } else if (s.kind === 'krReleased') {
+      dateLine = '<span class="future-date-tag is-released">한섭 출시됨 ' + esc(s.krPublishedDate || '—') + '</span>' +
+        '<span class="future-date-sub">일섭 ' + esc(s.jpPublishedDate || '—') + '</span>';
+    } else {
+      dateLine = s.stale
+        ? '<span class="future-date-tag is-stale">예상일 지남 · 한섭 미출시</span><span class="future-date-sub">일섭 ' + esc(s.jpPublishedDate || '—') + ' (예상 ' + esc(s.expectedKrDate || '—') + ')</span>'
+        : '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(s.expectedKrDate || '—') + '</span><span class="future-date-sub">일섭 ' + esc(s.jpPublishedDate || '—') + '</span>';
+    }
+    return '<button type="button" class="future-song" data-action="future-open" data-song-id="' + esc(s.id) + '" aria-label="' + esc(s.title) + ' 기록 열기">' +
+        jacketHtml(s.id, s.unit, 'sm') +
+        '<span class="future-song-body">' +
+          '<span class="future-song-title-row"><span class="future-song-title">' + esc(s.title) + '</span>' + (L.songOriginTag(s.id) ? originBadgeHtml(s.id) : '') + jpOnlyBadgeHtml(s.id) + '</span>' +
+          (s.altTitle ? '<span class="future-song-alt">' + esc(s.altTitle) + '</span>' : '') +
+          '<span class="future-song-meta"><span class="unit-dot" style="background:' + unit.color + '"></span>' + esc(unit.label) + (s.artist ? ' · ' + esc(s.artist) : '') + '</span>' +
+          '<span class="future-song-dates">' + dateLine + '</span>' +
+        '</span>' +
+        icon('chevronRight', 16, 'chev') +
+      '</button>';
+  }
+
+  function futureEventCardHtml(ev) {
+    return '<article class="future-event">' +
+        futureBannerHtml(ev) +
+        '<div class="future-event-body">' +
+          '<div class="future-event-top"><span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span><span class="future-event-unit">' + esc(ev.unitLabel || '') + '</span></div>' +
+          '<h3 class="future-event-name">' + esc(ev.name) + '</h3>' +
+          '<div class="future-event-dates">' +
+            '<span class="future-event-jp">일섭 ' + esc(ev.jpStartDate || '—') + ' ~ ' + esc(ev.jpEndDate || '—') + '</span>' +
+            '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(ev.expectedKrStart || '—') + ' ~ ' + esc(ev.expectedKrEnd || '—') + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function futureKrEventRowHtml(ev) {
+    return '<div class="future-kr-event">' +
+        '<span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' +
+        '<span class="future-kr-event-name">' + esc(ev.name) + '</span>' +
+        '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
+      '</div>';
+  }
+
+  function renderStatsFutureScreen() {
+    var fd = L.getFutureData();
+    var body;
+    if (!fd) {
+      body = '<section class="section-card future-empty"><p class="hint">미래시 데이터를 불러오지 못했어요.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>' +
+        '<button type="button" class="btn-outline btn-block" data-action="future-retry">다시 불러오기</button></section>';
+    } else {
+      var upcoming = L.futureSongsOfKind(fd, 'krUpcoming');
+      var jpOnly = L.futureSongsOfKind(fd, 'jpOnly');
+      var released = L.futureSongsOfKind(fd, 'krReleased');
+      var jpOnlyFuture = jpOnly.filter(function (s) { return !s.stale; });
+      var jpOnlyStale = jpOnly.filter(function (s) { return s.stale; });
+      var parts = [];
+      parts.push('<section class="section-card future-intro" id="futureIntro">' +
+        '<div class="card-title">🔭 미래시</div>' +
+        '<p class="hint">일섭이 한섭보다 먼저 나온 곡·이벤트를 미리 보고 바로 기록할 수 있어요. 기준일 ' + esc(fd.generatedAt || '—') + ' · 예상 한섭 일정 = 일섭 + ' + esc(String(fd.lagDays || 365)) + '일 (최근 한섭 공통 이벤트 지연 중앙값)</p>' +
+        (fd.note ? '<p class="hint future-disclaimer">' + esc(fd.note) + '</p>' : '') +
+        (fd.lagNote ? '<p class="hint future-lag-note">' + esc(fd.lagNote) + '</p>' : '') +
+        '<p class="hint">※ 예상 날짜는 공식 확정 일정이 아니에요. 한섭 공식 일정이 등록된 곡·이벤트에는 <b>' + esc(L.KR_OFFICIAL_TAG) + '</b> 표시를 달아 두었어요.</p>' +
+      '</section>');
+      if (released.length) {
+        parts.push('<section class="section-card future-section" id="futureReleased">' +
+          '<div class="card-title">최근 한섭 출시 <span class="future-count">' + released.length + '곡</span></div>' +
+          '<p class="hint">한섭에 막 출시된 곡이에요. 한섭 곡 목록(곡 기록 DB)에는 다음 데이터 갱신 때 들어가요.</p>' +
+          '<div class="future-song-list">' + released.map(futureSongRowHtml).join('') + '</div>' +
+        '</section>');
+      }
+      parts.push('<section class="section-card future-section" id="futureUpcoming">' +
+        '<div class="card-title">한섭 출시 예정 곡 <span class="future-count">' + upcoming.length + '곡</span></div>' +
+        '<p class="hint">한섭 마스터 DB에 공식 출시일이 등록된 곡이에요. 누르면 바로 기록할 수 있어요.</p>' +
+        (upcoming.length ? '<div class="future-song-list">' + upcoming.map(futureSongRowHtml).join('') + '</div>' : '<p class="hint">아직 예정된 곡이 없어요.</p>') +
+      '</section>');
+      parts.push('<section class="section-card future-section" id="futureJpOnly">' +
+        '<div class="card-title">일섭 선행 곡 <span class="future-count">' + jpOnly.length + '곡</span></div>' +
+        '<p class="hint">한섭에는 아직 없는 일섭 곡이에요. 예상 한섭 출시일은 <b>일섭 출시일 + 약 1년(' + esc(String(fd.lagDays || 365)) + '일)</b> 근사치예요. 누르면 일섭 기준 난이도로 바로 기록할 수 있어요.</p>' +
+        '<div class="future-song-list">' + jpOnlyFuture.map(futureSongRowHtml).join('') + '</div>' +
+        (jpOnlyStale.length ? '<div class="future-stale-head">기대 시점이 이미 지난 곡 · 한섭 미출시</div><div class="future-song-list">' + jpOnlyStale.map(futureSongRowHtml).join('') + '</div>' : '') +
+      '</section>');
+      parts.push('<section class="section-card future-section" id="futureEvents">' +
+        '<div class="card-title">한섭 미출시 일섭 이벤트 <span class="future-count">' + fd.events.length + '개</span></div>' +
+        '<p class="hint">최근 1년 사이 일섭에서 열린(열리는) 이벤트 중 한섭에 아직 오지 않은 이벤트예요. 예상 한섭 일정은 일섭 일정 + 약 ' + esc(String(fd.lagDays || 365)) + '일 근사치예요.</p>' +
+        (fd.events.length ? '<div class="future-event-list">' + fd.events.map(futureEventCardHtml).join('') + '</div>' : '<p class="hint">미출시 이벤트가 없어요.</p>') +
+      '</section>');
+      if (fd.krEvents.length) {
+        parts.push('<section class="section-card future-section" id="futureKrEvents">' +
+          '<div class="card-title">한섭 공식 예정 이벤트 <span class="future-count">' + fd.krEvents.length + '개</span></div>' +
+          '<p class="hint">한섭 마스터 DB에 공식 일정이 등록된 예정 이벤트예요.</p>' +
+          '<div class="future-kr-event-list">' + fd.krEvents.map(futureKrEventRowHtml).join('') + '</div>' +
+        '</section>');
+      }
+      body = parts.join('');
+    }
+    $('screen').innerHTML = '<div class="screen-col">' +
+      statsHeaderHtml('일섭 선행 곡·이벤트로 미래시를 미리 보고 바로 기록해요') +
+      '<div class="scroll-area" id="pageScroll"><div class="page-pad future-pad">' + body + '</div></div>' +
     '</div>';
     ensureNotifyBell();
   }
@@ -2357,7 +2555,7 @@
       scheduleCloudSync();
     };
     if (!catalog) {
-      fetchCatalog().then(function (c) { catalog = c; finish(); }, function () { finish(); });
+      fetchCatalog().then(function (c) { setCatalogInMemory(c); finish(); }, function () { finish(); });
     } else {
       finish();
     }
@@ -2375,7 +2573,7 @@
     };
     if (!catalog) {
       setSettingsMessage('한섭 전곡 DB를 불러오는 중이에요…');
-      fetchCatalog().then(function (c) { catalog = c; run(); }, function () {
+      fetchCatalog().then(function (c) { setCatalogInMemory(c); run(); }, function () {
         setSettingsMessage('한섭 전곡 DB를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
       });
     } else {
@@ -2524,8 +2722,26 @@
       case '질문': return 'cat-question';
       case '라이브 팟':
       case '친구모집': return 'cat-friend';
+      case '자작패턴': return 'cat-pattern';
       default: return 'cat-chat';
     }
+  }
+
+  /** v1.2.0 자작패턴 박스: 난이도 칩 + 패턴/영상 열기 버튼(새 탭 · noopener noreferrer) */
+  function patternBoxHtml(post, compact) {
+    if (!post || post.category !== L.PATTERN_CATEGORY) return '';
+    var level = L.sanitizeChartLevel(post.chartLevel || '');
+    var url = L.sanitizeChartUrl(post.chartUrl || '');
+    if (!level && !url) return '';
+    var html = '<div class="pattern-box' + (compact ? ' is-compact' : '') + '">';
+    if (level) html += '<span class="pattern-level-chip">난이도 <b>' + esc(level) + '</b></span>';
+    if (url) {
+      html += '<a class="pattern-link-btn" href="' + esc(url) + '" target="_blank" rel="noopener noreferrer" data-action="chart-link" aria-label="' + esc(post.title || '자작패턴') + ' 패턴/영상 새 탭으로 열기">' + icon('play', 13) + '<span>패턴/영상 열기</span></a>';
+    } else {
+      html += '<span class="pattern-link-none">링크 없음</span>';
+    }
+    html += '</div>';
+    return html;
   }
 
   /** 카드에 붙는 미니 채보 배지: [MASTER] 로키 · Lv.31 · AP · 99.85% */
@@ -3212,6 +3428,7 @@
         (post.imageData ? '<div class="post-card-image"><img class="post-image-thumb" src="' + esc(post.imageData) + '" alt="" loading="lazy" decoding="async"></div>' : '') +
         (post.attachedRecord ? '<div class="post-card-attached">' + attachedRecordMiniHtml(post.attachedRecord) + '</div>' : '') +
         (isEvent && post.eventRun ? eventRunBoxHtml(post.eventRun) : '') +
+        patternBoxHtml(post, true) +
         '<div class="post-card-foot">' +
           '<span class="post-stat" aria-label="좋아요 ' + post.likeCount + '">❤️ <b>' + post.likeCount + '</b></span>' +
           '<span class="post-stat" aria-label="댓글 ' + post.commentCount + '">💬 <b>' + post.commentCount + '</b></span>' +
@@ -3349,6 +3566,7 @@
           '<div class="post-detail-body">' + esc(p.body) + '</div>' +
           (p.imageData ? '<button type="button" class="post-detail-image-btn" data-action="post-image-open" aria-label="게시글 사진 크게 보기"><img class="post-detail-image" src="' + esc(p.imageData) + '" alt="게시글 사진"></button>' : '') +
           (p.attachedRecord ? attachedRecordDetailHtml(p.attachedRecord) : '') +
+          patternBoxHtml(p, false) +
           (ev ? eventRunBoxHtml(ev) +
             (mine ? '<button type="button" class="btn-outline btn-sm eventrun-toggle" data-action="post-event-toggle"' + (state.busy ? ' disabled' : '') + '>' + (ev.isOpen !== false ? '모집 마감하기' : '다시 열기') + '</button>' : '') : '') +
           '<div class="post-detail-actions">' +
@@ -3639,6 +3857,7 @@
       if (action === 'author-open') { openAuthorProfileFromEl(a); return; }
       if (action === 'post-report') { openReportModal({ targetType: L.REPORT_TARGET_POST, post: state.post }); return; }
       if (action === 'post-image-open') { openImageLightbox(state.post.imageData); return; }
+      if (action === 'chart-link') { return; }
       if (action === 'post-like') { toggleLike(); return; }
       if (action === 'post-delete') { confirmDeletePost(false); return; }
       if (action === 'post-admin-delete') { confirmDeletePost(true); return; }
@@ -4065,7 +4284,7 @@
       noticeDialog('로그인이 필요해요', '커뮤니티에 글을 쓰려면 먼저 @아이디로 로그인해 주세요.\n설정 탭의 계정 카드에서 로그인하거나 회원가입할 수 있어요.');
       return;
     }
-    var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', attachedRecord: null, imageData: '', photoBusy: false, busy: false, message: '' };
+    var form = { category: '잡담', title: '', body: '', targetTime: '', slots: '', contact: '', chartLevel: '', chartUrl: '', attachedRecord: null, imageData: '', photoBusy: false, busy: false, message: '' };
     // v1.1.1: `공지` 탭의 공지 쓰기 버튼은 관리자에게 공지 카테고리를 미리 골라 둔다
     if (!editing && defaultCategory === L.NOTICE_CATEGORY && authUserIsAdmin()) form.category = L.NOTICE_CATEGORY;
     // v1.1.3 수정 모드: 기존 글의 카테고리 · 제목 · 본문 · 첨부 기록 · 이벤트런 정보 · 사진/GIF 를 그대로 채운다
@@ -4075,6 +4294,9 @@
       form.body = editing.body || '';
       form.attachedRecord = editing.attachedRecord || null;
       form.imageData = editing.imageData || '';
+      // v1.2.0 자작패턴 선택 필드
+      form.chartLevel = editing.chartLevel || '';
+      form.chartUrl = editing.chartUrl || '';
       var ev0 = editing.eventRun || {};
       form.targetTime = ev0.targetTime || '';
       form.slots = ev0.slots || '';
@@ -4096,6 +4318,7 @@
         return '<button type="button" class="choice-chip' + (sel ? ' selected' : '') + (c === L.NOTICE_CATEGORY ? ' notice-choice' : '') + '" data-action="compose-category" data-category="' + esc(c) + '" aria-pressed="' + sel + '">' + esc(c) + '</button>';
       }).join('');
       var isEvent = form.category === '이벤트런';
+      var isPattern = form.category === L.PATTERN_CATEGORY;
       var isNotice = form.category === L.NOTICE_CATEGORY && adminNow;
       // v1.1.1 본문 제한: 공지 1,000자 · 일반 게시물 500자 (카테고리를 바꾸면 카운터·안내·maxlength 가 바로 바뀐다)
       var bodyLimit = L.postBodyMaxLength(isNotice ? L.NOTICE_CATEGORY : form.category);
@@ -4124,6 +4347,15 @@
               '<label class="field-label" for="postContactInput">연락 방법 (예: 방 코드 12345 / 디코 @abc)</label>' +
               '<input class="input" id="postContactInput" type="text" maxlength="' + L.MAX_EVENT_CONTACT + '" autocomplete="off" placeholder="방 코드 12345" value="' + esc(form.contact) + '">' +
             '</div>' : '') +
+          (isPattern ?
+            '<div class="eventrun-form pattern-form" id="composePatternFields">' +
+              '<div class="field-label">자작패턴 정보 (선택)</div>' +
+              '<label class="field-label" for="postChartLevel">난이도 (선택 · 예: 32)</label>' +
+              '<input class="input" id="postChartLevel" type="text" maxlength="' + L.MAX_CHART_LEVEL_LEN + '" autocomplete="off" spellcheck="false" placeholder="예: 32 · 32+ · 31~33" value="' + esc(form.chartLevel) + '">' +
+              '<label class="field-label" for="postChartUrl">채보/영상 링크 (선택 · https:// 만 허용)</label>' +
+              '<input class="input" id="postChartUrl" type="text" inputmode="url" maxlength="' + L.MAX_CHART_URL_LEN + '" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://sonolus.app/... · https://youtu.be/..." value="' + esc(form.chartUrl) + '">' +
+              '<div class="caption">Sonolus · Chart Cyanvas · YouTube 등 https:// (또는 http://) 주소만 열려요. javascript: 같은 위험한 주소는 차단돼요.</div>' +
+            '</div>' : '') +
           '<div class="field-label">채보 자랑 첨부 (선택 · 내 기록 1곡)</div>' +
           '<button type="button" class="btn-outline btn-sm compose-record-btn" data-action="compose-pick-record">' + (rec ? '다른 곡 고르기' : '기록에서 곡 고르기') + '</button>' +
           '<div id="composeRecordPreview" class="compose-record-preview">' + (rec ? attachedRecordDetailHtml(rec) : '<span class="hint">첨부 안 함</span>') + '</div>' +
@@ -4151,6 +4383,8 @@
       var tt = card.querySelector('#postTargetInput'); if (tt) form.targetTime = tt.value;
       var sl = card.querySelector('#postSlotsInput'); if (sl) form.slots = sl.value;
       var ct = card.querySelector('#postContactInput'); if (ct) form.contact = ct.value;
+      var cl = card.querySelector('#postChartLevel'); if (cl) form.chartLevel = cl.value;
+      var cu = card.querySelector('#postChartUrl'); if (cu) form.chartUrl = cu.value;
     }
 
     function refreshCompose() {
@@ -4236,6 +4470,8 @@
         body: form.body,
         imageData: form.imageData,
         attachedRecord: form.attachedRecord,
+        chartLevel: form.chartLevel,
+        chartUrl: form.chartUrl,
         eventRun: { isOpen: true, targetTime: form.targetTime, slots: form.slots, contact: form.contact }
       }, {
         uid: user.uid,
@@ -4253,6 +4489,8 @@
           body: form.body,
           imageData: form.imageData,
           attachedRecord: form.attachedRecord,
+          chartLevel: form.chartLevel,
+          chartUrl: form.chartUrl,
           eventRun: { isOpen: editingEventOpen, targetTime: form.targetTime, slots: form.slots, contact: form.contact }
         }, {
           post: editing,
@@ -7213,12 +7451,32 @@
     var action = target.dataset.action;
     switch (action) {
       // ---- 곡 기록
+      case 'pick-server':
+        ui.songs.server = L.normalizeSongServerFilter(target.dataset.server);
+        applyFilterChange();
+        break;
       case 'pick-unit': openUnitSheet(); break;
       case 'pick-difficulty': openDifficultySheet(); break;
       case 'pick-status': openStatusSheet(); break;
       case 'pick-sort': openSortSheet(); break;
-      // ---- 통계 · 서열표 (v1.5.5)
+      // ---- 통계 · 서열표 (v1.5.5) · 미래시 (v1.2.0)
       case 'stats-view': switchStatsView(target.dataset.view); break;
+      case 'tier-basis':
+        // 서열표 레벨 기준 토글 — 곡 기록 탭 서버 필터와 같은 상태를 공유한다 (한섭 기준 = 'kr' · 일섭 기준 = 'jp')
+        if (target.dataset.basis === 'kr' || target.dataset.basis === 'jp') {
+          ui.songs.server = target.dataset.basis;
+          refreshTierDynamic(true);
+        }
+        break;
+      case 'future-open':
+        if (target.dataset.songId) openSongDetail(target.dataset.songId);
+        break;
+      case 'future-retry':
+        loadStaticAssets().then(function () { if (ui.tab === 'stats' && ui.stats.view === 'future') renderStatsScreen(); });
+        break;
+      case 'chart-link':
+        // 자작패턴 외부 링크 — <a> 가 새 탭으로 열고, 카드 상세는 열지 않는다
+        break;
       case 'tier-diff':
         if (target.dataset.diff && ui.stats.tierDiff !== target.dataset.diff) {
           ui.stats.tierDiff = target.dataset.diff;
@@ -7372,6 +7630,10 @@
         t.classList.add('is-error');
         if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }
+      if (t && t.classList && t.classList.contains('future-banner-img')) {
+        t.classList.add('is-error');
+        if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
+      }
     }, true);
 
     // 모달 바깥(어두운 배경)을 누르면 그 모달을 닫는다
@@ -7413,16 +7675,33 @@
 
   }
 
-  // ---------------------------------------------------------------- 한섭 전곡 DB 불러오기 · 시작
+  // ---------------------------------------------------------------- 전곡 DB(한섭 + 일섭 추가 곡) 불러오기 · 시작
 
+  /** 카탈로그를 메모리에 올리고 채보별 한섭/일섭 레벨표도 함께 넣는다 (v1.2.0). */
+  function setCatalogInMemory(c) {
+    catalog = c || [];
+    L.setChartLevels(catalog);
+    return catalog;
+  }
+
+  /** songs_kr.json(한섭 654곡) + songs_jp.json(일섭 추가 곡 jp_N)을 함께 읽는다. jp 파일이 없거나 실패해도 한섭 DB로 계속 동작한다. */
   function fetchCatalog() {
-    return fetch(L.CATALOG_PATH).then(function (res) {
+    var pKr = fetch(L.CATALOG_PATH).then(function (res) {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     }).then(function (json) {
       var parsed = L.parseCatalog(json);
       if (parsed.length === 0 && Array.isArray(json) && json.length > 0) throw new Error('카탈로그 형식이 올바르지 않아요.');
       return parsed;
+    });
+    var pJp = fetch(L.JP_SONGS_PATH).then(function (res) {
+      if (!res.ok) return [];
+      return res.json();
+    }).then(function (json) {
+      return L.parseCatalog(json);
+    }, function () { return []; });
+    return Promise.all([pKr, pJp]).then(function (both) {
+      return (both[0] || []).concat(both[1] || []);
     });
   }
 
@@ -7433,7 +7712,7 @@
     updateCountRow();
     loadStaticAssets();
     fetchCatalog().then(function (c) {
-      catalog = c;
+      setCatalogInMemory(c);
       var res = L.syncCatalog(data, c);
       data = res.data;
       saveToStorage();
@@ -7449,24 +7728,25 @@
     });
   }
 
-  /** v1.4.0 정적 자산(상수 · 곡 메타 · 자켓)을 불러온다. 실패해도 앱은 공식 레벨·그라디언트로 계속 동작한다. */
+  /** v1.4.0 정적 자산(상수 · 곡 메타 · 자켓) + v1.2.0 미래시(future_kr.json)를 불러온다. 실패해도 앱은 공식 레벨·그라디언트로 계속 동작한다. */
   function loadStaticAssets() {
     var pConst = fetchJsonAsset(L.CONSTANTS_PATH).then(function (json) { L.setRatingConstants(json); return true; }, function () { return false; });
     var pMeta = fetchJsonAsset(L.SONG_META_PATH).then(function (json) { L.setSongMeta(json); return true; }, function () { return false; });
     var pJack = fetchJsonAsset(L.JACKETS_PATH).then(function (json) { L.setJackets(json); return true; }, function () { return false; });
-    return Promise.all([pConst, pMeta, pJack]).then(function (res) {
+    var pFuture = fetchJsonAsset(L.FUTURE_PATH).then(function (json) { L.setFutureData(json); return true; }, function () { return false; });
+    return Promise.all([pConst, pMeta, pJack, pFuture]).then(function (res) {
       refreshAfterAssetsLoaded(res);
       return res;
     });
   }
 
-  /** 상수·메타·자켓을 불러온 뒤, 이미 그려 둔 화면을 최신 값으로 다시 그린다. */
+  /** 상수·메타·자켓·미래시를 불러온 뒤, 이미 그려 둔 화면을 최신 값으로 다시 그린다. */
   function refreshAfterAssetsLoaded(res) {
     // 창이 닫혔거나(테스트) 화면이 사라졌으면 아무 것도 하지 않는다
     if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
     if (!document.getElementById('screen')) return;
     if (booting) return; // 카탈로그 동기화가 끝나면 어차피 renderTab 이 다시 그린다
-    if (ui.tab === 'songs') { if (res && res[2]) renderSongList(); }
+    if (ui.tab === 'songs') { recomputeFiltered(); renderSongList(); updateCountRow(); }
     else if (ui.tab === 'stats') renderStatsScreen();
     else if (ui.tab === 'settings') refreshMyShareCard();
     else if (ui.tab === 'community' && ui.community.segment === 'profiles') refreshPublicList();
@@ -7513,7 +7793,7 @@
     if (needsSync) {
       assetsPromise.then(function () { return fetchCatalog(); }).then(function (c) {
         if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
-        catalog = c;
+        setCatalogInMemory(c);
         var res = L.syncCatalog(data, c);
         data = res.data;
         saveToStorage();
@@ -7530,9 +7810,15 @@
       });
     } else {
       // 나중에 "다시 동기화"를 누르면 바로 쓸 수 있도록 조용히 미리 받아 둔다 (실패해도 무시)
+      // v1.2.0: 채보별 한섭/일섭 레벨표도 함께 받아 두고, 받으면 현재 화면을 새 기준으로 다시 그린다
       assetsPromise.then(function () {
         if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
-        fetchCatalog().then(function (c) { catalog = c; }, function () {});
+        fetchCatalog().then(function (c) {
+          setCatalogInMemory(c);
+          if (ui.tab === 'songs') { recomputeFiltered(); renderSongList(); updateCountRow(); }
+          else if (ui.tab === 'stats') renderStatsScreen();
+          if (detailEntry && detailEntry.refresh) detailEntry.refresh();
+        }, function () {});
       });
     }
   }

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.8 · 2026-12-27 · userCodeIndex 추가 — Firebase 콘솔에 새 규칙 게시 필요)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.2.0 · 2026-12-30 · posts 자작패턴 카테고리 + chartLevel · chartUrl 선택 필드 추가 — Firebase 콘솔에 새 규칙 게시 필요)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -26,12 +26,13 @@ rules_version = '2';
 //      { uid, loginId, email, updatedAt }
 //      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
 //      · 삭제: 본인 또는 관리자.
-//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData)
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData · v1.2.0 자작패턴)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~500자(관리자 공지는 1~1000자) ·
-//        카테고리 5종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
+//        카테고리 6종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 · 자작패턴) 중 하나, 또는 관리자(isAdmin())만 '공지'
 //        선택 사진 · GIF imageData 는 data URL 문자열 650,000자 이하만 허용
 //        (사진 JPEG ≤ 280,000자 · 움직이는 GIF ≤ 600,000자 · v1.1.3 · 기존 imageData 없는 글도 그대로 허용)
+//        v1.2.0 자작패턴 선택 필드: chartLevel(난이도 문자열 ≤ 12자) · chartUrl(채보/영상 링크, https:// 또는 http:// 로 시작하는 문자열 ≤ 300자)
 //      · 수정: 관리자는 모두(게시글 고정 isPinned · pinnedAt · pinnedCommentId 포함),
 //        글쓴이 본인은 작성자 변경 금지 + 게시글 고정(isPinned · pinnedAt) 변경 금지 (댓글 고정 pinnedCommentId 는 허용),
 //        또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
@@ -146,8 +147,10 @@ service cloud.firestore {
                     && request.resource.data.body.size() >= 1
                     && ((request.resource.data.category == '공지' && request.resource.data.body.size() <= 1000)
                         || (request.resource.data.category != '공지' && request.resource.data.body.size() <= 500))
-                    && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런']
+                    && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런','자작패턴']
                         || (request.resource.data.category == '공지' && isAdmin()))
+                    && (!('chartLevel' in request.resource.data) || (request.resource.data.chartLevel is string && request.resource.data.chartLevel.size() <= 12))
+                    && (!('chartUrl' in request.resource.data) || (request.resource.data.chartUrl is string && request.resource.data.chartUrl.size() <= 300 && request.resource.data.chartUrl.matches('^https?://.*')))
                     && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 650000));
 
       allow update: if request.auth != null

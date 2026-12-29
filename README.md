@@ -1,4 +1,4 @@
-# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.1.9)
+# ⭐ 세카이 레코드 — 웹앱(PWA) 버전 (v1.2.0)
 
 **프로젝트 세카이(Project Sekai)** 한섭 전곡 채보 기록을 정리하는 **오프라인 지원 웹앱(PWA)** 입니다.
 Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 3,389채보)와 기능을 그대로 옮겨 왔으며, **v1.4.0 거병 포스(거병 점수 · 문어 점수 · 셐포스 상수)** · **곡 자켓 이미지 · YouTube 링크** · **하코/공모전/원곡 분류** · **일섭 공식 난이도 +(29+)** · **큰 AP/FC/CL 상태 배지** 가 들어 있고, **v1.4.1** 에서 PC(데스크톱) 전용 넓은 레이아웃(좌측 사이드바 · 2열 그리드 · 가운데 다이얼로그)을 추가했고, **v1.4.2** 에서 탭을 **`곡 기록 · 통계 · 커뮤 · 프로필 · 설정`** 으로 정리해 **프로필 탭**(프로필 배너 · 사진 · 편집 · 테마)과 **설정 탭**(계정 · 내 공유 카드 · 데이터 · 문의 · 버전)의 카드를 서로 바꿨습니다. (v1.3.2 커뮤니티 허브 · 계정 탭, v1.3.0 프로필 사진 · 게시판 포함) **v1.5.0** 에서는 **관리자 계정(`pjs_0616`)** 의 글 · 댓글 · 공개 프로필 삭제(빨간 관리자 버튼 · `설정 → 계정` 카드의 `관리자` 배지), **비밀번호 보기/숨기기 눈 버튼**, **회원가입 이메일 입력란(복구용 · 필수)**, **아이디 / 비밀번호 찾기**(비밀번호 재설정 메일 · 아이디 찾기 안내)를 추가했습니다. **v1.5.1** 에서는 **`설정 → 문의하기`** 가 외부 메일 대신 **앱 안의 문의하기 모달**로 열려 바로 접수(`inquiries/{inquiryId}` · 제목 1~60자 · 내용 1~1000자 · 회신처 선택 · 비회원 가능)되고, **관리자 계정(`pjs_0616`)으로 로그인했을 때만** 탭 막대 맨 오른쪽에 **`문의` 탭**이 생겨 전체 · 미처리 · 완료 필터, 완료 처리 ↔ 미처리로 되돌리기, 관리자 메모, 삭제를 할 수 있습니다. **v1.5.2** 에서는 신규 방문(초기) 기본 화면 모드를 **라이트**로 바꿉니다(이미 저장된 사용자의 선택은 그대로 유지). **v1.5.3** 에서는 관리자 전용 **`공지` 카테고리**(관리자 글쓰기 선택지 맨 앞 · `공지` 필터 칩 · 빨간 `공지` 배지)와 **최신 공지 배너**(`게시판 | 공개 프로필` 토글 바로 아래 · 카테고리 필터 칩 위 · 제목을 누르면 그 공지글 상세 모달 열림 · 공지 0건이면 숨김), 그리고 **관리자 2차 비밀번호(패스키)**(관리자 비밀번호 인증 직후 로그인 완료 전에 2차 비밀번호 모달 · 일치 때만 관리자 세션 활성화 · 취소 시 즉시 로그아웃 · 5회 연속 실패 시 자동 로그아웃)가 들어갑니다. 화면의 문의 이메일 주소 문구(`설정 → 문의하기` 카드 · 문의 모달 · 아이디 찾기 안내)는 없앴습니다. **v1.5.4** 에서는 다른 사람에게 보이는 모든 공개 화면(공개 프로필 · 게시글 · 댓글 · 내 공유 카드 · 글쓰기 안내)에서 로그인 **`@아이디`(`@username`)를 숨기고** 닉네임만 보여 줍니다(문의 작성자 표시 이름도 닉네임 → `회원` · `비회원` 순서이며, 신규 프로필 · 글 · 댓글 문서에는 `username` · `authorUsername` 필드를 빈 문자열로 저장합니다 · 본인만 보는 `설정 → 계정` 카드의 `@아이디 로그인 중` 배지만 예외). 로그인 화면에 **`로그인 상태 유지` 체크박스**(기본 체크)를 추가해 체크하면 `LOCAL`(새로고침 · 탭 닫아도 유지), 끄면 `SESSION`(탭 닫으면 자동 로그아웃) Persistence 로 로그인하고, 새로고침 직후에도 로그인(관리자는 2차 비밀번호 통과 상태까지)이 그대로 유지됩니다. 커뮤니티 카테고리 **`친구모집` → `라이브 팟`** 이름 변경과 옛 `친구모집` 글의 `라이브 팟` 표시(하위 호환)도 들어갑니다. 관리자(`pjs_0616`)의 공개 프로필 · 게시글 · 댓글 · 프로필 탭 본인 배너에 **`관리자`** 칭호 배지가 표시됩니다(`isAdmin` · `authorIsAdmin` 불리언으로 저장 · 옛 문서는 `username == pjs_0616` · `공지` 글로 판별 · 로그인 아이디는 화면에 출력하지 않음 — **v1.1** 부터는 닉네임 없이 `관리자` 배지 하나만 표시). **v1.5.5** 에서는 **`통계` 탭 상단에 `요약 | 서열표` 세그먼트 토글**을 추가해, 난이도별 **서열표(상수/티어표)** 를 볼 수 있습니다 — 난이도 필터(**`MASTER`**(기본) · `EXPERT` · `APPEND`), 달성 필터(**전체 · 미달성 · CL · FC · AP** · 칩에 카운트 표시 · 정확히 그 상태인 채보만), 상단 **AP / FC / CL / 달성(AP+FC+CL)** 카운트 타일과 스택 막대, 공식 레벨(일섭 `+` 포함) 구간 헤더(**`Lv.37+` · `Lv.37` · `Lv.36+` · `Lv.36` …** + 상수 범위 + 구간별 `AP · FC · CL · 총` 카운트) 아래 **자켓 타일 그리드**(모바일 4~5열 · PC 8~9열 · 상태 테두리/배지 · 상수 배지 · 미달성은 흐리게), **타일을 누르면 바로 그 곡 · 난이도 기록 입력 모달**이 열려 저장 즉시 서열표 달성 표시가 갱신됩니다. 상수는 AP 상수 우선(없으면 FC 상수)이고, 둘 다 없는 채보는 맨 아래 **`상수 미분류`** 구간에 모읍니다(기존 `요약` 화면은 그대로 · Android v1.5.5 와 같은 규칙). 또 **Service Worker 를 네트워크 우선(navigate · 앱 셸 요청 → 실패 시 캐시 폴백)** 으로 바꿔, 다음 업데이트부터는 **새로고침 한 번**만 하면 최신 버전이 바로 뜹니다(오프라인은 캐시로 동일 동작).
@@ -12,6 +12,7 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 **v1.1.7** 에서는 **공개 프로필에서 식별코드(`SR-XXXX-XXXX`)를 숨기고**, 로그인 입력란을 **`아이디 또는 이메일`**(placeholder `ichika_fan 또는 you@example.com`)로, 비밀번호 재설정 입력란을 **`이메일 또는 식별코드`**(placeholder `you@example.com 또는 SR-XXXX-XXXX`)로 바꿉니다. 로그인 입력값에 `@`가 있으면 이메일 형식으로 검증한 뒤 `accountIndex` 조회 없이 바로 `signInWithEmailAndPassword(이메일, 비밀번호)`로 로그인하고(`@`가 없으면 기존처럼 아이디 → `accountIndex/{id}` → 이메일), 관리자 계정은 아이디(`pjs_0616`)든 관리자 이메일이든 기존과 똑같이 **2차 비밀번호 모달**을 거칩니다. 비밀번호 찾기에 **이메일**을 넣으면 기존처럼 `sendPasswordResetEmail` 로 재설정 메일을 바로 보내고, **식별코드**(`^SR-[0-9A-F]{4}-[0-9A-F]{4}$`, 대소문자 무시)를 넣으면 보안상 자동 재설정 · 가입 이메일 조회를 하지 않고 `식별코드만으로는 자동 재설정이 불가능해요. 아래 버튼으로 관리자에게 재설정 요청을 보내 주시면 확인 후 가입 이메일로 안내해 드려요.` 안내와 **`관리자에게 재설정 요청 보내기`** 버튼을 보여 줍니다 — 누르면 **`문의하기` 모달**이 제목 `계정 · 비밀번호 찾기` · 본문 `비밀번호 재설정 요청\n식별코드: SR-XXXX-XXXX\n(아이디/닉네임 등 본인 확인에 도움 될 내용을 적어 주세요)` 로 미리 채워져 열립니다. 식별코드는 **`설정 → 계정` 로그인 상태 카드**(안내 `다른 사람에게 공개되지 않아요. 비번 분실 문의나 본인 확인 시 써 주세요.` + `복사` 버튼)와 **관리자 `문의 | 신고` 탭 카드·상세 · 계정 정지 모달**에만 계속 표시되고, 공개 프로필 모달 헤더의 식별코드 배지는 제거했습니다. `firestore.rules` 는 **v1.1.6 규칙에서 한 글자도 바꾸지 않았으므로 재게시가 필요 없습니다**. `sw.js` `VERSION = 'v1.1.7'` · `APP_VERSION = '1.1.7'` 으로 올렸습니다.
 **v1.1.8** 에서는 **비밀번호 찾기에서 식별코드(`SR-XXXX-XXXX`)만 넣으면 가입 이메일로 비밀번호 재설정 메일이 자동 발송**됩니다. 계정마다 `userCodeIndex/{codeHash}` 문서(`{ uid, email, updatedAt }` · `codeHash = SHA-256('sekai-record-code-reset-v1:' + 대문자 식별코드)` 소문자 hex 64자)를 두고, **회원가입 직후 · 로그인 · 로그인 세션 복원** 때마다 `auth.currentUser.email` 로 비차단 best-effort 저장/갱신합니다(실패해도 로그인 · 가입은 그대로). 비밀번호 찾기 모달에서 식별코드를 넣으면 **`재설정 메일 보내기` 버튼이 그대로 활성화**되어 있고(입력 중 버튼을 숨기지 않음), 누르면 `userCodeIndex/{codeHash}` 를 `get` 해서 문서에 이메일이 있으면 **화면에 이메일을 절대 노출하지 않고** 바로 `sendPasswordResetEmail` 로 발송한 뒤 `식별코드에 연결된 가입 이메일로 비밀번호 재설정 메일을 보냈어요. 메일함(스팸함 포함)을 확인해 주세요.` 를 보여 줍니다. 문서가 없으면(404 · 아직 v1.1.8 로그인 전 기존 유저 등) `아직 등록되지 않은 식별코드예요. 이메일로 찾거나 아래 버튼으로 관리자에게 문의해 주세요.` 안내와 기존 **`관리자에게 재설정 요청 보내기`** 버튼(문의하기 모달 미리 채움)이 폴백으로 나옵니다. `firestore.rules` 에는 **`userCodeIndex/{codeHash}`** 블록(get: 누구나 · list: 불가 · create/update: 본인 `uid` + `keys().hasOnly(['uid', 'email', 'updatedAt'])` · delete: 본인 또는 `isAdmin()`)을 추가해 **Firebase 콘솔에 규칙 게시가 필요**합니다. `sw.js` `VERSION = 'v1.1.8'` · `APP_VERSION = '1.1.8'` 으로 올렸습니다.
 **v1.1.9** 에서는 **계정별 기록 분리와 로그인 시 클라우드 자동 불러오기**가 들어옵니다. 예전에는 기기 기록(`data`)이 계정과 상관없이 **하나의 저장소(`sekai_data`)** 에 있어서, 계정 A 로 로그아웃한 뒤 계정 B 로 로그인 · 회원가입해도 **계정 A 의 기록 · 최근 플레이 · 설정이 그대로 보이는 버그**가 있었고, 다른 기기에서 로그인해도 서버 기록이 자동으로 내려오지 않았습니다. 이제 로컬 저장소를 **계정별 슬롯** — 비회원 `guest`(`sekai_data_slot_guest_v1`)와 로그인 계정 `uid:<uid>`(`sekai_data_slot_uid_<uid>_v1`) — 으로 나누고, 현재 활성 데이터의 주인을 `sekai_data_owner_v1`(owner-uid)에 기록합니다. **로그인 · 회원가입 · 세션 복원 · 관리자 2차 비밀번호 통과** 때 이전 계정 기록을 그 계정 슬롯에 보존한 뒤 새 계정 슬롯으로 즉시 전환하고(슬롯이 없으면 **기록 0 · 최근 플레이 0 · 기본 곡 목록 654곡**의 깨끗한 기본 카탈로그), 뒤이어 **서버 `profiles/{uid}` 를 비동기로 자동 조회**해 로컬 슬롯이 비어 있거나 서버 `updatedAt` 이 로컬의 마지막 동기화 시각보다 최신이면 서버 기록을 자동 적용하고 `서버 기록을 불러왔어요. (채보 N개)` 토스트를 보여 줍니다. **로그아웃**하면 현재 기록을 그 계정 슬롯에 저장한 뒤 비회원(guest) 슬롯으로 즉시 전환하고(`로그아웃했어요. 다시 로그인하면 서버 기록을 자동으로 불러와요.`), 공유 카드 · 알림 · 관리자 상태 · 정지 배너 · `userCodeIndex` 중복 저장 키 같은 메모리 캐시도 함께 비웁니다. 페이지를 새로 열 때도 **세션을 복원하고 서버 최신 기록을 1회 백그라운드 확인**하므로 다른 기기에서 바꾼 기록이 새로고침만으로 보입니다. 기존 단일 키(`sekai_data`)는 지금 활성 계정 데이터를 그대로 미러링하는 호환용으로만 남기고, 업그레이드 첫 실행 때 owner-uid 가 없으면 예전 단일 키의 기록을 **guest 슬롯으로 보존**합니다(로그인 세션 중이어도 현재 uid 로 자동 귀속하지 않습니다). `firestore.rules` 는 **v1.1.8 규칙에서 한 글자도 바꾸지 않았으므로 재게시가 필요 없습니다**. `sw.js` `VERSION = 'v1.1.9'` · `APP_VERSION = '1.1.9'` 로 올렸습니다.
+**v1.2.0** 에서는 **한섭/일섭 서버별 난이도**와 **일섭 곡 · 미래시 · 자작패턴 게시판**이 들어옵니다. 모든 채보에 **한섭 공식 레벨(`krLevel`)과 일섭 최신 패치 레벨(`jpLevel` + `jpIsPlus`)** 을 함께 저장하고(`songs_kr.json` 의 `levels`), 곡 기록 탭 상단에 **서버 필터 `전체 | 한섭 | 일섭`** 을 추가했습니다 — `전체`(기본)와 `일섭` 은 **일섭 최신 난이도 패치 레벨(+ 포함)** 로, `한섭` 은 **한섭 공식 레벨**로 보여 주며 일섭 전용 곡(`jp_N` · `일섭 전용` 배지)도 함께 표시합니다. 곡 상세에서는 한섭·일섭 레벨이 다를 때 `한섭 Lv 34 · 일섭 Lv 33+` 처럼 나란히 보여 줍니다. **일섭 곡 118곡**(`data/songs_jp.json`)을 추가해 한섭 기록을 그대로 둔 채 일섭 곡도 기록할 수 있고, **통계 탭에 `미래시` 세그먼트**(`요약 | 서열표 | 미래시` · `data/future_kr.json`)로 한섭 출시 예정 곡 18 · 한섭 미출시 일섭 곡 99 · 미출시 일섭 이벤트 30 · 한섭 공식 예정 이벤트 11 을 보여 줍니다(예상 한섭 일정 = 일섭 + 365일 근사치 · 공식 확정 일정 아님 · 한섭 마스터 DB 에 일정이 있으면 공식 날짜). 서열표 상단에는 **`한섭 기준 | 일섭 기준`** 토글(곡 기록 탭 서버 필터와 같은 상태 공유)을 두어 `한섭 기준`은 `krLevel`·정수 레벨, `일섭 기준`은 `jpLevel` + `jpIsPlus` 구간과 상수표로 배치하고 거병·문어 점수도 기준별 정수 레벨 폴백이 일관되게 동작합니다. 커뮤니티 게시판에는 **`자작패턴`** 카테고리(난이도 · 채보/영상 링크 선택 입력 · https/http 만 허용 · `패턴/영상 열기` 새 탭 버튼)가 추가됩니다.
 **SEO · 검색 노출·공유 미리보기(2026-12-28)** — 앱 기능·화면·버전은 그대로 **v1.1.9**(`APP_VERSION = '1.1.9'` · `sw.js` `VERSION = 'v1.1.9'`, 네트워크 우선이라 `sw.js` 캐시 버전은 올리지 않음) 두고 `index.html` `<head>` 에 검색·공유 메타데이터만 추가했습니다: 새 `<title>`(`세카이 레코드 — 프로젝트 세카이 기록 · 거병/문어 점수 · 서열표 · 커뮤니티`) · `<meta name="description">`(CL/FC/AP 기록 · 거병·문어 점수 · 일섭 `+` 서열표 · 공개 프로필 · 커뮤니티 게시판 및 라이브 팟) · `<meta name="keywords">` · `<meta name="robots" content="index, follow">` · `<link rel="canonical" href="https://sekai-record.web.app/">` · Open Graph(`og:type` · `og:locale=ko_KR` · `og:site_name` · `og:title` · `og:description` · `og:url` · `og:image` = `https://sekai-record.web.app/icons/og-image.png` 1200×630 + width/height/alt) · Twitter Card(`summary_large_image`) · JSON-LD `WebApplication`(무료 `Offer` `price: "0"`). 루트에 **`robots.txt`**(전체 허용 + `Sitemap: https://sekai-record.web.app/sitemap.xml`) · **`sitemap.xml`**(`https://sekai-record.web.app/` · `lastmod 2026-12-28` · `changefreq daily` · `priority 1.0`)을 추가하고, 앱 아이콘과 같은 별하늘·스파클 디자인의 **`icons/og-image.png`(1200×630)** 를 새로 만들었습니다.
 **iPhone · iPad(Safari → 홈 화면에 추가), Android, PC** 어디서든 앱처럼 설치해서 쓸 수 있습니다.
 
@@ -29,16 +30,19 @@ Android 앱 **세카이 레코드** 의 데이터(`songs_kr.json` — 654곡 · 
 sekai-record-pwa/
 ├── index.html                 앱 껍데기 (iOS 메타 태그 · manifest 연결 · 하단 5탭)
 ├── manifest.json              PWA 매니페스트 (standalone · #F3FAFE · 상대 경로)
-├── sw.js                      Service Worker (v1.1.9 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시)
+├── sw.js                      Service Worker (v1.2.0 · 페이지 · 앱 셸 네트워크 우선 → 실패 시 캐시 폴백 · 오프라인 캐시 · songs_kr/songs_jp/future_kr 캐시)
 ├── firestore.rules            Firestore 보안 규칙 (Firebase 콘솔에 붙여넣는 용도)
 ├── css/app.css                스타일 (유닛 테마 · 다크/라이트 · 안전 영역 · 커뮤니티 허브 세그먼트 · PC 900px+ 반응형 레이아웃)
-├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환)
+├── js/logic.js                공용 로직 (Android 의 Models/SekaiLogic/CatalogSync/Repository 이식 + 공유 프로필 · 사진 · 커뮤니티 변환 · 서버별 레벨표(levels) · 미래시 파싱 · 자작패턴 chartLevel/chartUrl(v1.2.0))
 ├── js/cloud.js                Firebase 실시간 공유 · 커뮤니티 · 문의 · 신고 · 점검 모드 siteConfig/status(v1.1.4) · 계정 정지 accountBans(v1.1.5) · 레거시 전화번호 해시 삭제 phoneIndex(v1.1.6 DELETE 전용) (아이디/이메일 로그인(v1.1.7) · 이메일/식별코드 비밀번호 찾기(v1.1.7 → v1.1.8 식별코드 자동 발송 · userCodeIndex/{codeHash} 인덱스) · 친구 코드 · posts/comments/likes · inquiries · reports(v1.1) · 오프라인 폴백 · 계정 전환 알림 onAccountDataChange(v1.1.9) · 소유자별 동기화 시각(rememberOwnerSyncTime) · 오프라인 폴백)
-├── js/app.js                  화면 · 동작 (곡 기록 · 통계 · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 계정별 기록 슬롯(guest · uid:<uid>) · switchAccountData · 자동 불러오기(v1.1.9) · 점검 오버레이/배너/점검 카드(v1.1.4) · 계정 정지 배너/모달(v1.1.5) · 식별코드 SR-XXXX-XXXX(본인 계정 카드 · 관리자 화면 전용 · v1.1.7 공개 프로필에서 숨김) · 기존 전화번호 기록 삭제 모달(v1.1.6) · 이메일/식별코드 비밀번호 찾기(v1.1.7 → v1.1.8 식별코드 자동 발송 · 404 폴백 안내))
-├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (Android v1.1 과 동일 파일 · 원본 그대로)
+├── js/app.js                  화면 · 동작 (곡 기록 · 통계(요약|서열표|미래시) · 커뮤니티 · 프로필 · 설정 · 문의 모달 · 신고 모달 · 알림창 · 관리자 문의|신고 탭 · 서버 필터/기준(v1.2.0: 전체|한섭|일섭 · 한섭|일섭 기준 · 일섭 전용 곡 · 미래시 · 자작패턴) · 계정별 기록 슬롯(guest · uid:<uid>) · switchAccountData · 자동 불러오기(v1.1.9) · 점검 오버레이/배너/점검 카드(v1.1.4) · 계정 정지 배너/모달(v1.1.5) · 식별코드 SR-XXXX-XXXX(본인 계정 카드 · 관리자 화면 전용 · v1.1.7 공개 프로필에서 숨김) · 기존 전화번호 기록 삭제 모달(v1.1.6) · 이메일/식별코드 비밀번호 찾기(v1.1.7 → v1.1.8 식별코드 자동 발송 · 404 폴백 안내))
+├── data/songs_kr.json         한섭 전곡 DB 654곡 · 3,389채보 (기존 kr_N 100% 보존 + 채보별 levels{krLevel, jpLevel, jpIsPlus} · Android v1.2.0 공통)
+├── data/songs_jp.json         일섭 추가 곡 118곡(jp_N · 608채보 · jpOnly 99 · krUpcoming 18 · krReleased 1) — 한섭 카탈로그에 없는 일섭 곡
+├── data/future_kr.json        미래시 — 한섭 미출시 일섭 곡 118 · 미출시 일섭 이벤트 30 · 한섭 공식 예정 이벤트 11 (일섭 + 365일 예상)
+├── scripts/update_data.py     데이터 갱신 스크립트 (JP/KR 마스터 DB · rilaksekai → data/*.json 재생성)
 ├── data/constants.json        셐포스 난이도 상수(Level+) 631 / 654곡 (거병 세카이 drmiku.top 원본, 2026-10-21)
-├── data/jackets.json          곡 자켓 이미지 URL 654곡 (storage.sekai.best · assetbundleName = jacket_s_NNN)
-├── data/song_meta.json        곡 분류(하코 169 · 공모전 68 · 원곡 395 = 632 / 654곡) + 일섭 공식 난이도 +(isPlus 258채보)
+├── data/jackets.json          곡 자켓 이미지 URL — jackets 654곡(kr_N) + jpJackets 118곡(jp_N) (storage.sekai.best · assetbundleName = jacket_s_NNN)
+├── data/song_meta.json        곡 분류(한섭 tags: 하코 169 · 공모전 68 · 원곡 395 = 632 / 654곡 · 일섭 추가 jpTags) + 일섭 공식 난이도 +(jpPlus 258채보) + jpServer 정보
 ├── robots.txt                 검색 크롤러 허용 + sitemap.xml 안내 (2026-12-28)
 ├── sitemap.xml                사이트맵 (https://sekai-record.web.app/ · daily · 1.0)
 ├── icons/
@@ -291,6 +295,23 @@ sekai-record-pwa/
 - **로그아웃 (`signOut`)**: 현재 데이터를 `slot(uid)` 에 저장 → `signOut()` 이 `notifyAccountDataChange('')` → **guest 슬롯(빈 카탈로그 또는 비회원 기록)으로 즉시 전환**하고 화면에서 계정 기록이 사라집니다. 안내 문구: `로그아웃했어요. 다시 로그인하면 서버 기록을 자동으로 불러와요.` (예전 `"기록은 이 기기에 그대로 남아 있어요."` 제거). 로그인 세션이 만료된 채 앱을 열어도 guest 슬롯으로 돌아갑니다(그 uid 슬롯은 보존).
 - **`logic.js` 헬퍼 · 상수**: `DATA_OWNER_KEY` · `DATA_SLOT_PREFIX` · `DATA_SYNC_KEY` · `DATA_OWNER_GUEST` · `LOGOUT_MESSAGE` · `guestOwnerToken` · `ownerTokenFromUid` · `normalizeOwnerToken` · `ownerUidFromToken` · `isGuestOwner` · `ownerSlotKey` · `readOwnerToken` · `writeOwnerToken` · `readSlot` · `writeSlot` · `readOwnerSyncTime` · `writeOwnerSyncTime` · `migrateLegacyOwner` · `switchOwnerSlots` · `emptyAccountData` · `shouldApplyRemoteProfile` · `remoteLoadedMessage`.
 
+### 16. 🗾 한섭/일섭 서버별 난이도 · 일섭 곡 · 미래시 · 자작패턴 (v1.2.0)
+- **요구사항 출처**: 12-29 공지 댓글 4건 — ① 난이도 패치로 **레벨 숫자 자체가 바뀐 채보** 미반영 ② **일섭 곡 추가** ③ **미래시** ④ **자작패턴(차트) 올리는 곳**. 추가 지시(12-30): **"한섭/일섭 나눌때 난이도도 다르게"**.
+- **데이터 (`data/*.json` · `scripts/update_data.py` 로 재생성 · Android v1.2.0 이 그대로 복사해 쓰는 공통 스키마)**:
+  - `songs_kr.json` 654곡(기존 `kr_N` 100% 보존 · `difficulties` 는 한섭 공식 레벨 그대로) 에 채보별 **`levels`** 추가 — `{ "MASTER": { "krLevel": 29, "jpLevel": 29, "jpIsPlus": true } }` (`krLevel` = `sekai-master-db-kr-diff` playLevel · `jpLevel`/`jpIsPlus` = `sekai-master-db-diff` playLevel/isPlus · 일섭 DB 에 없는 한섭 전용 20곡은 `jpLevel: null`). 곡마다 `server: "kr"` · `musicId` · `publishedAt`(한섭 출시 ms) 추가.
+  - `songs_jp.json` **118곡 · 608채보** — 일섭 마스터 DB 에는 있지만 한섭 카탈로그에 없는 곡(`jp_{musicId}` · `server: "jp"` · `assetbundleName` · `publishedAt`(일섭) · `krStatus: jpOnly 99 / krUpcoming 18 / krReleased 1` · `krPublishedAt` · `inKrMaster` · `difficulties`(일섭 정수) · `levels`). 한섭 출시 예정 곡은 한섭 마스터 DB 의 공식 레벨(`krLevel`)도 함께 저장.
+  - `jackets.json` — 기존 `jackets` 654곡 유지 + **`jpJackets`** 118곡(`https://storage.sekai.best/sekai-jp-assets/music/jacket/jacket_s_NNN/jacket_s_NNN.webp`).
+  - `song_meta.json` — 기존 `origin.tags` 632곡 유지 + **`origin.jpTags`** 115곡(일섭 추가 곡 분류) · `jpPlus`(한섭 곡 일섭 isPlus 258채보 · 값 = 일섭 playLevel) · **`jpServer`** 요약 · `levelBasisNote`.
+  - `future_kr.json` — `songs` 118(미래시 곡: `kind`, `jpPublishedDate`, `expectedKrDate`, `expectedKrSource: kr | jp+1y`, `krPublishedDate`, `stale`) · `events` 30(최근 1년 일섭 이벤트 중 한섭 미출시: `name`, `eventType(Label)`, `unitLabel`, `startAt/closedAt`, `jpStartDate/jpEndDate`, `expectedKrStart/End`, `bannerUrl`) · `krEvents` 11(한섭 공식 예정 이벤트) · `lagDays: 365` + `lagEvidence`(최근 한섭 공통 이벤트 20개 지연이 모두 365일).
+- **난이도 패치 반영 수치**: 일섭 기준 표기가 한섭과 달라지는 채보 **310개** = 숫자 자체가 바뀐 채보 **78개**(그중 일섭 `+` 이면서 숫자가 다른 채보 26개 = 예전에 `+` 가 누락되던 `kr_6 APPEND 34 → 33+`, `kr_102 유령 도쿄 MASTER 27 → 28+` 등) + 숫자는 같고 일섭 `+` 가 붙는 채보 **232개**. 대표 예시: `kr_1 APPEND 25 → 26`, `kr_6 EXPERT 28 → 29` · `MASTER 32 → 33` · `APPEND 34 → 33+`, `kr_2 APPEND 28 → 29`, `kr_131 MASTER 34 → 35`, `kr_164 Don't Fight The Music MASTER 35 → 36`. 거병·문어 점수와 서열표·곡 목록·상세 모두 기준별 레벨을 씁니다.
+- **곡 기록 탭 서버 필터 (`전체 | 한섭 | 일섭`)**: 기본 `전체` = 한섭 654 + 일섭 추가 118 = **772곡** · **일섭 최신 패치 레벨(+ 포함)** 로 표시 · 일섭 전용 곡에 **`일섭 전용`** 배지. `한섭` = 한섭 654곡만 · **한섭 공식 레벨(`krLevel`)** 로 표시(일섭 `+`·숫자 변경을 덮지 않음). `일섭` = 일섭 기준 전곡 752곡(한섭 전용 20곡 제외 · 공통 곡도 일섭 레벨). 칩 아래에 현재 난이도 표시 기준 안내(`basisNote`) · 레벨 범위 필터·높은 레벨순 정렬도 기준 레벨로 동작. 곡 상세에서는 기준 레벨을 크게, 한섭·일섭이 다르면 `한섭 Lv 34 · 일섭 Lv 33+` 를 작은 글씨로 나란히 보여 줍니다.
+- **통계 · 서열표 · 거병/문어 기준 전환**: 서열표 상단에 **`한섭 기준 | 일섭 기준`** 칩(곡 기록 탭 서버 필터와 같은 `ui.songs.server` 상태 공유 · `한섭 기준` → `server='kr'`, `일섭 기준` → `server='jp'`). `한섭 기준` 서열표는 한섭 공식 정수 레벨 구간(+ 없음 · MASTER 652채보 · 일섭 추가 곡 제외 · 상수 미분류 21) — 기존 v1.5.5 수치와 같습니다. `일섭 기준`(기본)은 일섭 최신 패치 레벨 + `+` 구간(MASTER 652 + 일섭 추가 곡 · `Lv.37+` kr_329·kr_370 등). 거병·문어 점수는 기존 공식 그대로 **상수(`constants.json`) 우선 → 없으면 그 기준 정수 레벨 폴백**(`computeRating(songs, { basis, levels })`)이고, `한섭 기준`에서는 일섭 전용 곡(`jp_N`) 기록이 점수에서 빠집니다.
+- **미래시 (통계 탭 `요약 | 서열표 | 미래시`)**: 기준일 · 지연 근거 · 면책(`공식 확정 일정이 아닙니다`) 안내 카드 아래 **최근 한섭 출시 1곡**(`jp_610 Polar Star`, 2026-12-29 한섭 출시 — 다음 데이터 갱신 때 `songs_kr.json` 편입 예정) · **한섭 출시 예정 곡 18곡**(한섭 공식 일정 · `한섭 공식 일정` 태그) · **일섭 선행 곡 99곡**(`일섭 + 1년 예상 YYYY-MM-DD` 태그 · 예정일 순 · 예상일이 지난 한섭 미출시 4곡은 따로 모음) · **한섭 미출시 일섭 이벤트 30개**(배너 이미지 `storage.sekai.best/.../event/{assetbundleName}/slide/top/event_01.webp` · 유형/유닛 · 일섭 기간 · 예상 한섭 기간) · **한섭 공식 예정 이벤트 11개**. 곡 카드를 누르면 그 `jp_N` 곡의 기록 상세 모달이 열려 바로 기록할 수 있고, 카드를 못 불러오면 `다시 불러오기`.
+- **자작패턴 게시판**: 카테고리 `자작패턴` 추가(글쓰기 선택지 · 게시판 필터 칩 · `cat-pattern` 배지). 카테고리를 고르면 **난이도(선택 · 예: 32 · `32+` · `31~33`)** 와 **채보/영상 링크(선택 · `https://`/`http://` 만 · Sonolus · Chart Cyanvas · YouTube 등)** 입력칸이 펼쳐집니다. 링크는 `javascript:`·`data:`·따옴표·공백 등을 차단(`sanitizeChartUrl`)하고 화면에는 항상 이스케이프해 넣으며, 카드·상세에 **난이도 칩**과 **`패턴/영상 열기`** 버튼(`target="_blank" rel="noopener noreferrer"`)을 그립니다. 저장은 기존 `posts` 컬렉션 + 선택 필드 `chartLevel`(≤12자) · `chartUrl`(≤300자), 수정 패치에도 포함(다른 카테고리로 바꾸면 빈 문자열). 좋아요·댓글·고정·신고·수정·삭제·관리자 정지는 그대로 동작합니다.
+- **`firestore.rules` 변경**: `posts/{postId}` 만들기 카테고리 목록에 `'자작패턴'` 추가 + `chartLevel`(string ≤ 12) · `chartUrl`(string ≤ 300 · `matches('^https?://.*')`) 조건 추가 — **Firebase 콘솔에 규칙 게시 필요**(전문은 위 `Firestore 보안 규칙` 블록 그대로).
+- **`logic.js` 헬퍼 · 상수**: `APP_VERSION = '1.2.0'` · `CATALOG_VERSION = 2` · `JP_SONGS_PATH` · `FUTURE_PATH` · `JP_SONG_PREFIX` · `JP_ONLY_BADGE` · `CHART_SERVER_KR/JP` · `CHART_SERVERS` · `SONG_SERVER_FILTERS` · `PATTERN_CATEGORY` · `MAX_CHART_LEVEL_LEN` · `MAX_CHART_URL_LEN` · `CHART_LEVEL_ERROR` · `CHART_URL_ERROR` · `parseChartLevels` · `setChartLevels` · `clearChartLevels` · `chartLevelInfo` · `normalizeChartServer` · `normalizeSongServerFilter` · `basisForServerFilter` · `isJpSongId` · `isJpAvailableSong` · `chartBasisLevel` · `chartBasisLabel` · `chartHasJpPlus` · `chartLevelsDiffer` · `buildBasisLevelMap` · `songMaxBasisLevel` · `parseFutureData` · `sanitizeFutureBannerUrl` · `setFutureData` · `getFutureData` · `futureSongsOfKind` · `sanitizeChartLevel` · `sanitizeChartUrl` · `isPatternCategory`.
+- **`sw.js`**: `VERSION = 'v1.2.0'` · 캐시 자산에 `data/songs_jp.json` · `data/future_kr.json` 추가 · `songs_kr.json`·`songs_jp.json` 은 네트워크 우선(실패 시 캐시).
+
 ## Firebase 설정 (친구 공유 켜기)
 
 Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에 이미 들어 있습니다.
@@ -308,7 +329,7 @@ Firebase 프로젝트 **`sekai-record`** 의 웹 설정 값은 `js/cloud.js` 에
 ```
 rules_version = '2';
 
-// 세카이 레코드 — Firestore 보안 규칙 (v1.1.8 · 2026-12-27 · userCodeIndex 추가 — Firebase 콘솔에 새 규칙 게시 필요)
+// 세카이 레코드 — Firestore 보안 규칙 (v1.2.0 · 2026-12-30 · posts 자작패턴 카테고리 + chartLevel · chartUrl 선택 필드 추가 — Firebase 콘솔에 새 규칙 게시 필요)
 //
 // Firebase Console → Firestore Database → 규칙(규칙 탭)에 이 내용을 그대로 붙여넣고 "게시"를 누르세요.
 // (Firebase 프로젝트: sekai-record)
@@ -334,12 +355,13 @@ rules_version = '2';
 //      { uid, loginId, email, updatedAt }
 //      · 읽기: 본인 또는 관리자.  · 만들기 · 수정: 본인만 (uid 가 문서 id 와 같고 email 이 문자열).
 //      · 삭제: 본인 또는 관리자.
-//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData)
+//   4) posts/{postId}  (v1.3.0 커뮤니티 게시판 · v1.5.3 공지 카테고리 · v1.1 사진 1장 imageData · v1.2.0 자작패턴)
 //      · 읽기: 누구나 (로그인하지 않아도 구경 가능)
 //      · 만들기: 로그인 + authorUid 가 본인 uid 와 같고, 제목 1~60자 · 본문 1~500자(관리자 공지는 1~1000자) ·
-//        카테고리 5종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) 중 하나, 또는 관리자(isAdmin())만 '공지'
+//        카테고리 6종(자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 · 자작패턴) 중 하나, 또는 관리자(isAdmin())만 '공지'
 //        선택 사진 · GIF imageData 는 data URL 문자열 650,000자 이하만 허용
 //        (사진 JPEG ≤ 280,000자 · 움직이는 GIF ≤ 600,000자 · v1.1.3 · 기존 imageData 없는 글도 그대로 허용)
+//        v1.2.0 자작패턴 선택 필드: chartLevel(난이도 문자열 ≤ 12자) · chartUrl(채보/영상 링크, https:// 또는 http:// 로 시작하는 문자열 ≤ 300자)
 //      · 수정: 관리자는 모두(게시글 고정 isPinned · pinnedAt · pinnedCommentId 포함),
 //        글쓴이 본인은 작성자 변경 금지 + 게시글 고정(isPinned · pinnedAt) 변경 금지 (댓글 고정 pinnedCommentId 는 허용),
 //        또는 좋아요·댓글 수(likeCount · commentCount · updatedAt)만 바꾸는 경우
@@ -454,8 +476,10 @@ service cloud.firestore {
                     && request.resource.data.body.size() >= 1
                     && ((request.resource.data.category == '공지' && request.resource.data.body.size() <= 1000)
                         || (request.resource.data.category != '공지' && request.resource.data.body.size() <= 500))
-                    && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런']
+                    && (request.resource.data.category in ['자랑','질문','잡담','라이브 팟','이벤트런','자작패턴']
                         || (request.resource.data.category == '공지' && isAdmin()))
+                    && (!('chartLevel' in request.resource.data) || (request.resource.data.chartLevel is string && request.resource.data.chartLevel.size() <= 12))
+                    && (!('chartUrl' in request.resource.data) || (request.resource.data.chartUrl is string && request.resource.data.chartUrl.size() <= 300 && request.resource.data.chartUrl.matches('^https?://.*')))
                     && (!('imageData' in request.resource.data) || (request.resource.data.imageData is string && request.resource.data.imageData.size() <= 650000));
 
       allow update: if request.auth != null
@@ -563,10 +587,12 @@ service cloud.firestore {
     }
   }
 }
+
 ```
 
 - **v1.5.4 규칙(로컬 반영 · 2026-12-26)**: `posts/{postId}` 만들기 허용 카테고리의 `'친구모집'` → `'라이브 팟'` 이름 변경. Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 내용을 그대로 붙여넣고 **게시**해야 `라이브 팟` 글이 저장됩니다. (읽기 · 화면 표시는 규칙 게시 없이도 동작)
 - **v1.1.1 규칙(로컬 반영 · 2026-12-26 · Firebase 콘솔 게시 전)**: `posts/{postId}` 만들기 `body.size()` 를 카테고리별로 나눠 **일반 게시물 500자 이하 · `공지` 1,000자 이하**로 제한합니다(제목 1~60자 등 나머지 조건 그대로). Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 다시 붙여넣고 **게시**해야 서버에서도 500자 제한이 적용됩니다(그 전에도 앱 화면은 500자로 막습니다).
+- **v1.2.0 규칙(로컬 반영 · 2026-12-30 · Firebase 콘솔 게시 필요)**: `posts/{postId}` 만들기의 허용 카테고리에 **`'자작패턴'`** 을 추가하고, 자작패턴 선택 필드 **`chartLevel`**(문자열 ≤ 12자) · **`chartUrl`**(문자열 ≤ 300자 · `^https?://` 로 시작) 만 있으면 허용하는 조건을 추가했습니다. 기존 profiles · accountIndex · accountRecovery · posts(읽기·수정·삭제) · comments · likes · inquiries · reports · siteConfig · accountBans · phoneIndex · userCodeIndex 규칙은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 그대로 붙여넣고 게시해야** 자작패턴 글이 서버에서 저장됩니다(게시 전에도 다른 카테고리 글·읽기는 그대로 동작).
 - **v1.1.8 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 게시 필요)**: **`userCodeIndex/{codeHash}`** 블록 추가 — `allow get: if true;`(비밀번호 찾기가 식별코드로 가입 이메일을 찾아 재설정 메일을 보낸다 · 이메일은 화면에 표시하지 않음) · `allow list: if false;` · `allow create`: 로그인 + `request.resource.data.uid == request.auth.uid` + `request.resource.data.keys().hasOnly(['uid', 'email', 'updatedAt'])` + `email` · `updatedAt` 문자열 · `allow update`: `resource.data.uid == request.auth.uid` + `request.resource.data.uid == request.auth.uid` + 같은 키 제한 · `allow delete`: 본인 또는 `isAdmin()`. 기존 v1.1.7 규칙(profiles · accountIndex · accountRecovery · posts · comments · likes · inquiries · reports · siteConfig · accountBans · phoneIndex)은 한 글자도 바꾸지 않았습니다. **Firebase 콘솔 → Firestore Database → 규칙 탭에 `firestore.rules` 를 그대로 붙여넣고 게시해야** v1.1.8 인덱스 저장 · 식별코드 자동 발송이 서버에서 동작합니다(게시 전에도 앱은 404 폴백 안내로 동작).
 - **v1.1.7 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 재게시 불필요)**: 규칙 로직 변경 없음 — v1.1.6 규칙 그대로입니다(머리말 주석만 v1.1.7 로 수정). 식별코드 숨김(화면 표시) · 이메일 로그인 · 이메일/식별코드 비밀번호 찾기는 모두 기존 컬렉션(`accountIndex` get 공개 · `inquiries` 만들기)과 Firebase Auth 만 쓰므로 **새 규칙 게시가 필요 없습니다**.
 - **v1.1.6 규칙(로컬 반영 · 2026-12-27 · Firebase 콘솔 재게시 불필요)**: 규칙 로직 변경 없음 — v1.1.5 규칙 그대로입니다(`phoneIndex` 블록 주석만 `레거시/미사용 · v1.1.6 삭제 전용` 으로 수정). v1.1.5 의 `phoneIndex` update/delete 허용(`resource.data.uid == request.auth.uid || isAdmin()`)이 `기존 전화번호 기록 삭제`(DELETE)를 그대로 처리하므로 **새 규칙 게시가 필요 없습니다**. 식별코드 `userCodeFromUid(uid)` 도 DB 를 쓰지 않습니다.
@@ -693,6 +719,7 @@ python3 -m http.server 8000
 ## 업데이트할 때 (곡 DB · 앱 내용)
 
 1. `data/songs_kr.json` 을 새 한섭 전곡 DB로 교체합니다. (형식: `[{ "id", "title", "altTitle", "artist", "unit", "difficulties": { "EASY": 8, ... } }, ...]`)
+   - **v1.2.0 부터는 `python3 scripts/update_data.py` 한 번으로** `songs_kr.json`(채보별 `levels{krLevel, jpLevel, jpIsPlus}` 포함) · `songs_jp.json` · `jackets.json` · `song_meta.json` · `future_kr.json` 을 모두 다시 만듭니다. (Android v1.2.0 도 `data/` 폴더를 그대로 복사해 같은 스키마를 씁니다.)
 2. `js/logic.js` 의 `CATALOG_VERSION` 을 올립니다. (예: `1` → `2`) → 사용자 앱이 열릴 때 비파괴 병합을 다시 수행합니다.
 3. `sw.js` 의 `VERSION` 도 올립니다. (예: `v1.5.5` → `v1.5.6`) → 새 파일을 캐시로 내려받습니다.
    `data/constants.json` · `data/jackets.json` · `data/song_meta.json` 도 바꿨다면 함께 버전을 올려 주세요.

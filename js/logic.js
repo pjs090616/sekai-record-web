@@ -11,8 +11,8 @@
   'use strict';
 
   var APP_NAME = '세카이 레코드';
-  // v1.1.9: 계정별 기록 저장소 분리(guest · uid:<uid> 슬롯) · 계정 전환 시 데이터 격리 · 로그인/세션 복원 시 서버 기록 자동 불러오기(updatedAt 비교)
-  var APP_VERSION = '1.1.9';
+  // v1.2.0: 한섭/일섭 서버별 난이도 — 채보마다 한섭 공식 레벨(krLevel) · 일섭 최신 패치 레벨(jpLevel + jpIsPlus), 일섭 전용 곡(jp_N) · 미래시 · 자작패턴 게시판
+  var APP_VERSION = '1.2.0';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -111,14 +111,36 @@
   var PHONE_SALT = 'sekai-record-phone-v1:';
   var PHONE_ERROR = '올바른 휴대폰 번호를 입력해 주세요. (예: 010-1234-5678)';
   var SCHEMA = 1;
-  /** songs_kr.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
-  var CATALOG_VERSION = 1;
+  /** songs_kr.json · songs_jp.json 내용이 바뀌면 올린다. (Android CatalogSync.CATALOG_VERSION 과 동일) */
+  var CATALOG_VERSION = 2;
   var MAX_LEVEL = 40;
   var MAX_PLAY_LOGS = 200;
   var MAX_PLAY_LOG_TIMELINE = 12;
   var MAX_SONGS = 2000;
   var MAX_LOGS = 5000;
   var CATALOG_PATH = './data/songs_kr.json';
+  /** v1.2.0 일섭 추가 곡(한섭 카탈로그에 없는 일섭 곡 jp_N) · 미래시 데이터 경로 */
+  var JP_SONGS_PATH = './data/songs_jp.json';
+  var FUTURE_PATH = './data/future_kr.json';
+  var JP_SONG_PREFIX = 'jp_';
+  var JP_ONLY_BADGE = '일섭 전용';
+  /** 서버별 레벨 기준 — 'kr' = 한섭 공식 레벨(krLevel) · 'jp' = 일섭 최신 패치 레벨(jpLevel + jpIsPlus) */
+  var CHART_SERVER_KR = 'kr';
+  var CHART_SERVER_JP = 'jp';
+  var CHART_SERVERS = [
+    { name: 'jp', label: '일섭 기준', shortLabel: '일섭' },
+    { name: 'kr', label: '한섭 기준', shortLabel: '한섭' }
+  ];
+  /** 곡 기록 탭 서버 필터 칩 — 전체 | 한섭 | 일섭 (기본 전체 · 전체는 일섭 최신 패치 레벨로 표시) */
+  var SONG_SERVER_FILTERS = [
+    { name: 'all', label: '전체' },
+    { name: 'kr', label: '한섭' },
+    { name: 'jp', label: '일섭' }
+  ];
+  var KR_SERVER_BASIS_NOTE = '한섭 기준 · 한섭 공식 레벨(미출시 일섭 곡 제외)';
+  var JP_SERVER_BASIS_NOTE = '일섭 기준 · 일섭 최신 난이도 패치 레벨(+ 포함)';
+  var JP_EXPECTED_TAG = '일섭 + 1년 예상';
+  var KR_OFFICIAL_TAG = '한섭 공식 일정';
   /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
   var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SHARE_CODE_LENGTH = 6;
@@ -132,14 +154,22 @@
   var PHOTO_RETRY_QUALITY = 0.55;
   /** 사진 문자열(data URL) 글자 수 상한 (약 45KB · Android v1.3 과 동일) */
   var MAX_PHOTO_CHARS = 60000;
-  /** 커뮤니티 게시판 카테고리 (v1.5.4: '친구모집' → '라이브 팟' 이름 변경) */
-  var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '라이브 팟'];
+  /** 커뮤니티 게시판 카테고리 (v1.5.4: '친구모집' → '라이브 팟' 이름 변경 · v1.2.0: 자작패턴 추가) */
+  var POST_CATEGORIES = ['이벤트런', '자랑', '질문', '잡담', '라이브 팟', '자작패턴'];
+  /** v1.2.0 자작패턴 카테고리 — 선택 필드 chartLevel(난이도) · chartUrl(채보/영상 링크, http/https 만) */
+  var PATTERN_CATEGORY = '자작패턴';
+  var MAX_CHART_LEVEL_LEN = 12;
+  var MAX_CHART_URL_LEN = 300;
+  var CHART_LEVEL_PATTERN = /^[0-9]{1,2}\s*\+?(\s*[-~]\s*[0-9]{1,2}\s*\+?)?$/;
+  var CHART_URL_PATTERN = /^https?:\/\/[^\s<>"'`]+$/i;
+  var CHART_LEVEL_ERROR = '난이도는 숫자로 입력해 주세요. (예: 32 · 32+ · 31~33)';
+  var CHART_URL_ERROR = '채보·영상 링크는 https:// 또는 http:// 로 시작하는 주소만 입력할 수 있어요.';
   /** v1.5.3 관리자 전용 공지 카테고리 (Android v1.5.3 과 동일 · 규칙 isAdmin() 만 만들기 허용) */
   var NOTICE_CATEGORY = '공지';
-  /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 */
-  var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '라이브 팟', '이벤트런'];
-  /** v1.1.1 게시판 탭 필터 칩 순서 — 공지는 별도 `공지` 탭으로 분리되어 게시판 칩에는 넣지 않는다 (전체 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런) */
-  var BOARD_FILTER_CATEGORIES = ['자랑', '질문', '잡담', '라이브 팟', '이벤트런'];
+  /** 게시판 필터 칩 순서 — 전체 · 공지 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 · 자작패턴 */
+  var POST_FILTER_CATEGORIES = ['공지', '자랑', '질문', '잡담', '라이브 팟', '이벤트런', '자작패턴'];
+  /** v1.1.1 게시판 탭 필터 칩 순서 — 공지는 별도 `공지` 탭으로 분리되어 게시판 칩에는 넣지 않는다 (전체 · 자랑 · 질문 · 잡담 · 라이브 팟 · 이벤트런 · 자작패턴) */
+  var BOARD_FILTER_CATEGORIES = ['자랑', '질문', '잡담', '라이브 팟', '이벤트런', '자작패턴'];
   /** v1.5.4 하위 호환: 예전에 저장된 '친구모집' 글은 '라이브 팟'으로 읽어 화면에 보여 준다 (새로 저장은 '라이브 팟'만) */
   var LEGACY_POST_CATEGORY_MAP = { '친구모집': '라이브 팟' };
   function normalizePostCategory(category) {
@@ -276,6 +306,12 @@
   var songMeta = null;
   /** 앱이 불러온 자켓 URL 표 (kr_N → URL) — setJackets 로 넣는다. */
   var jacketMap = {};
+  /** v1.2.0 일섭 추가 곡(jp_N) 자켓 URL 표 — jackets.json 의 jpJackets */
+  var jpJacketMap = {};
+  /** v1.2.0 채보별 한섭/일섭 레벨 표 — songId → { EASY: { krLevel, jpLevel, jpIsPlus }, ... } (setChartLevels 로 넣는다) */
+  var chartLevelMap = null;
+  /** v1.2.0 미래시 데이터 (future_kr.json) — setFutureData 로 넣는다 */
+  var futureData = null;
 
   // ---------------------------------------------------------------- 모델 정의
 
@@ -862,27 +898,40 @@
 
   /**
    * 기기 기록(data.songs)으로 거병 점수·문어 점수 계산.
-   * opts.constants: 난이도 상수(기본: setRatingConstants 로 넣어 둔 값)
-   * opts.levels: { kr_N: { MASTER: 29, ... } } 공식 레벨 표 (없으면 기록의 레벨 사용)
+   * opts.constants: 난이도 상수(Level+ · 기본: setRatingConstants 로 넣어 둔 값)
+   * opts.levels: { kr_N: { MASTER: 29, ... } } 기준별 공식 정수 레벨 표 (화면이 catalogLevelMap(기준) 을 넘긴다)
+   *   · undefined: setChartLevels 로 넣어 둔 채보 레벨표가 있으면 opts.basis 기준 맵을 만들고, 없으면 기록 레벨을 쓴다
+   *   · null: 항상 기록 레벨
+   * opts.basis: 'jp'(기본 · 일섭 최신 패치) | 'kr'(한섭 공식)
    */
   function computeRating(songs, opts) {
     opts = opts || {};
-    var levels = opts.levels || null;
+    var basis = normalizeChartServer(opts.basis);
+    var levels = opts.levels;
+    if (levels === undefined) levels = chartLevelMap ? buildBasisLevelMap(basis) : null;
     var items = [];
     var list = songs || [];
     for (var i = 0; i < list.length; i++) {
       var s = list[i];
       if (!s || !s.records) continue;
+      var lvRow = levels && Object.prototype.hasOwnProperty.call(levels, s.id) ? levels[s.id] : null;
       for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
         var diff = DIFFICULTY_NAMES[d];
         var rec = s.records[diff];
         if (!rec || !ratingWeight(rec.status)) continue;
-        var base = (levels && levels[s.id] && levels[s.id][diff] > 0) ? levels[s.id][diff] : rec.level;
+        var base;
+        if (levels && lvRow) {
+          // 기준별 레벨 표에 곡이 있으면 그 기준 레벨만 쓴다 (한섭 기준의 일섭 전용 곡처럼 레벨이 없으면 제외)
+          base = lvRow[diff] > 0 ? lvRow[diff] : 0;
+        } else {
+          base = rec.level;
+        }
         if (!(base > 0)) continue;
         items.push({ songId: s.id, title: s.title, altTitle: s.altTitle, unit: s.unit, difficulty: diff, status: rec.status, baseLevel: base });
       }
     }
     var res = computeRatingFromItems(items, opts);
+    res.basis = basis;
     res.constantsInfo = ratingConstantsInfo(list, opts.constants !== undefined ? opts.constants : ratingConstants);
     return res;
   }
@@ -948,11 +997,21 @@
     };
   }
 
-  /** 공식 레벨 표기(일섭 + 반영)로 구간을 만든다: 37+ → key '37+', label 'Lv.37+' · 37 → key '37', label 'Lv.37'. */
-  function tierLevelGroupOf(songId, difficulty, level, meta) {
+  /**
+   * 공식 레벨 표기(기준별)로 구간을 만든다: 37+ → key '37+', label 'Lv.37+' · 37 → key '37', label 'Lv.37'.
+   * v1.2.0: basis 'kr' 한섭 기준이면 '+' 없이 한섭 공식 레벨 숫자만 · 'jp' 면 채보별 levels.jpIsPlus 로 + 를 붙인다.
+   */
+  function tierLevelGroupOf(songId, difficulty, level, meta, basis) {
     var n = Math.floor(Number(level) || 0);
     if (n <= 0) return null;
-    var plus = songHasPlus(songId, difficulty, n, meta);
+    var b = normalizeChartServer(basis);
+    var info = chartLevelInfo(songId, difficulty);
+    var plus;
+    if (info) {
+      plus = b === CHART_SERVER_JP && info.jpIsPlus === true && info.jpLevel > 0 && info.jpLevel === n;
+    } else {
+      plus = b === CHART_SERVER_JP && songHasPlus(songId, difficulty, n, meta);
+    }
     var key = plus ? (n + '+') : String(n);
     return { key: key, label: 'Lv.' + key, number: n, plus: plus };
   }
@@ -973,14 +1032,15 @@
   }
 
   /**
-   * 서열표를 만든다. songs(data.songs) · difficulty('MASTER'|'EXPERT'|'APPEND') · opts.constants · opts.meta(기본: setSongMeta 값)
-   * 반환: { difficulty, constantsLoaded, groups:[{ key, label, number, plus, isUnclassified, constMin, constMax, counts, charts }], counts, charts }
+   * 서열표를 만든다. songs(data.songs) · difficulty('MASTER'|'EXPERT'|'APPEND') · opts.constants · opts.meta · opts.basis('jp' 기본 | 'kr')
+   * 반환: { difficulty, basis, constantsLoaded, groups:[{ key, label, number, plus, isUnclassified, constMin, constMax, counts, charts }], counts, charts }
    */
   function buildTierTable(songs, difficulty, opts) {
     opts = opts || {};
     var diff = TIER_DIFFICULTIES.indexOf(difficulty) >= 0 ? difficulty : 'MASTER';
     var constants = opts.constants !== undefined ? opts.constants : ratingConstants;
     var meta = opts.meta !== undefined ? opts.meta : songMeta;
+    var basis = normalizeChartServer(opts.basis);
     var map = {};
     var groups = [];
     var list = songs || [];
@@ -989,15 +1049,18 @@
       if (!song || !song.records) continue;
       var rec = song.records[diff];
       if (!rec || !(rec.level > 0)) continue; // 이 난이도 채보가 없는 곡
+      // v1.2.0: 기준별 공식 레벨 (한섭 = krLevel · 일섭 = jpLevel + jpIsPlus · 한섭 기준의 일섭 전용 곡은 0 → 제외)
+      var lv = chartBasisLevel(song.id, diff, rec.level, basis);
+      if (!(lv > 0)) continue;
       var status = statusFromName(rec.status);
       var c = tierChartConstant(song.id, diff, constants);
-      var lg = tierLevelGroupOf(song.id, diff, rec.level, meta);
-      var key = c ? (lg ? lg.key : String(rec.level)) : TIER_UNCLASSIFIED_KEY;
+      var lg = tierLevelGroupOf(song.id, diff, lv, meta, basis);
+      var key = c ? (lg ? lg.key : String(lv)) : TIER_UNCLASSIFIED_KEY;
       if (!map[key]) {
         map[key] = {
           key: key,
-          label: c ? (lg ? lg.label : ('Lv.' + rec.level)) : TIER_UNCLASSIFIED_LABEL,
-          number: c ? (lg ? lg.number : rec.level) : 0,
+          label: c ? (lg ? lg.label : ('Lv.' + lv)) : TIER_UNCLASSIFIED_LABEL,
+          number: c ? (lg ? lg.number : lv) : 0,
           plus: c ? !!(lg && lg.plus) : false,
           isUnclassified: !c,
           constMin: null,
@@ -1015,15 +1078,15 @@
         artist: String(song.artist == null ? '' : song.artist),
         unit: unitFromName(song.unit),
         difficulty: diff,
-        level: rec.level,
-        levelLabel: lg ? lg.key : String(rec.level),
+        level: lv,
+        levelLabel: lg ? lg.key : String(lv),
         status: status,
         constant: c ? c.value : null,
         constantKey: c ? c.key : '',
         fc: c ? c.fc : null,
         ap: c ? c.ap : null,
         groupKey: key,
-        groupLabel: c ? (lg ? lg.label : ('Lv.' + rec.level)) : TIER_UNCLASSIFIED_LABEL,
+        groupLabel: c ? (lg ? lg.label : ('Lv.' + lv)) : TIER_UNCLASSIFIED_LABEL,
         unclassified: !c
       });
     }
@@ -1059,6 +1122,7 @@
     counts.groups = groups.length;
     return {
       difficulty: diff,
+      basis: basis,
       constantsLoaded: !!(constants && constants.entries),
       groups: groups,
       counts: counts,
@@ -1120,6 +1184,15 @@
       var t = srcTags[tagKeys[i]];
       if (id && ORIGIN_BY_NAME[t]) tags[id] = t;
     }
+    // v1.2.0: 일섭 추가 곡(jp_N) 분류는 origin.jpTags 에 따로 둔다 (기존 한섭 632곡 태그는 그대로)
+    var jpTags = {};
+    var srcJpTags = (raw.origin && raw.origin.jpTags && typeof raw.origin.jpTags === 'object' && !Array.isArray(raw.origin.jpTags)) ? raw.origin.jpTags : {};
+    var jpTagKeys = Object.keys(srcJpTags);
+    for (var ji = 0; ji < jpTagKeys.length; ji++) {
+      var jid = String(jpTagKeys[ji]).slice(0, 40);
+      var jt = srcJpTags[jpTagKeys[ji]];
+      if (jid && ORIGIN_BY_NAME[jt]) jpTags[jid] = jt;
+    }
     var jpPlus = {};
     var srcCharts = (raw.jpPlus && raw.jpPlus.charts && typeof raw.jpPlus.charts === 'object' && !Array.isArray(raw.jpPlus.charts)) ? raw.jpPlus.charts : {};
     var chartKeys = Object.keys(srcCharts);
@@ -1137,11 +1210,13 @@
     }
     return {
       tags: tags,
+      jpTags: jpTags,
       jpPlus: jpPlus,
-      originSource: (raw.origin && typeof raw.origin.source === 'string') ? raw.origin.source.slice(0, 300) : '',
+      originSource: (raw.origin && typeof raw.origin.source === 'string') ? raw.origin.source.slice(0, 600) : '',
       plusSource: (raw.jpPlus && typeof raw.jpPlus.source === 'string') ? raw.jpPlus.source.slice(0, 300) : '',
       originCounts: (raw.origin && raw.origin.counts) || null,
       plusCounts: (raw.jpPlus && raw.jpPlus.counts) || null,
+      jpServer: (raw.jpServer && typeof raw.jpServer === 'object' && !Array.isArray(raw.jpServer)) ? raw.jpServer : null,
       generatedAt: typeof raw.generatedAt === 'string' ? raw.generatedAt.slice(0, 40) : ''
     };
   }
@@ -1158,8 +1233,9 @@
   /** 곡 분류: 'hako' | 'contest' | 'original' | '' (확인되지 않으면 빈 문자열) */
   function songOriginTag(songId, meta) {
     var m = meta !== undefined ? meta : songMeta;
-    if (!m || !m.tags) return '';
-    var t = m.tags[String(songId == null ? '' : songId)];
+    if (!m) return '';
+    var id = String(songId == null ? '' : songId);
+    var t = (m.tags && m.tags[id]) || (m.jpTags && m.jpTags[id]);
     return ORIGIN_BY_NAME[t] ? t : '';
   }
 
@@ -1192,12 +1268,10 @@
 
   // ---------------------------------------------------------------- 자켓 이미지
 
-  /** data/jackets.json 을 안전하게 정리한다 (kr_N → https 자켓 URL). */
-  function parseJackets(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    var src = (raw.jackets && typeof raw.jackets === 'object' && !Array.isArray(raw.jackets)) ? raw.jackets : null;
-    if (!src) return null;
+  /** data/jackets.json 한 구간(곡 id → https 자켓 URL)을 안전하게 정리한다. */
+  function parseJacketSection(src) {
     var out = {};
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return out;
     var keys = Object.keys(src);
     for (var i = 0; i < keys.length; i++) {
       var id = String(keys[i]).slice(0, 40);
@@ -1207,13 +1281,309 @@
     return out;
   }
 
+  /** data/jackets.json 을 안전하게 정리한다 (kr_N → https 자켓 URL). jpJackets 는 따로 보관한다. */
+  function parseJackets(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var src = (raw.jackets && typeof raw.jackets === 'object' && !Array.isArray(raw.jackets)) ? raw.jackets : null;
+    if (!src) return null;
+    return parseJacketSection(src);
+  }
+
   function setJackets(raw) {
     jacketMap = parseJackets(raw) || {};
+    var jpSrc = (raw && raw.jpJackets && typeof raw.jpJackets === 'object' && !Array.isArray(raw.jpJackets)) ? raw.jpJackets : null;
+    jpJacketMap = jpSrc ? parseJacketSection(jpSrc) : {};
     return jacketMap;
   }
 
   function getJacketUrl(songId) {
-    return jacketMap[String(songId == null ? '' : songId)] || '';
+    var id = String(songId == null ? '' : songId);
+    return jacketMap[id] || jpJacketMap[id] || '';
+  }
+
+  // ---------------------------------------------------------------- 서버별 난이도 (v1.2.0 — 한섭 krLevel · 일섭 jpLevel + jpIsPlus)
+
+  /** songs_kr.json · songs_jp.json 의 채보별 levels 를 안전하게 정리한다. */
+  function parseChartLevels(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var out = {};
+    var any = false;
+    for (var i = 0; i < DIFFICULTY_NAMES.length; i++) {
+      var diff = DIFFICULTY_NAMES[i];
+      var e = raw[diff];
+      if (!e || typeof e !== 'object' || Array.isArray(e)) continue;
+      var kr = (typeof e.krLevel === 'number' && isFinite(e.krLevel) && e.krLevel > 0) ? clamp(Math.floor(e.krLevel), 1, MAX_LEVEL) : null;
+      var jp = (typeof e.jpLevel === 'number' && isFinite(e.jpLevel) && e.jpLevel > 0) ? clamp(Math.floor(e.jpLevel), 1, MAX_LEVEL) : null;
+      var plus = e.jpIsPlus === true && jp != null;
+      if (kr == null && jp == null) continue;
+      out[diff] = { krLevel: kr, jpLevel: jp, jpIsPlus: plus };
+      any = true;
+    }
+    return any ? out : null;
+  }
+
+  /**
+   * 채보별 한섭/일섭 레벨 표를 넣는다.
+   * source: parseCatalog 결과(또는 songs_kr.json · songs_jp.json 배열) · 또는 { songId: levels } 맵
+   */
+  function setChartLevels(source) {
+    var map = {};
+    if (Array.isArray(source)) {
+      for (var i = 0; i < source.length; i++) {
+        var s = source[i];
+        if (!s || typeof s !== 'object') continue;
+        var id = String(s.id == null ? '' : s.id).trim().slice(0, 40);
+        if (!id) continue;
+        var lv = parseChartLevels(s.levels);
+        if (lv) map[id] = lv;
+      }
+    } else if (source && typeof source === 'object') {
+      var keys = Object.keys(source);
+      for (var k = 0; k < keys.length; k++) {
+        var kid = String(keys[k]).slice(0, 40);
+        var klv = parseChartLevels(source[keys[k]]);
+        if (kid && klv) map[kid] = klv;
+      }
+    }
+    chartLevelMap = map;
+    return { songs: Object.keys(map).length };
+  }
+
+  function clearChartLevels() {
+    chartLevelMap = null;
+  }
+
+  function getChartLevels() {
+    return chartLevelMap;
+  }
+
+  function chartLevelInfo(songId, difficulty) {
+    if (!chartLevelMap) return null;
+    var row = chartLevelMap[String(songId == null ? '' : songId)];
+    if (!row) return null;
+    return row[difficulty] || null;
+  }
+
+  /** 'kr' | 'jp' 로 정규화 (그 밖의 값은 일섭 기준) */
+  function normalizeChartServer(basis) {
+    return basis === CHART_SERVER_KR ? CHART_SERVER_KR : CHART_SERVER_JP;
+  }
+
+  /** 곡 기록 탭 서버 필터 칩 값: 'all' | 'kr' | 'jp' */
+  function normalizeSongServerFilter(server) {
+    if (server === 'kr' || server === 'jp') return server;
+    return 'all';
+  }
+
+  /** 이 곡 id 가 일섭 추가 곡(jp_N)인지 */
+  function isJpSongId(songId) {
+    return /^jp_\d+$/.test(String(songId == null ? '' : songId));
+  }
+
+  /** 이 곡이 일섭 DB 에도 있는지 (jp_N 은 항상, kr_N 은 chartLevels 에 일섭 레벨이 있거나 모를 때는 true) */
+  function isJpAvailableSong(songId) {
+    var id = String(songId == null ? '' : songId);
+    if (isJpSongId(id)) return true;
+    if (!chartLevelMap) return true;
+    var row = chartLevelMap[id];
+    if (!row) return true;
+    for (var i = 0; i < DIFFICULTY_NAMES.length; i++) {
+      var e = row[DIFFICULTY_NAMES[i]];
+      if (e && e.jpLevel > 0) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 기준(basis)에 따른 채보 공식 정수 레벨.
+   *   한섭(kr): krLevel (없으면 0 → 한섭 미출시)\n   *   일섭(jp): jpLevel (없으면 한섭 전용 곡이므로 krLevel 로 대체)
+   * chartLevels 에 없는 곡(사용자 직접 추가 곡)은 기록 레벨(fallbackLevel)을 그대로 쓴다.
+   */
+  function chartBasisLevel(songId, difficulty, fallbackLevel, basis) {
+    var b = normalizeChartServer(basis);
+    var id = String(songId == null ? '' : songId);
+    // 일섭 추가 데이터셋 곡(jp_N)은 한섭 기준 계산·서열표에서 뺀다 (한섭 카탈로그는 songs_kr.json 의 kr_N)
+    if (b === CHART_SERVER_KR && isJpSongId(id)) return 0;
+    var info = chartLevelInfo(id, difficulty);
+    if (info) {
+      if (b === CHART_SERVER_KR) return info.krLevel > 0 ? info.krLevel : 0;
+      if (info.jpLevel > 0) return info.jpLevel;
+      return info.krLevel > 0 ? info.krLevel : 0;
+    }
+    return fallbackLevel > 0 ? fallbackLevel : 0;
+  }
+
+  /** 기준(basis)에 따른 난이도 표기: 한섭 '34' / 일섭 '33+' · '35' */
+  function chartBasisLabel(songId, difficulty, fallbackLevel, basis) {
+    var b = normalizeChartServer(basis);
+    var info = chartLevelInfo(songId, difficulty);
+    if (info) {
+      if (b === CHART_SERVER_KR) return info.krLevel > 0 ? String(info.krLevel) : '';
+      var jpLv = info.jpLevel > 0 ? info.jpLevel : info.krLevel;
+      if (!(jpLv > 0)) return '';
+      return jpLv + ((info.jpLevel > 0 && info.jpIsPlus === true) ? '+' : '');
+    }
+    var fb = Number(fallbackLevel) || 0;
+    if (!(fb > 0)) return '';
+    if (b === CHART_SERVER_KR) return String(Math.floor(fb));
+    return levelLabel(fb, songId, difficulty);
+  }
+
+  /** 이 채보가 일섭 기준 '+' 인지 (chartLevels 의 jpIsPlus) */
+  function chartHasJpPlus(songId, difficulty) {
+    var info = chartLevelInfo(songId, difficulty);
+    return !!(info && info.jpLevel > 0 && info.jpIsPlus === true);
+  }
+
+  /** 이 곡의 채보들 중 한섭 레벨과 일섭 표기가 다른 채보가 있는지 (상세 화면 나란히 표시용) */
+  function chartLevelsDiffer(songId, difficulty) {
+    var info = chartLevelInfo(songId, difficulty);
+    if (!info) return false;
+    var jp = info.jpLevel > 0 ? info.jpLevel : info.krLevel;
+    var kr = info.krLevel;
+    if (kr == null || jp == null) return kr !== jp && !(kr == null && jp == null);
+    return kr !== jp || info.jpIsPlus === true;
+  }
+
+  /** 기준(basis)별 곡 id → { 난이도: 정수 레벨 } 맵 (거병·문어 · 레벨 필터 · 서열표용) */
+  function buildBasisLevelMap(basis) {
+    if (!chartLevelMap) return null;
+    var b = normalizeChartServer(basis);
+    var out = {};
+    var ids = Object.keys(chartLevelMap);
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i];
+      var row = chartLevelMap[id];
+      var m = {};
+      for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
+        var diff = DIFFICULTY_NAMES[d];
+        var e = row[diff];
+        if (!e) continue;
+        var lv = 0;
+        if (b === CHART_SERVER_KR) lv = (!isJpSongId(id) && e.krLevel > 0) ? e.krLevel : 0;
+        else lv = e.jpLevel > 0 ? e.jpLevel : (e.krLevel > 0 ? e.krLevel : 0);
+        if (lv > 0) m[diff] = lv;
+      }
+      out[id] = m;
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 미래시 (v1.2.0 future_kr.json)
+
+  var DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function futureDate(v) {
+    var s = String(v == null ? '' : v).trim();
+    return DATE_RE.test(s) ? s : '';
+  }
+
+  /** data/future_kr.json 을 안전하게 정리한다. */
+  function parseFutureData(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var songs = [];
+    var srcSongs = Array.isArray(raw.songs) ? raw.songs : [];
+    for (var i = 0; i < srcSongs.length; i++) {
+      var s = srcSongs[i];
+      if (!s || typeof s !== 'object') continue;
+      var id = String(s.id == null ? '' : s.id);
+      if (!/^jp_\d+$/.test(id)) continue;
+      var kind = (s.kind === 'krUpcoming' || s.kind === 'krReleased') ? s.kind : 'jpOnly';
+      songs.push({
+        id: id,
+        musicId: Math.max(0, optInt(s, 'musicId', 0)),
+        title: String(s.title == null ? '' : s.title).trim().slice(0, 80),
+        altTitle: String(s.altTitle == null ? '' : s.altTitle).trim().slice(0, 80),
+        artist: String(s.artist == null ? '' : s.artist).trim().slice(0, 60),
+        unit: unitFromName(optString(s, 'unit')),
+        kind: kind,
+        jpPublishedAt: Math.max(0, optInt(s, 'jpPublishedAt', 0)),
+        jpPublishedDate: futureDate(s.jpPublishedDate),
+        krPublishedAt: Math.max(0, optInt(s, 'krPublishedAt', 0)),
+        krPublishedDate: futureDate(s.krPublishedDate),
+        expectedKrDate: futureDate(s.expectedKrDate),
+        expectedKrSource: optString(s, 'expectedKrSource').slice(0, 20),
+        stale: s.stale === true
+      });
+    }
+    var events = [];
+    var srcEvents = Array.isArray(raw.events) ? raw.events : [];
+    for (var e = 0; e < srcEvents.length; e++) {
+      var ev = srcEvents[e];
+      if (!ev || typeof ev !== 'object') continue;
+      var banner = sanitizeFutureBannerUrl(ev.bannerUrl);
+      events.push({
+        id: Math.max(0, optInt(ev, 'id', 0)),
+        name: String(ev.name == null ? '' : ev.name).trim().slice(0, 120),
+        eventType: optString(ev, 'eventType').slice(0, 40),
+        eventTypeLabel: optString(ev, 'eventTypeLabel').slice(0, 40),
+        unitLabel: optString(ev, 'unitLabel').slice(0, 40),
+        bannerUrl: banner,
+        startAt: Math.max(0, optInt(ev, 'startAt', 0)),
+        closedAt: Math.max(0, optInt(ev, 'closedAt', 0)),
+        jpStartDate: futureDate(ev.jpStartDate),
+        jpEndDate: futureDate(ev.jpEndDate),
+        expectedKrStart: futureDate(ev.expectedKrStart),
+        expectedKrEnd: futureDate(ev.expectedKrEnd)
+      });
+    }
+    var krEvents = [];
+    var srcKr = Array.isArray(raw.krEvents) ? raw.krEvents : [];
+    for (var k = 0; k < srcKr.length; k++) {
+      var ke = srcKr[k];
+      if (!ke || typeof ke !== 'object') continue;
+      krEvents.push({
+        id: Math.max(0, optInt(ke, 'id', 0)),
+        name: String(ke.name == null ? '' : ke.name).trim().slice(0, 120),
+        eventType: optString(ke, 'eventType').slice(0, 40),
+        eventTypeLabel: optString(ke, 'eventTypeLabel').slice(0, 40),
+        unitLabel: optString(ke, 'unitLabel').slice(0, 40),
+        bannerUrl: sanitizeFutureBannerUrl(ke.bannerUrl),
+        startAt: Math.max(0, optInt(ke, 'startAt', 0)),
+        closedAt: Math.max(0, optInt(ke, 'closedAt', 0)),
+        krStartDate: futureDate(ke.krStartDate),
+        krEndDate: futureDate(ke.krEndDate),
+        jpStartDate: futureDate(ke.jpStartDate)
+      });
+    }
+    return {
+      generatedAt: futureDate(raw.generatedAt),
+      lagDays: Math.max(0, optInt(raw, 'lagDays', 0)),
+      note: String(raw.note == null ? '' : raw.note).slice(0, 400),
+      lagNote: (raw.lagEvidence && typeof raw.lagEvidence === 'object' && typeof raw.lagEvidence.note === 'string') ? raw.lagEvidence.note.slice(0, 300) : '',
+      songs: songs,
+      events: events,
+      krEvents: krEvents
+    };
+  }
+
+  /** 미래시 배너 이미지 URL — storage.sekai.best https URL 만 허용 */
+  function sanitizeFutureBannerUrl(u) {
+    var s = String(u == null ? '' : u);
+    if (s.length > 300) return '';
+    return /^https:\/\/storage\.sekai\.best\/[A-Za-z0-9._~\-/]+\.(?:webp|png|jpg|jpeg)$/.test(s) ? s : '';
+  }
+
+  function setFutureData(raw) {
+    futureData = parseFutureData(raw);
+    return futureData;
+  }
+
+  function getFutureData() {
+    return futureData;
+  }
+
+  /** 미래시 곡 목록: 한섭 출시 예정(krUpcoming) · 일섭 선행(jpOnly, 예정일 순 · 지난 예상일은 뒤로) · 최근 한섭 출시(krReleased) */
+  function futureSongsOfKind(data, kind) {
+    var d = data || futureData;
+    if (!d || !Array.isArray(d.songs)) return [];
+    var out = d.songs.filter(function (s) { return s.kind === kind; });
+    out.sort(function (a, b) {
+      if (!!a.stale !== !!b.stale) return a.stale ? 1 : -1;
+      var da = a.expectedKrDate || '9999-99-99', db = b.expectedKrDate || '9999-99-99';
+      if (da !== db) return da < db ? -1 : 1;
+      return a.musicId - b.musicId;
+    });
+    return out;
   }
 
   // ---------------------------------------------------------------- 곡 검색 · 필터
@@ -1228,18 +1598,40 @@
       favoriteOnly: !!spec.favoriteOnly,
       minLevel: spec.minLevel == null ? null : spec.minLevel,
       maxLevel: spec.maxLevel == null ? null : spec.maxLevel,
+      // v1.2.0 서버 필터: 전체('all') | 한섭('kr') | 일섭('jp')
+      server: normalizeSongServerFilter(spec.server),
       sort: SORT_BY_NAME[spec.sort] ? spec.sort : 'RECENT'
     };
   }
 
+  /** 필터의 서버 선택을 레벨 기준으로: 한섭을 고르면 'kr' 한섭 공식 레벨, 그 밖에는 'jp' 일섭 최신 패치 레벨 */
+  function basisForServerFilter(server) {
+    return normalizeSongServerFilter(server) === 'kr' ? CHART_SERVER_KR : CHART_SERVER_JP;
+  }
+
   function hasActiveChips(spec) {
     var s = normalizeFilter(spec);
-    return s.unit != null || s.difficulty != null || s.status != null || s.favoriteOnly || s.minLevel != null || s.maxLevel != null;
+    return s.server !== 'all' || s.unit != null || s.difficulty != null || s.status != null || s.favoriteOnly || s.minLevel != null || s.maxLevel != null;
   }
 
   function isDefaultFilter(spec) {
     var s = normalizeFilter(spec);
     return !hasActiveChips(s) && String(s.query).trim() === '' && s.sort === 'RECENT';
+  }
+
+  /** 기준(basis) 기준 곡의 최고 레벨 (레벨순 정렬용) */
+  function songMaxBasisLevel(song, basis) {
+    var max = 0;
+    if (!song || !song.records) return 0;
+    for (var i = 0; i < DIFFICULTY_NAMES.length; i++) {
+      var dn = DIFFICULTY_NAMES[i];
+      var rec = song.records[dn];
+      if (rec && recHasContent(rec)) {
+        var lv = chartBasisLevel(song.id, dn, rec.level, basis);
+        if (lv > max) max = lv;
+      }
+    }
+    return max;
   }
 
   function filterSongs(songs, spec) {
@@ -1250,10 +1642,14 @@
     var status = s.status;
     var minLevel = s.minLevel == null ? null : clamp(s.minLevel, 1, MAX_LEVEL);
     var maxLevel = s.maxLevel == null ? null : clamp(s.maxLevel, 1, MAX_LEVEL);
+    var basis = basisForServerFilter(s.server);
     var matched = [];
 
     for (var i = 0; i < songs.length; i++) {
       var song = songs[i];
+      // v1.2.0 서버 필터: 한섭 = 한섭 카탈로그(kr_N)만 · 일섭 = 일섭 DB 에 있는 곡(일섭 전용 jp_N 포함, 한섭 전용 제외)
+      if (s.server === 'kr' && isJpSongId(song.id)) continue;
+      if (s.server === 'jp' && !isJpAvailableSong(song.id)) continue;
       if (q) {
         var haystack = (song.title + ' ' + (song.altTitle || '') + ' ' + (song.artist || '')).toLowerCase();
         if (haystack.indexOf(q) === -1) continue;
@@ -1265,24 +1661,26 @@
       if (diff != null) {
         var rec = songGetRecord(song, diff);
         if (!rec || !recHasContent(rec)) continue;
-        candidates = [rec];
+        candidates = [{ diff: diff, rec: rec }];
       } else {
         candidates = [];
         for (var d = 0; d < DIFFICULTY_NAMES.length; d++) {
-          var r = songGetRecord(song, DIFFICULTY_NAMES[d]);
-          if (r && recHasContent(r)) candidates.push(r);
+          var dn = DIFFICULTY_NAMES[d];
+          var r = songGetRecord(song, dn);
+          if (r && recHasContent(r)) candidates.push({ diff: dn, rec: r });
         }
       }
       if (status != null) {
         var statusOk = false;
-        for (var c = 0; c < candidates.length; c++) if (candidates[c].status === status) { statusOk = true; break; }
+        for (var c = 0; c < candidates.length; c++) if (candidates[c].rec.status === status) { statusOk = true; break; }
         if (!statusOk) continue;
       }
       if (minLevel != null || maxLevel != null) {
         var inRange = false;
         for (var k = 0; k < candidates.length; k++) {
           var cr = candidates[k];
-          if ((minLevel == null || cr.level >= minLevel) && (maxLevel == null || cr.level <= maxLevel)) { inRange = true; break; }
+          var lv = chartBasisLevel(song.id, cr.diff, cr.rec.level, basis);
+          if (lv > 0 && (minLevel == null || lv >= minLevel) && (maxLevel == null || lv <= maxLevel)) { inRange = true; break; }
         }
         if (!inRange) continue;
       }
@@ -1302,7 +1700,7 @@
         return ta < tb ? -1 : (ta > tb ? 1 : 0);
       });
     } else if (s.sort === 'LEVEL') {
-      out.sort(function (a, b) { return songMaxLevel(b) - songMaxLevel(a); });
+      out.sort(function (a, b) { return songMaxBasisLevel(b, basis) - songMaxBasisLevel(a, basis); });
     }
     return out;
   }
@@ -1332,17 +1730,22 @@
         }
       }
       if (!hasRecord) continue;
-      out.push({
+      var parsedSong = {
         id: id.slice(0, 80),
         title: title.slice(0, 80),
         altTitle: optString(o, 'altTitle').trim().slice(0, 80),
         artist: optString(o, 'artist').trim().slice(0, 60),
         unit: unitFromName(optString(o, 'unit')),
+        // v1.2.0: kr_N = 한섭 카탈로그 · jp_N = 일섭 추가 곡 · levels = 채보별 한섭/일섭 레벨 (records 에는 넣지 않는다)
+        server: (o.server === 'jp' || isJpSongId(id)) ? CHART_SERVER_JP : CHART_SERVER_KR,
         favorite: false,
         isSample: false,
         createdAt: 0,
         records: records
-      });
+      };
+      var lv = parseChartLevels(o.levels);
+      if (lv) parsedSong.levels = lv;
+      out.push(parsedSong);
     }
     return out;
   }
@@ -2814,9 +3217,31 @@
     return isAdmin ? [NOTICE_CATEGORY].concat(POST_CATEGORIES) : POST_CATEGORIES.slice();
   }
 
-  /** v1.1.1 본문 최대 글자 수: 공지 1,000자 · 일반 게시물(자랑·질문·잡담·라이브 팟·이벤트런) 500자 */
+  /** v1.1.1 본문 최대 글자 수: 공지 1,000자 · 일반 게시물(자랑·질문·잡담·라이브 팟·이벤트런·자작패턴) 500자 */
   function postBodyMaxLength(category) {
     return isNoticeCategory(category) ? NOTICE_BODY_MAX_LENGTH : POST_BODY_MAX_LENGTH;
+  }
+
+  /** v1.2.0 자작패턴 난이도(선택) — '32' · '32+' · '31~33' 형태만 허용, 그 밖에는 '' */
+  function sanitizeChartLevel(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s || s.length > MAX_CHART_LEVEL_LEN) return '';
+    return CHART_LEVEL_PATTERN.test(s) ? s : '';
+  }
+
+  /** v1.2.0 자작패턴 채보·영상 링크(선택) — https:// · http:// 만 허용 (javascript: 등 차단), 그 밖에는 '' */
+  function sanitizeChartUrl(v) {
+    var s = String(v == null ? '' : v).trim();
+    if (!s || s.length > MAX_CHART_URL_LEN) return '';
+    if (!CHART_URL_PATTERN.test(s)) return '';
+    // 위험 스킴 · 공백 · 제어문자가 섞이면 버린다
+    if (/[\u0000-\u001f\u007f<>"'`]/.test(s)) return '';
+    return s;
+  }
+
+  /** 자작패턴 글인지 */
+  function isPatternCategory(category) {
+    return String(category == null ? '' : category) === PATTERN_CATEGORY;
   }
 
   function isAdminOption(opts) {
@@ -2841,6 +3266,13 @@
     if (body.length > maxBody) return '내용은 ' + maxBody + '자 이하로 입력해 주세요.';
     var img = fields.imageData;
     if (img != null && img !== '' && !hasPostImageData(img)) return postImageErrorMessage(img);
+    // v1.2.0 자작패턴 선택 필드: 난이도 · 채보/영상 링크(https/http 만)
+    if (rawCategory === PATTERN_CATEGORY) {
+      var lvRaw = String(fields.chartLevel == null ? '' : fields.chartLevel).trim();
+      if (lvRaw !== '' && !sanitizeChartLevel(lvRaw)) return CHART_LEVEL_ERROR;
+      var urlRaw = String(fields.chartUrl == null ? '' : fields.chartUrl).trim();
+      if (urlRaw !== '' && !sanitizeChartUrl(urlRaw)) return CHART_URL_ERROR;
+    }
     return null;
   }
 
@@ -2930,6 +3362,13 @@
     var imageData = sanitizePostImageData(fields.imageData);
     if (imageData) doc.imageData = imageData;
     if (fields.category === '이벤트런') doc.eventRun = buildEventRun(fields.eventRun);
+    // v1.2.0 자작패턴 선택 필드 (값이 있을 때만 저장 — 기존 글 · 규칙 호환)
+    if (isPatternCategory(fields.category)) {
+      var chartLevel = sanitizeChartLevel(fields.chartLevel);
+      var chartUrl = sanitizeChartUrl(fields.chartUrl);
+      if (chartLevel) doc.chartLevel = chartLevel;
+      if (chartUrl) doc.chartUrl = chartUrl;
+    }
     return { ok: true, doc: doc, error: null };
   }
 
@@ -2996,6 +3435,9 @@
       category: category,
       title: optString(o, 'title').trim().slice(0, MAX_POST_TITLE) || '(제목 없음)',
       body: optString(o, 'body').slice(0, MAX_POST_BODY),
+      // v1.2.0 자작패턴 선택 필드 (없는 옛 글은 빈 문자열)
+      chartLevel: sanitizeChartLevel(o.chartLevel) || '',
+      chartUrl: sanitizeChartUrl(o.chartUrl) || '',
       // v1.1: 게시글 사진 1장 (없거나 잘못된 값이면 빈 문자열)
       imageData: sanitizePostImageData(o.imageData),
       attachedRecord: attached,
@@ -3146,6 +3588,8 @@
       body: String(fields.body).trim().slice(0, postBodyMaxLength(category)),
       attachedRecord: attached || null,
       eventRun: category === '이벤트런' ? buildEventRun(fields.eventRun) : null,
+      chartLevel: isPatternCategory(category) ? (sanitizeChartLevel(fields.chartLevel) || '') : '',
+      chartUrl: isPatternCategory(category) ? (sanitizeChartUrl(fields.chartUrl) || '') : '',
       imageData: sanitizePostImageData(fields.imageData) || '',
       editedAt: now,
       updatedAt: now
@@ -3166,6 +3610,8 @@
     if (typeof patch.body === 'string') out.body = patch.body.slice(0, MAX_POST_BODY);
     if ('attachedRecord' in patch) out.attachedRecord = patch.attachedRecord ? buildAttachedRecord(patch.attachedRecord) : null;
     if ('eventRun' in patch) out.eventRun = (out.category === '이벤트런' && patch.eventRun) ? buildEventRun(patch.eventRun) : null;
+    if ('chartLevel' in patch) out.chartLevel = sanitizeChartLevel(patch.chartLevel) || '';
+    if ('chartUrl' in patch) out.chartUrl = sanitizeChartUrl(patch.chartUrl) || '';
     if ('imageData' in patch) out.imageData = sanitizePostImageData(patch.imageData || '');
     var edited = parseSharedTime(patch.editedAt);
     if (edited) out.editedAt = edited;
@@ -4268,6 +4714,18 @@
     MAX_SONGS: MAX_SONGS,
     MAX_LOGS: MAX_LOGS,
     CATALOG_PATH: CATALOG_PATH,
+    JP_SONGS_PATH: JP_SONGS_PATH,
+    FUTURE_PATH: FUTURE_PATH,
+    JP_SONG_PREFIX: JP_SONG_PREFIX,
+    JP_ONLY_BADGE: JP_ONLY_BADGE,
+    CHART_SERVER_KR: CHART_SERVER_KR,
+    CHART_SERVER_JP: CHART_SERVER_JP,
+    CHART_SERVERS: CHART_SERVERS,
+    SONG_SERVER_FILTERS: SONG_SERVER_FILTERS,
+    KR_SERVER_BASIS_NOTE: KR_SERVER_BASIS_NOTE,
+    JP_SERVER_BASIS_NOTE: JP_SERVER_BASIS_NOTE,
+    JP_EXPECTED_TAG: JP_EXPECTED_TAG,
+    KR_OFFICIAL_TAG: KR_OFFICIAL_TAG,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
     ADMIN_USERNAME: ADMIN_USERNAME,
     ADMIN_EMAIL: ADMIN_EMAIL,
@@ -4288,6 +4746,11 @@
     PHOTO_RETRY_QUALITY: PHOTO_RETRY_QUALITY,
     MAX_PHOTO_CHARS: MAX_PHOTO_CHARS,
     POST_CATEGORIES: POST_CATEGORIES,
+    PATTERN_CATEGORY: PATTERN_CATEGORY,
+    MAX_CHART_LEVEL_LEN: MAX_CHART_LEVEL_LEN,
+    MAX_CHART_URL_LEN: MAX_CHART_URL_LEN,
+    CHART_LEVEL_ERROR: CHART_LEVEL_ERROR,
+    CHART_URL_ERROR: CHART_URL_ERROR,
     NOTICE_CATEGORY: NOTICE_CATEGORY,
     POST_FILTER_CATEGORIES: POST_FILTER_CATEGORIES,
     BOARD_FILTER_CATEGORIES: BOARD_FILTER_CATEGORIES,
@@ -4437,6 +4900,28 @@
     parseCatalog: parseCatalog,
     normalizeKey: normalizeKey,
     syncCatalog: syncCatalog,
+    basisForServerFilter: basisForServerFilter,
+    songMaxBasisLevel: songMaxBasisLevel,
+
+    parseChartLevels: parseChartLevels,
+    setChartLevels: setChartLevels,
+    clearChartLevels: clearChartLevels,
+    getChartLevels: getChartLevels,
+    chartLevelInfo: chartLevelInfo,
+    normalizeChartServer: normalizeChartServer,
+    normalizeSongServerFilter: normalizeSongServerFilter,
+    isJpSongId: isJpSongId,
+    isJpAvailableSong: isJpAvailableSong,
+    chartBasisLevel: chartBasisLevel,
+    chartBasisLabel: chartBasisLabel,
+    chartHasJpPlus: chartHasJpPlus,
+    chartLevelsDiffer: chartLevelsDiffer,
+    buildBasisLevelMap: buildBasisLevelMap,
+    parseFutureData: parseFutureData,
+    sanitizeFutureBannerUrl: sanitizeFutureBannerUrl,
+    setFutureData: setFutureData,
+    getFutureData: getFutureData,
+    futureSongsOfKind: futureSongsOfKind,
 
     parseRecord: parseRecord,
     parseSong: parseSong,
@@ -4648,6 +5133,9 @@
     sanitizePhotoData: sanitizePhotoData,
     hasPhotoData: hasPhotoData,
 
+    sanitizeChartLevel: sanitizeChartLevel,
+    sanitizeChartUrl: sanitizeChartUrl,
+    isPatternCategory: isPatternCategory,
     isValidPostCategory: isValidPostCategory,
     normalizePostCategory: normalizePostCategory,
     LEGACY_POST_CATEGORY_MAP: LEGACY_POST_CATEGORY_MAP,

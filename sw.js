@@ -7,7 +7,7 @@
  * 새 버전을 올린 뒤에는 새로고침 한 번이면 바로 최신 버전이 뜬다. (오프라인에선 캐시로 그대로 동작)
  * Firebase 실시간 공유 통신은 캐시하지 않고 그대로 통과시킨다 (js/cloud.js).
  */
-const VERSION = 'v1.1.9';
+const VERSION = 'v1.2.0';
 const CACHE_PREFIX = 'sekai-record-';
 const CACHE_NAME = CACHE_PREFIX + VERSION;
 
@@ -16,6 +16,7 @@ const SCOPE_URL = new URL(self.registration.scope);
 const INDEX_URL = resolve('./index.html');
 const ROOT_URL = resolve('./');
 const CATALOG_URL = resolve('./data/songs_kr.json');
+const JP_CATALOG_URL = resolve('./data/songs_jp.json');
 
 const ASSETS = [
   './',
@@ -26,6 +27,8 @@ const ASSETS = [
   './js/app.js',
   './manifest.json',
   './data/songs_kr.json',
+  './data/songs_jp.json',
+  './data/future_kr.json',
   './data/constants.json',
   './data/jackets.json',
   './data/song_meta.json',
@@ -101,18 +104,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2) 한섭 전곡 DB: 온라인이면 최신을 받아 캐시에 갱신, 오프라인이면 캐시 사용
-  if (url.href === CATALOG_URL || url.origin + url.pathname === new URL(CATALOG_URL).origin + new URL(CATALOG_URL).pathname) {
+  // 2) 전곡 DB(한섭 songs_kr.json · 일섭 추가 곡 songs_jp.json): 온라인이면 최신을 받아 캐시에 갱신, 오프라인이면 캐시 사용
+  if (url.href === CATALOG_URL || url.href === JP_CATALOG_URL) {
+    const cacheUrl = url.href;
     event.respondWith((async () => {
       try {
         const res = await fetch(req);
         if (res && res.ok) {
-          putCache(CATALOG_URL, res);
+          putCache(cacheUrl, res);
           return res;
         }
         throw new Error('catalog http ' + (res ? res.status : 'error'));
       } catch (e) {
-        const cached = await caches.match(CATALOG_URL);
+        const cached = await caches.match(cacheUrl);
         if (cached) return cached;
         return Response.error();
       }
