@@ -1758,13 +1758,14 @@
     var basisLine = '<p class="hint tier-basis-note" id="tierBasisNote"><b>' + (basis === 'kr' ? esc(L.KR_SERVER_BASIS_NOTE) : esc(L.JP_SERVER_BASIS_NOTE)) + '</b>' +
       (basis === 'kr' ? ' · 일섭 전용 곡은 한섭 서열표에서 빠져요' : ' · 한섭 전용 곡은 한섭 레벨로 표시') + '</p>';
     var note = source
-      ? '서열표 상수: ' + esc(source) + ' · AP 상수 우선(없으면 FC 상수) 기준이에요. 달성 필터와 카운트는 AP · FC · CL · 미달성 상태를 정확히 나눠 센 값이고, 상수가 없는 채보는 맨 아래 <b>상수 미분류</b>에 모아요.'
-      : '서열표 상수(Level+)를 불러오지 못해 모든 채보를 <b>상수 미분류</b>에 모았어요. 온라인이 되면 다시 불러와 주세요.';
+      ? '서열표 상수: ' + esc(source) + ' · AP 상수 우선(없으면 FC 상수) 기준이에요. 달성 필터와 카운트는 AP · FC · CL · 미달성 상태를 정확히 나눠 센 값이고, 상수가 없는 채보는 자기 공식 레벨 구간에 <b>상수없음</b> 배지로 넣고, 메들리 곡은 서열표에서 빼요.'
+      : '서열표 상수(Level+)를 불러오지 못해 상수 없이 공식 레벨 구간에만 보여 줘요. 온라인이 되면 다시 불러와 주세요.';
     return '<section class="section-card tier-summary-card" id="tierSummary">' +
         '<div class="tier-summary-head">' +
           '<div class="card-title"><span class="diff-badge diff-' + d.name + '">' + d.label + '</span><span class="tier-summary-title">달성 현황</span></div>' +
           '<div class="tier-summary-total">총 <b>' + L.formatNumber(total) + '</b>채보 · 상수 <b>' + L.formatNumber(c.withConstant) + '</b>' +
-            (c.unclassified > 0 ? ' · 상수 미분류 ' + L.formatNumber(c.unclassified) : '') + '</div>' +
+            (c.noConstant > 0 ? ' · 상수없음 ' + L.formatNumber(c.noConstant) : '') +
+            (c.medley > 0 ? ' · 메들리 ' + L.formatNumber(c.medley) + ' 제외' : '') + '</div>' +
         '</div>' +
         basisLine +
         '<div class="tier-stat-grid">' +
@@ -1811,10 +1812,24 @@
   }
 
   function tierConstRangeText(group) {
-    if (group.isUnclassified) return '상수 없음 · 공식 레벨순';
-    if (group.constMax == null) return '';
-    if (group.constMax === group.constMin) return '상수 ' + formatLevelPlus(group.constMax);
-    return '상수 ' + formatLevelPlus(group.constMax) + ' ~ ' + formatLevelPlus(group.constMin);
+    if (group.constMax == null) return group.charts.length ? L.TIER_NO_CONSTANT_SUB_TEXT : '';
+    var range = group.constMax === group.constMin ? '상수 ' + formatLevelPlus(group.constMax) : '상수 ' + formatLevelPlus(group.constMax) + ' ~ ' + formatLevelPlus(group.constMin);
+    if (group.noConstant > 0) range += ' · 상수없음 ' + group.noConstant;
+    return range;
+  }
+
+  /** v1.2.1: 서열표에서 뺐 메들리 곡 요약 (접힌 details · 펼치면 곡명 목록) */
+  function tierMedleyHtml(medley) {
+    if (!medley || !medley.length) return '';
+    var items = medley.map(function (m) {
+      return '<li><span class="tier-medley-name">' + esc(m.title || m.songId) + '</span>' +
+        '<span class="tier-medley-lv">Lv.' + esc(String(m.levelLabel != null ? m.levelLabel : m.level)) + '</span></li>';
+    }).join('');
+    return '<details class="tier-medley" id="tierMedley">' +
+        '<summary><span class="tier-medley-title">' + esc(L.TIER_MEDLEY_EXCLUDED_LABEL) + '</span>' +
+        '<span class="tier-medley-count">' + L.formatNumber(medley.length) + '곡</span></summary>' +
+        '<ul class="tier-medley-list">' + items + '</ul>' +
+      '</details>';
   }
 
   function tierGroupHtml(group) {
@@ -1836,6 +1851,7 @@
     table = table || L.buildTierTable(data.songs, ui.stats.tierDiff, { basis: currentChartBasis() });
     var filter = ui.stats.tierFilter || 'ALL';
     var groups = L.filterTierGroups(table.groups, filter);
+    var medleyHtml = tierMedleyHtml(table.medley);
     var body;
     if (table.counts.total === 0) {
       body = '<div class="section-card tier-empty"><p class="hint">이 난이도 채보가 없어요.</p></div>';
@@ -1849,7 +1865,7 @@
         : '';
       body = showingLine + groups.map(tierGroupHtml).join('');
     }
-    return tierSummaryCardHtml(table) + '<div class="tier-groups" id="tierGroups">' + body + '</div>';
+    return tierSummaryCardHtml(table) + '<div class="tier-groups" id="tierGroups">' + body + medleyHtml + '</div>';
   }
 
   function renderStatsTierScreen() {

@@ -12,7 +12,8 @@
 
   var APP_NAME = '세카이 레코드';
   // v1.2.0: 한섭/일섭 서버별 난이도 — 채보마다 한섭 공식 레벨(krLevel) · 일섭 최신 패치 레벨(jpLevel + jpIsPlus), 일섭 전용 곡(jp_N) · 미래시 · 자작패턴 게시판
-  var APP_VERSION = '1.2.0';
+  // v1.2.1: 최신 난이도 상수(2026-12-26 · kr_N + jp_N 745곡) · 서열표에서 메들리 제외 · 상수 없는 일반 곡도 자기 공식 레벨 구간에 배치
+  var APP_VERSION = '1.2.1';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -955,13 +956,14 @@
     return { geobyeongScore: r.geobyeong.score, muneoScore: r.muneo.score };
   }
 
-  // ---------------------------------------------------------------- 서열표 (v1.5.5 · 통계 탭 상수/티어표)
+  // ---------------------------------------------------------------- 서열표 (v1.5.5 · 통계 탭 상수/티어표 · v1.2.1 메들리 제외 + 상수없음 자기 구간 배치)
   //
   // Android v1.5.5 TierTable.kt 와 같은 규칙으로 묶는다.
   //  · 기준 상수 = 그 난이도의 AP 상수(ex_ap / mas_ap / apd_ap) 우선 → 없으면 FC 상수(ex_fc / mas_fc / apd_fc)
-  //    둘 다 없으면 상수 없음 → 맨 아래 '상수 미분류' 그룹
+  //  · v1.2.1: 상수 없는 일반 곡은 '상수 미분류' 더미로 빼지 않고 자기 공식 레벨 구간 안에 '상수없음' 배지로 넣는다
+  //  · v1.2.1: 메들리 곡(제목에 메들리/メドレー/Medley)은 서열표 구간에서 빼고 table.medley 로 따로 모은다
   //  · 구간 = 공식 레벨 표기(일섭 공식 + 반영: Lv.37+ · Lv.37 · Lv.36+ …). 레벨 높은 순, 같은 레벨이면 '+' 먼저
-  //  · 구간 안 정렬 = 기준 상수 내림차순 → 레벨 내림차순 → 공식 musicId 오름차순
+  //  · 구간 안 정렬 = 상수 있는 채보(기준 상수 내림차순) 먼저 → 상수 없는 채보(레벨 내림차순 → 공식 musicId 오름차순)
   //  · 달성 필터는 정확히 그 상태인 채보만: 전체 · 미달성(NONE) · CL(CLEAR) · FC · AP
   //  · 카운트도 상태별 정확 카운트: AP · FC · CL · 총(전체) / 달성 = AP+FC+CL
   var TIER_DIFFICULTIES = ['MASTER', 'EXPERT', 'APPEND'];
@@ -972,9 +974,23 @@
     { name: 'FC', label: 'FC' },
     { name: 'AP', label: 'AP' }
   ];
+  // (v1.2.1: '상수 미분류' 더미 그룹은 쓰지 않는다 — 옛 코드·테스트 호환용 이름만 남겨 둔다)
   var TIER_UNCLASSIFIED_KEY = 'UNCLASSIFIED';
   var TIER_UNCLASSIFIED_LABEL = '상수 미분류';
   var TIER_NO_CONSTANT_TEXT = '상수없음';
+  var TIER_MEDLEY_EXCLUDED_LABEL = '메들리 · 서열 제외';
+  var TIER_NO_CONSTANT_SUB_TEXT = '상수없음 · 공식 레벨순';
+
+  /**
+   * 메들리 곡인지 (v1.2.1): 제목 · 원제에 '메들리' · 'メドレー' · 'Medley' 가 들어 있으면 true.
+   * 실제 번들 곡: kr_380 스타더스트 메들리 · kr_674 MASTER 고난이도 악곡 메들리 ·
+   *   kr_675 프로세카 ULTIMATE 악곡 메들리 · kr_676 애니버서리 기념 고난이도 오리지널 악곡 메들리.
+   */
+  function isMedleySong(song) {
+    if (!song) return false;
+    var text = String(song.title == null ? '' : song.title) + ' ' + String(song.altTitle == null ? '' : song.altTitle);
+    return /메들리|メドレー|medley/i.test(text);
+  }
 
   /** 채보의 서열표 기준 상수: AP 상수 우선 → FC 상수 → 없음(null). */
   function tierChartConstant(songId, difficulty, constants) {
@@ -1033,7 +1049,9 @@
 
   /**
    * 서열표를 만든다. songs(data.songs) · difficulty('MASTER'|'EXPERT'|'APPEND') · opts.constants · opts.meta · opts.basis('jp' 기본 | 'kr')
-   * 반환: { difficulty, basis, constantsLoaded, groups:[{ key, label, number, plus, isUnclassified, constMin, constMax, counts, charts }], counts, charts }
+   * v1.2.1: 상수 없는 일반 곡은 자기 공식 레벨 구간 안에 '상수없음' 배지로 들어간다(구간 안 정렬: 상수 있는 채보 먼저 → 없는 채보 곡 번호 순).
+   *         메들리 곡(isMedleySong)은 서열표 레벨 구간에서 빼고 table.medley 에 모은다.
+   * 반환: { difficulty, basis, constantsLoaded, groups:[{ key, label, number, plus, isUnclassified, constMin, constMax, noConstant, counts, charts }], medley, counts, charts }
    */
   function buildTierTable(songs, difficulty, opts) {
     opts = opts || {};
@@ -1043,6 +1061,7 @@
     var basis = normalizeChartServer(opts.basis);
     var map = {};
     var groups = [];
+    var medley = [];
     var list = songs || [];
     for (var i = 0; i < list.length; i++) {
       var song = list[i];
@@ -1052,19 +1071,36 @@
       // v1.2.0: 기준별 공식 레벨 (한섭 = krLevel · 일섭 = jpLevel + jpIsPlus · 한섭 기준의 일섭 전용 곡은 0 → 제외)
       var lv = chartBasisLevel(song.id, diff, rec.level, basis);
       if (!(lv > 0)) continue;
+      // v1.2.1: 메들리 곡은 서열표 구간에서 제외 (맨 아래 '메들리 · 서열 제외' 요약에만 표시)
+      if (isMedleySong(song)) {
+        var mlg = tierLevelGroupOf(song.id, diff, lv, meta, basis);
+        medley.push({
+          songId: String(song.id),
+          musicId: ratingMusicId(song.id),
+          title: String(song.title == null ? '' : song.title),
+          altTitle: String(song.altTitle == null ? '' : song.altTitle),
+          difficulty: diff,
+          level: lv,
+          levelLabel: mlg ? mlg.key : String(lv)
+        });
+        continue;
+      }
       var status = statusFromName(rec.status);
       var c = tierChartConstant(song.id, diff, constants);
       var lg = tierLevelGroupOf(song.id, diff, lv, meta, basis);
-      var key = c ? (lg ? lg.key : String(lv)) : TIER_UNCLASSIFIED_KEY;
+      // v1.2.1: 상수 유무와 무관하게 자기 공식 레벨 구간에 넣는다
+      var key = lg ? lg.key : String(lv);
+      var label = lg ? lg.label : ('Lv.' + lv);
       if (!map[key]) {
         map[key] = {
           key: key,
-          label: c ? (lg ? lg.label : ('Lv.' + lv)) : TIER_UNCLASSIFIED_LABEL,
-          number: c ? (lg ? lg.number : lv) : 0,
-          plus: c ? !!(lg && lg.plus) : false,
-          isUnclassified: !c,
+          label: label,
+          number: lg ? lg.number : lv,
+          plus: !!(lg && lg.plus),
+          isUnclassified: false,
           constMin: null,
           constMax: null,
+          noConstant: 0,
           counts: null,
           charts: []
         };
@@ -1086,45 +1122,54 @@
         fc: c ? c.fc : null,
         ap: c ? c.ap : null,
         groupKey: key,
-        groupLabel: c ? (lg ? lg.label : ('Lv.' + lv)) : TIER_UNCLASSIFIED_LABEL,
+        groupLabel: label,
         unclassified: !c
       });
     }
     groups.sort(function (a, b) {
-      if (a.isUnclassified !== b.isUnclassified) return a.isUnclassified ? 1 : -1;
       if (b.number !== a.number) return b.number - a.number;
       if (a.plus !== b.plus) return a.plus ? -1 : 1;
       return 0;
     });
+    medley.sort(function (a, b) { return a.musicId - b.musicId; });
     var allCharts = [];
+    var noConstantTotal = 0;
     for (var g = 0; g < groups.length; g++) {
       var grp = groups[g];
       grp.charts.sort(function (a, b) {
-        var ac = a.constant != null ? a.constant : -1;
-        var bc = b.constant != null ? b.constant : -1;
-        if (bc !== ac) return bc - ac;
+        var aHas = a.constant != null, bHas = b.constant != null;
+        if (aHas !== bHas) return aHas ? -1 : 1; // 상수 있는 채보 먼저 → 상수 없는 채보는 뒤쪽
+        if (aHas && b.constant !== a.constant) return b.constant - a.constant; // 기준 상수 내림차순
         if (b.level !== a.level) return b.level - a.level;
-        return a.musicId - b.musicId;
+        return a.musicId - b.musicId; // 상수 없는 채보는 곡 번호 순
       });
+      grp.noConstant = 0;
       grp.counts = tierCountsOf(grp.charts);
       for (var k = 0; k < grp.charts.length; k++) {
         var ch = grp.charts[k];
         if (ch.constant != null) {
           if (grp.constMin === null || ch.constant < grp.constMin) grp.constMin = ch.constant;
           if (grp.constMax === null || ch.constant > grp.constMax) grp.constMax = ch.constant;
+        } else {
+          grp.noConstant++;
+          noConstantTotal++;
         }
         allCharts.push(ch);
       }
     }
     var counts = tierCountsOf(allCharts);
-    counts.withConstant = allCharts.length - (map[TIER_UNCLASSIFIED_KEY] ? map[TIER_UNCLASSIFIED_KEY].charts.length : 0);
-    counts.unclassified = map[TIER_UNCLASSIFIED_KEY] ? map[TIER_UNCLASSIFIED_KEY].charts.length : 0;
+    counts.withConstant = allCharts.length - noConstantTotal;
+    counts.noConstant = noConstantTotal;
+    // v1.2.1: 상수 없는 곡도 자기 레벨 구간에 들어가므로 '상수 미분류' 더미는 없다
+    counts.unclassified = 0;
+    counts.medley = medley.length;
     counts.groups = groups.length;
     return {
       difficulty: diff,
       basis: basis,
       constantsLoaded: !!(constants && constants.entries),
       groups: groups,
+      medley: medley,
       counts: counts,
       charts: allCharts
     };
@@ -4986,6 +5031,9 @@
     TIER_UNCLASSIFIED_KEY: TIER_UNCLASSIFIED_KEY,
     TIER_UNCLASSIFIED_LABEL: TIER_UNCLASSIFIED_LABEL,
     TIER_NO_CONSTANT_TEXT: TIER_NO_CONSTANT_TEXT,
+    TIER_MEDLEY_EXCLUDED_LABEL: TIER_MEDLEY_EXCLUDED_LABEL,
+    TIER_NO_CONSTANT_SUB_TEXT: TIER_NO_CONSTANT_SUB_TEXT,
+    isMedleySong: isMedleySong,
     tierChartConstant: tierChartConstant,
     tierLevelGroupOf: tierLevelGroupOf,
     tierCountsOf: tierCountsOf,

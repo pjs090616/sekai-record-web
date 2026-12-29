@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-세카이 레코드 — 데이터 갱신 스크립트 (v1.2.0)
+세카이 레코드 — 데이터 갱신 스크립트 (v1.2.1)
 
-GitHub 의 Sekai-World 마스터 DB(일섭 · 한섭)와 rilaksekai API 를 내려받아
-`data/` 아래 공통 데이터 파일을 다시 만든다. 웹앱(PWA)과 안드로이드 앱이
+GitHub 의 Sekai-World 마스터 DB(일섭 · 한섭), rilaksekai API, drmiku.top 난이도 상수(Level+)를
+내려받아 `data/` 아래 공통 데이터 파일을 다시 만든다. 웹앱(PWA)과 안드로이드 앱이
 같은 JSON 을 그대로 복사해 쓴다.
 
 만드는 파일
@@ -13,10 +13,13 @@ GitHub 의 Sekai-World 마스터 DB(일섭 · 한섭)와 rilaksekai API 를 내�
   - data/jackets.json    한섭 자켓(jackets, 654) + 일섭 추가 곡 자켓(jpJackets)
   - data/song_meta.json  하코/공모전/원곡 분류(한섭 tags · 일섭 추가 jpTags) · 일섭 + (jpPlus)
   - data/future_kr.json  미래시 — 한섭 미출시 일섭 곡 · 일섭 이벤트 (예상 한섭 일정 = 일섭 + 365일)
+  - data/constants.json  난이도 상수(Level+ · FC/AP) — drmiku.top level-plus.json 을 곡 id 로 매핑
+                         (한섭 kr_N + 일섭 추가 곡 jp_N 양쪽 키 · v1.2.1)
 
 사용법:
-  python3 scripts/update_data.py            # 데이터 갱신
-  python3 scripts/update_data.py --check    # 내려받기만 하고 비교 리포트만 출력
+  python3 scripts/update_data.py                      # 전체 데이터 갱신
+  python3 scripts/update_data.py --constants-only     # 상수(constants.json)만 갱신
+  python3 scripts/update_data.py --check              # 내려받기만 하고 비교 리포트만 출력
 """
 import argparse
 import datetime
@@ -34,7 +37,9 @@ KST = datetime.timezone(datetime.timedelta(hours=9))
 JP_DB = 'https://raw.githubusercontent.com/Sekai-World/sekai-master-db-diff/main/'
 KR_DB = 'https://raw.githubusercontent.com/Sekai-World/sekai-master-db-kr-diff/main/'
 RILAK_SONGS = 'https://api.rilaksekai.com/api/songs'
+LEVEL_PLUS_URL = 'https://drmiku.top/data/level-plus.json'
 ASSET_BASE = 'https://storage.sekai.best/'
+CONSTANT_FIELDS = ('ex_fc', 'ex_ap', 'mas_fc', 'mas_ap', 'apd_fc', 'apd_ap')
 
 DIFF_ORDER = ['EASY', 'NORMAL', 'HARD', 'EXPERT', 'MASTER', 'APPEND']
 # 한섭 · 일섭 마스터 DB 에서 APPEND 채보가 별도 musicId(388) 로 들어 있는 곡
@@ -111,6 +116,109 @@ def diff_map(diffs):
     return out
 
 
+def clean_constant_entry(ent):
+    """level-plus.json 의 한 곡 항목을 기존 constants.json 과 같은 모양으로 정리한다 (값 없음 = None)."""
+    out = {}
+    src = ent if isinstance(ent, dict) else {}
+    for f in CONSTANT_FIELDS:
+        v = src.get(f)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            out[f] = None
+        elif isfinite_positive(v):
+            out[f] = round(float(v), 2)
+        else:
+            out[f] = None
+    return out
+
+
+def isfinite_positive(v):
+    try:
+        return float(v) > 0 and float(v) != float('inf')
+    except Exception:
+        return False
+
+
+def build_constants(existing, kr_songs, jp_songs, level_plus, today):
+    """drmiku.top level-plus.json → data/constants.json (기존 스키마 유지).
+
+    level-plus.json 의 entries 는 musicId 키다. 한섭 카탈로그(songs_kr.json → kr_N)와
+    일섭 추가 곡(songs_jp.json → jp_N)의 musicId 로 각각 매핑해 두 키를 모두 채운다.
+    값이 모두 비어 있는 엔트리는 넣지 않는다.
+    """
+    existing = existing if isinstance(existing, dict) else {}
+    raw = (level_plus or {}).get('entries') or {}
+    by_mid = {}
+    for k, v in raw.items():
+        try:
+            by_mid[int(str(k).strip())] = v
+        except Exception:
+            continue
+    entries = {}
+    matched = {'kr': 0, 'jp': 0}
+    empty = []
+    for prefix, songs in (('kr', kr_songs or []), ('jp', jp_songs or [])):
+        for s in songs:
+            try:
+                mid = int(s['musicId'])
+            except Exception:
+                continue
+            ent = by_mid.get(mid)
+            if ent is None:
+                continue
+            cleaned = clean_constant_entry(ent)
+            if not any(cleaned[f] is not None for f in CONSTANT_FIELDS):
+                empty.append(prefix + '_' + str(mid))
+                continue
+            entries[prefix + '_' + str(mid)] = cleaned
+            matched[prefix] += 1
+    # 기존 스키마 그대로 유지: source · sourceLabel · sourceUrl · updatedAt · fetchedAt · note · weights ·
+    # appendMultiplier · topMain · topAppend · excludedMusicIds · entries
+    out = {
+        'source': existing.get('source') or (level_plus or {}).get('source') or 'sekai-force',
+        'sourceLabel': existing.get('sourceLabel') or '셐포스 난이도 상수(Level+) · 거병 세카이(drmiku.top)',
+        'sourceUrl': LEVEL_PLUS_URL,
+        'updatedAt': str((level_plus or {}).get('updatedAt') or existing.get('updatedAt') or today),
+        'fetchedAt': today,
+        'note': existing.get('note') or (level_plus or {}).get('note') or 'Level+ constants for Expert/Master/Append (FC/AP). Clear and lower diffs use integer playLevel.',
+        'weights': existing.get('weights') or {'ap': 8, 'fc': 7.65, 'clear': 5},
+        'appendMultiplier': existing.get('appendMultiplier', 2.6),
+        'topMain': existing.get('topMain', 39),
+        'topAppend': existing.get('topAppend', 15),
+        'excludedMusicIds': existing.get('excludedMusicIds', [707, 708, 709]),
+        'entries': entries,
+    }
+    stats = {
+        'rawEntries': len(raw),
+        'krSongs': len(kr_songs or []), 'jpSongs': len(jp_songs or []),
+        'krMatched': matched['kr'], 'jpMatched': matched['jp'], 'totalMatched': matched['kr'] + matched['jp'],
+        'emptySkipped': empty,
+        'unmappedIds': sorted(mid for mid in by_mid if not any(
+            int(s['musicId']) == mid for s in (kr_songs or []) + (jp_songs or []))),
+    }
+    return out, stats
+
+
+def diff_constants(old_entries, new_entries):
+    """기존 constants.json 과 새 entries 의 차이 (필드 수 · 바뀐 곡 수)."""
+    old_entries = old_entries or {}
+    changed_songs = 0
+    changed_fields = 0
+    added = 0
+    removed = 0
+    for k, v in new_entries.items():
+        if k not in old_entries:
+            added += 1
+            continue
+        ov = old_entries[k] or {}
+        if any(ov.get(f) != v.get(f) for f in CONSTANT_FIELDS):
+            changed_songs += 1
+            changed_fields += sum(1 for f in CONSTANT_FIELDS if ov.get(f) != v.get(f))
+    for k in old_entries:
+        if k not in new_entries:
+            removed += 1
+    return {'added': added, 'removed': removed, 'changedSongs': changed_songs, 'changedFields': changed_fields}
+
+
 def chart_level_obj(kr_lv, jp_lv, jp_plus):
     return {
         'krLevel': int(kr_lv) if kr_lv else None,
@@ -123,11 +231,37 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--check', action='store_true', help='파일을 쓰지 않고 리포트만 출력')
     ap.add_argument('--no-banner-check', action='store_true', help='이벤트 배너 URL HEAD 확인 생략')
+    ap.add_argument('--constants-only', action='store_true', help='난이도 상수(data/constants.json)만 갱신')
     args = ap.parse_args()
 
     now = datetime.datetime.now(KST)
     now_ms = int(now.timestamp() * 1000)
     today = now.strftime('%Y-%m-%d')
+
+    # ------------------------------------------------------------ --constants-only: 상수만 갱신
+    if args.constants_only:
+        print('[constants] 난이도 상수(Level+) 내려받는 중…')
+        level_plus = fetch_json(LEVEL_PLUS_URL)
+        kr_songs = load_json(os.path.join(DATA, 'songs_kr.json'))
+        jp_songs = load_json(os.path.join(DATA, 'songs_jp.json'))
+        old_const = load_json(os.path.join(DATA, 'constants.json'))
+        new_const, cstats = build_constants(old_const, kr_songs, jp_songs, level_plus, today)
+        cdiff = diff_constants(old_const.get('entries'), new_const['entries'])
+        print('\n===== 상수 갱신 요약 (%s KST) =====' % now.strftime('%Y-%m-%d %H:%M'))
+        print('level-plus.json: updatedAt %s · 엔트리 %d' % (new_const['updatedAt'], cstats['rawEntries']))
+        print('constants.json: kr_N %d/%d곡 · jp_N %d/%d곡 · 총 %d곡' % (
+            cstats['krMatched'], cstats['krSongs'], cstats['jpMatched'], cstats['jpSongs'], cstats['totalMatched']))
+        print('  상수 값 변경: 바뀐 곡 %d · 바뀐 필드 %d · 추가 %d · 제거 %d' % (
+            cdiff['changedSongs'], cdiff['changedFields'], cdiff['added'], cdiff['removed']))
+        if cstats['emptySkipped']:
+            print('  값이 비어 건너뜀: %s' % ', '.join(cstats['emptySkipped']))
+        if args.check:
+            print('\n--check 모드: 파일을 쓰지 않았습니다.')
+            return
+        save_json(os.path.join(DATA, 'constants.json'), new_const)
+        print('\n저장 완료: data/constants.json')
+        return
+
     print('[1/6] 마스터 DB 내려받는 중…')
     jp_musics = fetch_json(JP_DB + 'musics.json')
     jp_diffs = fetch_json(JP_DB + 'musicDifficulties.json')
@@ -511,7 +645,25 @@ def main():
     save_json(os.path.join(DATA, 'jackets.json'), jackets)
     save_json(os.path.join(DATA, 'song_meta.json'), meta)
     save_json(os.path.join(DATA, 'future_kr.json'), future)
-    print('\n저장 완료: data/songs_kr.json · songs_jp.json · jackets.json · song_meta.json · future_kr.json')
+
+    # ------------------------------------------------------------ data/constants.json (v1.2.1)
+    print('[7/7] constants.json 갱신 (난이도 상수 Level+ · kr_N + jp_N)')
+    const_path = os.path.join(DATA, 'constants.json')
+    try:
+        level_plus = fetch_json(LEVEL_PLUS_URL)
+        old_const = load_json(const_path) if os.path.exists(const_path) else {}
+        new_const, cstats = build_constants(old_const, kr_songs, jp_songs, level_plus, today)
+        cdiff = diff_constants(old_const.get('entries'), new_const['entries'])
+        print('  level-plus.json updatedAt %s · 엔트리 %d' % (new_const['updatedAt'], cstats['rawEntries']))
+        print('  constants.json: kr_N %d/%d곡 · jp_N %d/%d곡 · 총 %d곡' % (
+            cstats['krMatched'], cstats['krSongs'], cstats['jpMatched'], cstats['jpSongs'], cstats['totalMatched']))
+        print('  상수 값 변경: 바뀐 곡 %d · 바뀐 필드 %d · 추가 %d · 제거 %d' % (
+            cdiff['changedSongs'], cdiff['changedFields'], cdiff['added'], cdiff['removed']))
+        save_json(const_path, new_const)
+    except Exception as e:  # 상수 서버가 막히면 기존 constants.json 을 그대로 둔다
+        print('  ! 난이도 상수 갱신 실패 (기존 constants.json 유지):', e)
+
+    print('\n저장 완료: data/songs_kr.json · songs_jp.json · jackets.json · song_meta.json · future_kr.json · constants.json')
 
 
 if __name__ == '__main__':
