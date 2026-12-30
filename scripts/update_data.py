@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-세카이 레코드 — 데이터 갱신 스크립트 (v1.2.1)
+세카이 레코드 — 데이터 갱신 스크립트 (v1.2.2)
 
 GitHub 의 Sekai-World 마스터 DB(일섭 · 한섭), rilaksekai API, drmiku.top 난이도 상수(Level+)를
 내려받아 `data/` 아래 공통 데이터 파일을 다시 만든다. 웹앱(PWA)과 안드로이드 앱이
@@ -12,7 +12,7 @@ GitHub 의 Sekai-World 마스터 DB(일섭 · 한섭), rilaksekai API, drmiku.to
   - data/songs_jp.json   일섭 DB 에는 있지만 한섭 카탈로그(songs_kr.json)에 없는 곡 (jp_N)
   - data/jackets.json    한섭 자켓(jackets, 654) + 일섭 추가 곡 자켓(jpJackets)
   - data/song_meta.json  하코/공모전/원곡 분류(한섭 tags · 일섭 추가 jpTags) · 일섭 + (jpPlus)
-  - data/future_kr.json  미래시 — 한섭 미출시 일섭 곡 · 일섭 이벤트 (예상 한섭 일정 = 일섭 + 365일)
+  - data/future_kr.json  미래시 — 한섭 미출시 일섭 곡 · 이벤트 · 뽑기(가챠 · 복각/재등장 포함) (예상 한섭 일정 = 일섭 + 365일)
   - data/constants.json  난이도 상수(Level+ · FC/AP) — drmiku.top level-plus.json 을 곡 id 로 매핑
                          (한섭 kr_N + 일섭 추가 곡 jp_N 양쪽 키 · v1.2.1)
 
@@ -25,6 +25,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import sys
 import urllib.request
 
@@ -87,6 +88,112 @@ def kst_date(ms):
     if not ms:
         return ''
     return datetime.datetime.fromtimestamp(ms / 1000.0, KST).strftime('%Y-%m-%d')
+
+
+# ---------------------------------------------------------------- v1.2.2 뽑기(가챠) 분류
+# gachas.json (Sekai-World) 의 name · gachaInformation.summary 로 태그를 정한다.
+#   rerun(복각·재등장) > birthday(생일) > fes(페스) > limited(한정) > other(특수·유료) > normal(통상)
+GACHA_RERUN_RE = re.compile(r'復刻|リコレクション|Recollection|再登場|再来|アンコール|リバイバル', re.I)
+GACHA_BIRTHDAY_RE = re.compile(r'HAPPY BIRTHDAY|HAPPY ANNIVERSARY|バースデー|アニバーサリー', re.I)
+GACHA_FES_RE = re.compile(r'フェスティバル|フェス|Festival', re.I)
+GACHA_OTHER_RE = re.compile(
+    r'プレゼント|プライズ|福袋|無料ガチャ|パッケージ|ミッション|初心者応援|グローアップ|育成応援|セレクト|メモリアル|'
+    r'★4メンバー確定|カラフルパス|ワールドコスチューム|サポートガチャ|チケット|確定ガチャ')
+# 매달/정기적으로 같은 이름으로 반복되는 뽑기 가족 — "같은 제목이 이전에도 있었다"만으로 복각이라 하지 않는다
+GACHA_FAMILY_RE = re.compile(
+    r'カラフルパス|セレクトリスト|ハピネスパッケージ|ミッションガチャ|★4メンバー確定|無料ガチャ|サポートガチャ|'
+    r'プレゼントガチャ|メモリーズガチャ|メモリアルセレクト|ブルームフェスティバル|カラフルフェスティバル|'
+    r'ワールドコスチューム|初心者応援|プライズガチャ|育成応援|グローアップ|セレクトキャラクター')
+GACHA_TAGS = ('rerun', 'fes', 'limited', 'birthday', 'normal', 'other')
+GACHA_TAG_LABELS = {'rerun': '복각·재등장', 'fes': '페스', 'limited': '한정', 'birthday': '생일', 'normal': '통상', 'other': '특수·유료'}
+GACHA_BANNER_TMPL = ASSET_BASE + 'sekai-jp-assets/gacha/%s/logo/logo.webp'
+
+
+def gacha_summary(g):
+    info = g.get('gachaInformation')
+    return str(info.get('summary') or '') if isinstance(info, dict) else ''
+
+
+def gacha_norm_title(name):
+    """복각 표시([復刻] · [フィナーレチャプター])만 떼고 공백을 정리한 제목 (대조용)."""
+    t = str(name or '').strip()
+    t = re.sub(r'^\[(復刻|フィナーレチャプター)\]\s*', '', t)
+    t = re.sub(r'\s+', ' ', t)
+    return t.lower()
+
+
+def classify_gacha(g, first_occ):
+    """뽑기 하나를 (tag, isRerun)으로 분류한다."""
+    name = str(g.get('name') or '')
+    s = gacha_summary(g)
+    head = s.split('※')[0].split('は出現しません')[0]
+    if GACHA_RERUN_RE.search(name) or ('メモリアル' in name and 'メモリアルセレクト' not in name):
+        return 'rerun', True
+    nt = gacha_norm_title(name)
+    first = first_occ.get(nt) if nt else None
+    if first is not None and not GACHA_FAMILY_RE.search(name) and first[0] < int(g.get('startAt') or 0) and first[1] != g.get('id'):
+        return 'rerun', True  # 같은 제목의 뽑기가 이전 JP 뽑기에도 있었음 → 재등장
+    if GACHA_BIRTHDAY_RE.search(name):
+        return 'birthday', False
+    if GACHA_FES_RE.search(name):
+        return 'fes', False
+    if '期間限定' in head or 'コラボ限定' in head:
+        return 'limited', False
+    if GACHA_OTHER_RE.search(name) or str(g.get('gachaType') or '') in ('gift', 'beginner'):
+        return 'other', False
+    return 'normal', False
+
+
+def build_future_gachas(jp_gachas, kr_gachas, now_ms, lag_ms, no_banner_check=False):
+    """향후 한섭 예상 뽑기 — 일섭에서 최근 1년(+14일) 안에 시작한 뽑기 중 한섭 KR DB 에 아직 없는 것만 슬림하게."""
+    kr_ids = {g.get('id') for g in kr_gachas}
+    kr_assets = {}
+    for g in kr_gachas:
+        ab = str(g.get('assetbundleName') or '')
+        if ab:
+            kr_assets.setdefault(ab, []).append(int(g.get('startAt') or 0))
+    cut = now_ms - lag_ms - 14 * 86400000
+    first_occ = {}
+    for g in sorted(jp_gachas, key=lambda x: (int(x.get('startAt') or 0), int(x.get('id') or 0))):
+        nt = gacha_norm_title(g.get('name'))
+        if nt and nt not in first_occ:
+            first_occ[nt] = (int(g.get('startAt') or 0), g.get('id'))
+    out = []
+    for g in jp_gachas:
+        start_at = int(g.get('startAt') or 0)
+        if start_at < cut:
+            continue
+        gid = g.get('id')
+        if gid in kr_ids:
+            continue  # 한섭 KR DB 에 이미 있는 뽑기 (ID 대조)
+        ab = str(g.get('assetbundleName') or '')
+        exp_start = start_at + lag_ms
+        if ab and ab != 'ab_gacha_326' and any(abs(k - exp_start) < 21 * 86400000 for k in kr_assets.get(ab, [])):
+            continue  # 같은 배너(assetbundleName)가 한섭에 비슷한 시점에 이미 등록됨 (반복 자산 컬러풀 패스 제외)
+        end_at = int(g.get('endAt') or 0)
+        tag, is_rerun = classify_gacha(g, first_occ)
+        banner = ''
+        if ab:
+            cand = GACHA_BANNER_TMPL % ab
+            if no_banner_check or fetch_status(cand) == 200:
+                banner = cand
+        pickups = g.get('gachaPickups')
+        out.append({
+            'id': int(gid),
+            'name': str(g.get('name') or ''),
+            'gachaType': str(g.get('gachaType') or 'normal'),
+            'assetbundleName': ab,
+            'startAt': start_at,
+            'endAt': end_at,
+            'expectedKrStartAt': exp_start,
+            'expectedKrEndAt': end_at + lag_ms,
+            'tag': tag,
+            'isRerun': bool(is_rerun),
+            'pickupCount': len(pickups) if isinstance(pickups, list) else 0,
+            'bannerUrl': banner,
+        })
+    out.sort(key=lambda x: (x['expectedKrStartAt'], x['id']))
+    return out
 
 
 def load_json(path):
@@ -269,6 +376,8 @@ def main():
     kr_musics = fetch_json(KR_DB + 'musics.json')
     kr_diffs = fetch_json(KR_DB + 'musicDifficulties.json')
     kr_events = fetch_json(KR_DB + 'events.json')
+    jp_gachas = fetch_json(JP_DB + 'gachas.json')
+    kr_gachas = fetch_json(KR_DB + 'gachas.json')
     try:
         rilak = fetch_json(RILAK_SONGS, timeout=30)
     except Exception as e:  # 분류 API 가 막히면 기존 태그를 유지한다
@@ -592,12 +701,14 @@ def main():
         })
     kr_upcoming_events.sort(key=lambda x: x['startAt'])
 
+    future_gachas = build_future_gachas(jp_gachas, kr_gachas, now_ms, lag_ms, no_banner_check=args.no_banner_check)
+
     future = {
         'generatedAt': today,
         'generatedAtIso': now.isoformat(timespec='seconds'),
         'sources': {
-            'jp': 'Sekai-World/sekai-master-db-diff (musics.json · events.json)',
-            'kr': 'Sekai-World/sekai-master-db-kr-diff (musics.json · events.json)',
+            'jp': 'Sekai-World/sekai-master-db-diff (musics.json · events.json · gachas.json)',
+            'kr': 'Sekai-World/sekai-master-db-kr-diff (musics.json · events.json · gachas.json)',
         },
         'lagDays': lag_days,
         'lagEvidence': {
@@ -611,6 +722,7 @@ def main():
         'songs': future_songs,
         'events': future_events,
         'krEvents': kr_upcoming_events,
+        'gachas': future_gachas,
     }
 
     # ------------------------------------------------------------ 리포트
@@ -636,6 +748,13 @@ def main():
         len(future_events), len(kr_upcoming_events), lag_days))
     stale = [s for s in future_songs if s['stale']]
     print('  예상일이 이미 지난 한섭 미출시 곡(stale): %d개 %s' % (len(stale), [s['id'] for s in stale]))
+    gacha_counts = {t: sum(1 for g in future_gachas if g['tag'] == t) for t in GACHA_TAGS}
+    gacha_banner = sum(1 for g in future_gachas if g['bannerUrl'])
+    print('future_kr.json: 뽑기 %d (JP %d · KR %d) · 태그 %s · 배너 %d/%d' % (
+        len(future_gachas), len(jp_gachas), len(kr_gachas),
+        ' · '.join('%s %d' % (GACHA_TAG_LABELS[t], gacha_counts[t]) for t in GACHA_TAGS),
+        gacha_banner, len(future_gachas)))
+    print('  복각·재등장: %s' % ', '.join('%s(%s)' % (g['id'], g['name'][:28]) for g in future_gachas if g['isRerun'])[:1200])
     if args.check:
         print('\n--check 모드: 파일을 쓰지 않았습니다.')
         return

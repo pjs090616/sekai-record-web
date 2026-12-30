@@ -2161,15 +2161,20 @@ html[data-theme="light"] .origin-contest { color: #A65B00; background: rgba(255,
 
 /* ================================================================ v1.5.1 앱 내 문의 · 관리자 문의 탭 */
 
-/* 모바일 6탭(관리자 문의 탭 포함)일 때도 글자가 잘리지·넘치지 않게 폰트·여백을 살짝 조정한다 */
+/* 모바일 6탭(미래시 포함) · 관리자 7탭(문의 포함)일 때도 글자가 잘리지·넘치지 않게 폰트·여백을 살짝 조정한다 (v1.2.2) */
 @media (max-width: 899px) {
-  .tabbar.has-admin-tab { gap: 1px; padding-left: 4px; padding-right: 4px; }
-  .tabbar.has-admin-tab .tab { font-size: 10.5px; padding-left: 0; padding-right: 0; letter-spacing: -0.02em; }
-  .tabbar.has-admin-tab .tab-icon { width: 46px; height: 29px; }
+  .tabbar { gap: 1px; padding-left: 4px; padding-right: 4px; }
+  .tabbar .tab { font-size: 10.5px; padding-left: 0; padding-right: 0; letter-spacing: -0.02em; }
+  .tabbar .tab-icon { width: 46px; height: 29px; }
+  .tabbar.has-admin-tab { gap: 1px; padding-left: 3px; padding-right: 3px; }
+  .tabbar.has-admin-tab .tab { font-size: 9.5px; letter-spacing: -0.04em; }
+  .tabbar.has-admin-tab .tab-icon { width: 38px; height: 27px; }
 }
 @media (max-width: 359px) {
-  .tabbar.has-admin-tab .tab { font-size: 9.5px; }
-  .tabbar.has-admin-tab .tab-icon { width: 40px; height: 27px; }
+  .tabbar .tab { font-size: 9.5px; }
+  .tabbar .tab-icon { width: 40px; height: 27px; }
+  .tabbar.has-admin-tab .tab { font-size: 9px; letter-spacing: -0.06em; }
+  .tabbar.has-admin-tab .tab-icon { width: 32px; height: 25px; }
 }
 
 /* 설정 탭 문의하기 카드 · 문의 모달 */
@@ -3256,7 +3261,7 @@ html[data-theme="dark"] .post-cat.cat-pattern { color: #FF8FCB; }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* 통계 탭 — 미래시 */
+/* 통계 · 미래시 독립 탭 (v1.2.2) */
 .future-pad { gap: 12px; }
 .future-section { gap: 8px; }
 .future-count { margin-left: 4px; font-size: 11.5px; font-weight: 700; color: var(--sub); }
@@ -3323,4 +3328,53 @@ html[data-theme="dark"] .future-date-tag.is-official { color: #5FE39D; }
   .future-event-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .future-song-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .future-pad { max-width: 1100px; }
+}
+
+/* ================================================================ v1.2.2 미래시 독립 탭 — 뽑기·복각 */
+.future-segment .segment-btn { padding: 6px 12px; }
+.future-chip-row { padding: 0; }
+.future-chip .chip-count { font-size: 11px; font-weight: 700; opacity: 0.8; font-variant-numeric: tabular-nums; }
+.future-chip-rerun.selected { background: linear-gradient(90deg, #FF5FA2, #FF8F6B); color: #FFFFFF; border-color: transparent; }
+.future-gacha-summary { padding: 0 2px; color: var(--sub); line-height: 1.5; }
+.future-gacha-summary b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.future-gacha-list { display: flex; flex-direction: column; gap: 10px; }
+.future-gacha { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--card); }
+.future-gacha.is-rerun { border-color: rgba(255, 95, 162, 0.78); box-shadow: 0 0 0 1px rgba(255, 95, 162, 0.35); }
+.future-gacha-banner {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 560 / 256;
+  overflow: hidden;
+  background: linear-gradient(135deg, rgba(51, 170, 238, 0.55), rgba(136, 68, 153, 0.5));
+}
+.future-gacha.tag-rerun .future-gacha-banner { background: linear-gradient(135deg, rgba(255, 95, 162, 0.72), rgba(136, 68, 153, 0.62)); }
+.future-gacha.tag-birthday .future-gacha-banner { background: linear-gradient(135deg, rgba(255, 170, 90, 0.62), rgba(255, 95, 162, 0.58)); }
+.future-gacha.tag-fes .future-gacha-banner { background: linear-gradient(135deg, rgba(255, 196, 64, 0.66), rgba(136, 68, 153, 0.58)); }
+.future-gacha.tag-limited .future-gacha-banner { background: linear-gradient(135deg, rgba(51, 170, 238, 0.6), rgba(74, 82, 190, 0.58)); }
+.future-gacha-img { object-fit: contain; padding: 4px 6px; }
+.future-gacha-img.is-error { display: none; }
+.future-gacha-fallback { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; color: #FFFFFF; font-size: 15px; font-weight: 800; letter-spacing: 0.02em; }
+.future-gacha-banner.is-fallback .future-gacha-fallback { display: flex; }
+.future-gacha-body { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 11px; }
+.future-gacha-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.future-tag-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.45; white-space: nowrap; background: var(--track); color: var(--sub); }
+.future-tag-badge.tag-rerun { background: linear-gradient(90deg, #FF5FA2, #FF8F6B); color: #FFFFFF; }
+.future-tag-badge.tag-fes { background: rgba(255, 176, 32, 0.22); color: #B46A00; }
+.future-tag-badge.tag-limited { background: rgba(51, 170, 238, 0.18); color: #1878B8; }
+.future-tag-badge.tag-birthday { background: rgba(255, 95, 162, 0.16); color: #C2187A; }
+.future-tag-badge.tag-normal { background: var(--hi-soft); color: var(--hi); }
+.future-tag-badge.tag-other { background: var(--track); color: var(--sub); }
+html[data-theme="dark"] .future-tag-badge.tag-fes { color: #FFD166; }
+html[data-theme="dark"] .future-tag-badge.tag-limited { color: #7CC8F5; }
+html[data-theme="dark"] .future-tag-badge.tag-birthday { color: #FF8FCB; }
+html[data-theme="dark"] .future-tag-badge.tag-rerun { color: #FFFFFF; }
+.future-gacha-meta { font-size: 11px; font-weight: 700; color: var(--sub); white-space: nowrap; }
+.future-gacha-jp { margin-left: auto; font-size: 10.5px; color: var(--sub); white-space: nowrap; }
+.future-gacha-name { margin: 0; font-size: 14.5px; font-weight: 800; color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
+.future-gacha-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.future-date-tag.is-rerun { background: rgba(255, 95, 162, 0.18); color: #C2187A; }
+html[data-theme="dark"] .future-date-tag.is-rerun { color: #FF9AD2; }
+@media (min-width: 900px) {
+  .future-gacha-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .future-gacha-list .future-gacha { align-self: start; }
 }

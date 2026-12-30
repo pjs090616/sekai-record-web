@@ -13,7 +13,8 @@
   var APP_NAME = '세카이 레코드';
   // v1.2.0: 한섭/일섭 서버별 난이도 — 채보마다 한섭 공식 레벨(krLevel) · 일섭 최신 패치 레벨(jpLevel + jpIsPlus), 일섭 전용 곡(jp_N) · 미래시 · 자작패턴 게시판
   // v1.2.1: 최신 난이도 상수(2026-12-26 · kr_N + jp_N 745곡) · 서열표에서 메들리 제외 · 상수 없는 일반 곡도 자기 공식 레벨 구간에 배치
-  var APP_VERSION = '1.2.1';
+  // v1.2.2: 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡) · future_kr.json gachas (복각·재등장/페스/한정/생일/통상 분류)
+  var APP_VERSION = '1.2.2';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -142,6 +143,32 @@
   var JP_SERVER_BASIS_NOTE = '일섭 기준 · 일섭 최신 난이도 패치 레벨(+ 포함)';
   var JP_EXPECTED_TAG = '일섭 + 1년 예상';
   var KR_OFFICIAL_TAG = '한섭 공식 일정';
+  /** v1.2.2 미래시 뽑기·복각 분류 태그 (rerun = 복각·재등장) */
+  var FUTURE_GACHA_TAGS = ['rerun', 'fes', 'limited', 'birthday', 'normal', 'other'];
+  var FUTURE_GACHA_TAG_LABELS = {
+    rerun: '복각·재등장',
+    fes: '페스',
+    limited: '한정',
+    birthday: '생일',
+    normal: '통상',
+    other: '특수·유료'
+  };
+  /** v1.2.2 미래시 뽑기·복각 필터 칩 — 전체 | 복각·재등장 | 한정·페스 | 생일 | 통상(특수·유료 포함) */
+  var FUTURE_GACHA_FILTERS = [
+    { name: 'all', label: '전체' },
+    { name: 'rerun', label: '복각·재등장' },
+    { name: 'limited_fes', label: '한정·페스' },
+    { name: 'birthday', label: '생일' },
+    { name: 'normal', label: '통상' }
+  ];
+  /** v1.2.2 미래시 이벤트 필터 칩 — 전체 | 한섭 예정 | 일섭 예상 */
+  var FUTURE_EVENT_FILTERS = [
+    { name: 'all', label: '전체' },
+    { name: 'kr', label: '한섭 예정' },
+    { name: 'jp', label: '일섭 예상' }
+  ];
+  /** v1.2.2 미래시 뽑기·복각 면책 문구 */
+  var FUTURE_GACHA_DISCLAIMER = '※ 일섭 일정 + 약 365일 기준 예상이며, 공식 확정 일정이 아닙니다. 복각·콜라보·특별 뽑기는 한섭과 다르거나 제외될 수 있습니다.';
   /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
   var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SHARE_CODE_LENGTH = 6;
@@ -1590,6 +1617,30 @@
         jpStartDate: futureDate(ke.jpStartDate)
       });
     }
+    // v1.2.2 뽑기·복각 (gachas) — 슬림 스키마 그대로 정리한다
+    var gachas = [];
+    var srcGachas = Array.isArray(raw.gachas) ? raw.gachas : [];
+    for (var gi = 0; gi < srcGachas.length; gi++) {
+      var ga = srcGachas[gi];
+      if (!ga || typeof ga !== 'object') continue;
+      var gid = Math.max(0, optInt(ga, 'id', 0));
+      if (gid <= 0) continue;
+      var gtag = normalizeFutureGachaTag(optString(ga, 'tag'), ga.isRerun === true);
+      gachas.push({
+        id: gid,
+        name: String(ga.name == null ? '' : ga.name).trim().slice(0, 120),
+        gachaType: optString(ga, 'gachaType').slice(0, 20),
+        assetbundleName: optString(ga, 'assetbundleName').slice(0, 40),
+        startAt: Math.max(0, optInt(ga, 'startAt', 0)),
+        endAt: Math.max(0, optInt(ga, 'endAt', 0)),
+        expectedKrStartAt: Math.max(0, optInt(ga, 'expectedKrStartAt', 0)),
+        expectedKrEndAt: Math.max(0, optInt(ga, 'expectedKrEndAt', 0)),
+        tag: gtag,
+        isRerun: gtag === 'rerun',
+        pickupCount: Math.max(0, Math.min(99, optInt(ga, 'pickupCount', 0))),
+        bannerUrl: sanitizeFutureBannerUrl(ga.bannerUrl)
+      });
+    }
     return {
       generatedAt: futureDate(raw.generatedAt),
       lagDays: Math.max(0, optInt(raw, 'lagDays', 0)),
@@ -1597,8 +1648,74 @@
       lagNote: (raw.lagEvidence && typeof raw.lagEvidence === 'object' && typeof raw.lagEvidence.note === 'string') ? raw.lagEvidence.note.slice(0, 300) : '',
       songs: songs,
       events: events,
-      krEvents: krEvents
+      krEvents: krEvents,
+      gachas: gachas
     };
+  }
+
+  /** v1.2.2 뽑기 태그 정리 — isRerun 이면 항상 rerun, 모르는 값은 normal */
+  function normalizeFutureGachaTag(tag, isRerun) {
+    if (isRerun === true || tag === 'rerun') return 'rerun';
+    return FUTURE_GACHA_TAGS.indexOf(tag) >= 0 ? tag : 'normal';
+  }
+
+  function futureGachaTagLabel(tag) {
+    return FUTURE_GACHA_TAG_LABELS[tag] || FUTURE_GACHA_TAG_LABELS.normal;
+  }
+
+  /** v1.2.2 뽑기 필터 일치: 전체 · rerun(복각·재등장) · limited_fes(한정+페스) · birthday(생일) · normal(통상+특수·유료) */
+  function futureGachaMatchesFilter(g, filter) {
+    var f = String(filter || 'all');
+    if (f === 'all') return true;
+    if (f === 'rerun') return g.tag === 'rerun';
+    if (f === 'limited_fes') return g.tag === 'limited' || g.tag === 'fes';
+    if (f === 'birthday') return g.tag === 'birthday';
+    if (f === 'normal') return g.tag === 'normal' || g.tag === 'other';
+    return true;
+  }
+
+  /** v1.2.2 필터에 맞는 뽑기 목록 — 예상 한섭 시작일 빠른 순, 같으면 id 순 */
+  function futureGachasOfFilter(data, filter) {
+    var d = data || futureData;
+    if (!d || !Array.isArray(d.gachas)) return [];
+    var out = d.gachas.filter(function (g) { return futureGachaMatchesFilter(g, filter); });
+    out.sort(function (a, b) {
+      if (a.expectedKrStartAt !== b.expectedKrStartAt) return a.expectedKrStartAt - b.expectedKrStartAt;
+      return a.id - b.id;
+    });
+    return out;
+  }
+
+  /** v1.2.2 뽑기 개수 요약: total · rerun · fes · limited · limitedFes · birthday · normal · other · normalAll · withBanner */
+  function futureGachaCounts(data) {
+    var d = data || futureData;
+    var counts = { total: 0, rerun: 0, fes: 0, limited: 0, limitedFes: 0, birthday: 0, normal: 0, other: 0, normalAll: 0, withBanner: 0 };
+    var list = d && Array.isArray(d.gachas) ? d.gachas : [];
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i];
+      counts.total++;
+      if (counts[g.tag] !== undefined) counts[g.tag]++;
+      if (g.tag === 'limited' || g.tag === 'fes') counts.limitedFes++;
+      if (g.tag === 'normal' || g.tag === 'other') counts.normalAll++;
+      if (g.bannerUrl) counts.withBanner++;
+    }
+    return counts;
+  }
+
+  /** v1.2.2 이벤트 개수 요약: all · kr(한섭 공식 예정) · jp(일섭 예상) */
+  function futureEventCounts(data) {
+    var d = data || futureData;
+    var kr = d && Array.isArray(d.krEvents) ? d.krEvents : [];
+    var jp = d && Array.isArray(d.events) ? d.events : [];
+    return { all: kr.length + jp.length, kr: kr.length, jp: jp.length };
+  }
+
+  /** v1.2.2 밀리초 → KST 'YYYY-MM-DD' (뽑기 기간 표시용) */
+  function futureDateFromMs(ms) {
+    var n = Number(ms);
+    if (!isFinite(n) || n <= 0) return '';
+    var d = new Date(n + 9 * 3600000);
+    return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
   }
 
   /** 미래시 배너 이미지 URL — storage.sekai.best https URL 만 허용 */
@@ -4771,6 +4888,11 @@
     JP_SERVER_BASIS_NOTE: JP_SERVER_BASIS_NOTE,
     JP_EXPECTED_TAG: JP_EXPECTED_TAG,
     KR_OFFICIAL_TAG: KR_OFFICIAL_TAG,
+    FUTURE_GACHA_TAGS: FUTURE_GACHA_TAGS,
+    FUTURE_GACHA_TAG_LABELS: FUTURE_GACHA_TAG_LABELS,
+    FUTURE_GACHA_FILTERS: FUTURE_GACHA_FILTERS,
+    FUTURE_EVENT_FILTERS: FUTURE_EVENT_FILTERS,
+    FUTURE_GACHA_DISCLAIMER: FUTURE_GACHA_DISCLAIMER,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
     ADMIN_USERNAME: ADMIN_USERNAME,
     ADMIN_EMAIL: ADMIN_EMAIL,
@@ -4967,6 +5089,13 @@
     setFutureData: setFutureData,
     getFutureData: getFutureData,
     futureSongsOfKind: futureSongsOfKind,
+    normalizeFutureGachaTag: normalizeFutureGachaTag,
+    futureGachaTagLabel: futureGachaTagLabel,
+    futureGachaMatchesFilter: futureGachaMatchesFilter,
+    futureGachasOfFilter: futureGachasOfFilter,
+    futureGachaCounts: futureGachaCounts,
+    futureEventCounts: futureEventCounts,
+    futureDateFromMs: futureDateFromMs,
 
     parseRecord: parseRecord,
     parseSong: parseSong,

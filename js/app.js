@@ -169,12 +169,18 @@
     tab: 'songs',
     renderedTab: null,
     settingsMessage: '',
-    scrollTops: { songs: 0, stats: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
-    // v1.5.5 통계 탭 보기: 요약 | 서열표 · v1.2.0 미래시 추가 (서열표 난이도 · 달성 필터)
+    scrollTops: { songs: 0, stats: 0, future: 0, community: 0, settings: 0, account: 0, inquiries: 0 },
+    // v1.5.5 통계 탭 보기: 요약 | 서열표 (v1.2.2 미래시 독립 탭으로 분리)
     stats: {
       view: 'summary',
       tierDiff: 'MASTER',
       tierFilter: 'ALL'
+    },
+    // v1.2.2 미래시 독립 탭 — 이벤트 | 뽑기·복각 | 곡 · 이벤트 필터(전체/한섭 예정/일섭 예상) · 뽑기 필터(전체/복각·재등장/한정·페스/생일/통상)
+    future: {
+      view: 'events',
+      eventFilter: 'all',
+      gachaFilter: 'all'
     },
     friends: {
       listLoaded: false,
@@ -1674,13 +1680,13 @@
   // ------------------------------------------------ v1.5.5 서열표 (상수/티어표 · Android v1.5.5 TierTable 과 같은 규칙)
 
   function normalizeStatsView(view) {
-    if (view === 'tier' || view === 'future') return view;
+    if (view === 'tier') return view;
     return 'summary';
   }
 
   function statsSegmentInner() {
     var view = normalizeStatsView(ui.stats.view);
-    var defs = [{ id: 'summary', label: '요약' }, { id: 'tier', label: '서열표' }, { id: 'future', label: '미래시' }];
+    var defs = [{ id: 'summary', label: '요약' }, { id: 'tier', label: '서열표' }];
     return defs.map(function (d) {
       var on = view === d.id;
       return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="stats-view" data-view="' + d.id + '">' + d.label + '</button>';
@@ -1917,7 +1923,6 @@
 
   function renderStatsScreen() {
     if (ui.stats.view === 'tier') { renderStatsTierScreen(); return; }
-    if (ui.stats.view === 'future') { renderStatsFutureScreen(); return; }
     var songs = data.songs;
     var overall = L.overallStats(songs);
     var diffStats = L.difficultyStats(songs);
@@ -1992,7 +1997,40 @@
     ensureNotifyBell();
   }
 
-  // ------------------------------------------------ v1.2.0 미래시 (통계 탭 — 요약 | 서열표 | 미래시)
+  // ------------------------------------------------ v1.2.2 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡)
+
+  function normalizeFutureView(view) {
+    if (view === 'gacha' || view === 'songs') return view;
+    return 'events';
+  }
+
+  function normalizeFutureEventFilter(f) {
+    if (f === 'kr' || f === 'jp') return f;
+    return 'all';
+  }
+
+  function normalizeFutureGachaFilter(f) {
+    for (var i = 0; i < L.FUTURE_GACHA_FILTERS.length; i++) {
+      if (L.FUTURE_GACHA_FILTERS[i].name === f) return f;
+    }
+    return 'all';
+  }
+
+  function futureHeaderHtml() {
+    var view = normalizeFutureView(ui.future.view);
+    var sub = view === 'gacha'
+      ? '일섭 뽑기 일정으로 한섭 등장·복각 시점을 예상해 봐요'
+      : (view === 'songs' ? '일섭 선행 곡을 미리 보고 바로 기록해요' : '한섭 공식 예정·일섭 선행 이벤트를 미리 봐요');
+    var defs = [{ id: 'events', label: '이벤트' }, { id: 'gacha', label: '뽑기·복각' }, { id: 'songs', label: '곡' }];
+    var seg = defs.map(function (d) {
+      var on = view === d.id;
+      return '<button type="button" class="segment-btn' + (on ? ' selected' : '') + '" role="tab" aria-selected="' + on + '" data-action="future-view" data-view="' + d.id + '">' + d.label + '</button>';
+    }).join('');
+    return '<header class="topbar stats-top">' +
+        '<div class="title-text"><h1 class="page-title">미래시</h1><p class="page-sub">' + sub + '</p></div>' +
+        '<div class="segment-row compact stats-segment future-segment" role="tablist" aria-label="미래시 보기">' + seg + '</div>' +
+      '</header>';
+  }
 
   function futureBannerHtml(ev) {
     var inner = ev.bannerUrl
@@ -2049,63 +2087,185 @@
       '</div>';
   }
 
-  function renderStatsFutureScreen() {
-    var fd = L.getFutureData();
-    var body;
-    if (!fd) {
-      body = '<section class="section-card future-empty"><p class="hint">미래시 데이터를 불러오지 못했어요.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>' +
-        '<button type="button" class="btn-outline btn-block" data-action="future-retry">다시 불러오기</button></section>';
-    } else {
-      var upcoming = L.futureSongsOfKind(fd, 'krUpcoming');
-      var jpOnly = L.futureSongsOfKind(fd, 'jpOnly');
-      var released = L.futureSongsOfKind(fd, 'krReleased');
-      var jpOnlyFuture = jpOnly.filter(function (s) { return !s.stale; });
-      var jpOnlyStale = jpOnly.filter(function (s) { return s.stale; });
-      var parts = [];
-      parts.push('<section class="section-card future-intro" id="futureIntro">' +
-        '<div class="card-title">🔭 미래시</div>' +
-        '<p class="hint">일섭이 한섭보다 먼저 나온 곡·이벤트를 미리 보고 바로 기록할 수 있어요. 기준일 ' + esc(fd.generatedAt || '—') + ' · 예상 한섭 일정 = 일섭 + ' + esc(String(fd.lagDays || 365)) + '일 (최근 한섭 공통 이벤트 지연 중앙값)</p>' +
-        (fd.note ? '<p class="hint future-disclaimer">' + esc(fd.note) + '</p>' : '') +
-        (fd.lagNote ? '<p class="hint future-lag-note">' + esc(fd.lagNote) + '</p>' : '') +
-        '<p class="hint">※ 예상 날짜는 공식 확정 일정이 아니에요. 한섭 공식 일정이 등록된 곡·이벤트에는 <b>' + esc(L.KR_OFFICIAL_TAG) + '</b> 표시를 달아 두었어요.</p>' +
+  /** v1.2.2 뽑기 카드 — 배너(logo.webp) + 분류 배지 + 예상 한섭 기간 + 픽업 수. 배너 실패 시 그라디언트 폴백. */
+  function futureGachaCardHtml(g) {
+    var tag = g.tag;
+    var tagLabel = L.futureGachaTagLabel(tag);
+    var badgeText = g.isRerun ? '복각·재등장' : tagLabel;
+    var img = g.bannerUrl
+      ? '<img class="future-banner-img future-gacha-img" src="' + esc(g.bannerUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
+      : '';
+    var jpStart = L.futureDateFromMs(g.startAt);
+    var jpEnd = L.futureDateFromMs(g.endAt);
+    var krStart = L.futureDateFromMs(g.expectedKrStartAt);
+    var krEnd = L.futureDateFromMs(g.expectedKrEndAt);
+    return '<article class="future-gacha tag-' + esc(tag) + (g.isRerun ? ' is-rerun' : '') + '" data-gacha-id="' + g.id + '" data-tag="' + esc(tag) + '">' +
+        '<div class="future-gacha-banner' + (g.bannerUrl ? '' : ' is-fallback') + '">' + img +
+          '<span class="future-gacha-fallback">' + esc(badgeText) + '</span>' +
+        '</div>' +
+        '<div class="future-gacha-body">' +
+          '<div class="future-gacha-top">' +
+            '<span class="future-tag-badge tag-' + esc(tag) + '">' + esc(badgeText) + '</span>' +
+            (g.pickupCount > 0 ? '<span class="future-gacha-meta">픽업 ' + g.pickupCount + '명</span>' : '') +
+            '<span class="future-gacha-jp">일섭 ' + esc(jpStart || '—') + ' ~ ' + esc(jpEnd || '—') + '</span>' +
+          '</div>' +
+          '<h3 class="future-gacha-name">' + esc(g.name) + '</h3>' +
+          '<div class="future-gacha-dates">' +
+            '<span class="future-date-tag' + (g.isRerun ? ' is-rerun' : '') + '">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(krStart || '—') + ' ~ ' + esc(krEnd || '—') + '</span>' +
+          '</div>' +
+        '</div>' +
+      '</article>';
+  }
+
+  function futureEventFilterChipsHtml(counts) {
+    return L.FUTURE_EVENT_FILTERS.map(function (f) {
+      var on = ui.future.eventFilter === f.name;
+      var n = f.name === 'kr' ? counts.kr : (f.name === 'jp' ? counts.jp : counts.all);
+      return '<button type="button" class="chip future-chip' + (on ? ' selected' : '') + '" data-action="future-event-filter" data-filter="' + f.name + '" aria-pressed="' + on + '">' + esc(f.label) + ' <span class="chip-count">' + n + '</span></button>';
+    }).join('');
+  }
+
+  function futureGachaFilterChipsHtml(counts) {
+    return L.FUTURE_GACHA_FILTERS.map(function (f) {
+      var on = ui.future.gachaFilter === f.name;
+      var n = f.name === 'rerun' ? counts.rerun : (f.name === 'limited_fes' ? counts.limitedFes : (f.name === 'birthday' ? counts.birthday : (f.name === 'normal' ? counts.normalAll : counts.total)));
+      return '<button type="button" class="chip future-chip' + (f.name === 'rerun' ? ' future-chip-rerun' : '') + (on ? ' selected' : '') + '" data-action="future-gacha-filter" data-filter="' + f.name + '" aria-pressed="' + on + '">' + esc(f.label) + ' <span class="chip-count">' + n + '</span></button>';
+    }).join('');
+  }
+
+  function futureIntroHtml(fd) {
+    return '<section class="section-card future-intro" id="futureIntro">' +
+      '<div class="card-title">🔭 미래시</div>' +
+      '<p class="hint">일섭이 한섭보다 먼저 나온 곡·이벤트·뽑기를 미리 보고 바로 기록할 수 있어요. 기준일 ' + esc(fd.generatedAt || '—') + ' · 예상 한섭 일정 = 일섭 + ' + esc(String(fd.lagDays || 365)) + '일 (최근 한섭 공통 이벤트 지연 중앙값)</p>' +
+      (fd.note ? '<p class="hint future-disclaimer">' + esc(fd.note) + '</p>' : '') +
+      (fd.lagNote ? '<p class="hint future-lag-note">' + esc(fd.lagNote) + '</p>' : '') +
+      '<p class="hint">※ 예상 날짜는 공식 확정 일정이 아니에요. 한섭 공식 일정이 등록된 곡·이벤트에는 <b>' + esc(L.KR_OFFICIAL_TAG) + '</b> 표시를 달아 두었어요.</p>' +
+    '</section>';
+  }
+
+  function futureEventsBodyHtml(fd) {
+    var counts = L.futureEventCounts(fd);
+    var filter = normalizeFutureEventFilter(ui.future.eventFilter);
+    var parts = [];
+    parts.push(futureIntroHtml(fd));
+    parts.push('<div class="chip-row wrap future-chip-row" id="futureEventChips" role="group" aria-label="이벤트 필터">' + futureEventFilterChipsHtml(counts) + '</div>');
+    if (filter === 'all' || filter === 'kr') {
+      parts.push('<section class="section-card future-section" id="futureKrEvents">' +
+        '<div class="card-title">한섭 공식 예정 이벤트 <span class="future-count">' + fd.krEvents.length + '개</span></div>' +
+        '<p class="hint">한섭 마스터 DB에 공식 일정이 등록된 예정 이벤트예요.</p>' +
+        (fd.krEvents.length ? '<div class="future-kr-event-list">' + fd.krEvents.map(futureKrEventRowHtml).join('') + '</div>' : '<p class="hint">한섭 공식 예정 이벤트가 없어요.</p>') +
       '</section>');
-      if (released.length) {
-        parts.push('<section class="section-card future-section" id="futureReleased">' +
-          '<div class="card-title">최근 한섭 출시 <span class="future-count">' + released.length + '곡</span></div>' +
-          '<p class="hint">한섭에 막 출시된 곡이에요. 한섭 곡 목록(곡 기록 DB)에는 다음 데이터 갱신 때 들어가요.</p>' +
-          '<div class="future-song-list">' + released.map(futureSongRowHtml).join('') + '</div>' +
-        '</section>');
-      }
-      parts.push('<section class="section-card future-section" id="futureUpcoming">' +
-        '<div class="card-title">한섭 출시 예정 곡 <span class="future-count">' + upcoming.length + '곡</span></div>' +
-        '<p class="hint">한섭 마스터 DB에 공식 출시일이 등록된 곡이에요. 누르면 바로 기록할 수 있어요.</p>' +
-        (upcoming.length ? '<div class="future-song-list">' + upcoming.map(futureSongRowHtml).join('') + '</div>' : '<p class="hint">아직 예정된 곡이 없어요.</p>') +
-      '</section>');
-      parts.push('<section class="section-card future-section" id="futureJpOnly">' +
-        '<div class="card-title">일섭 선행 곡 <span class="future-count">' + jpOnly.length + '곡</span></div>' +
-        '<p class="hint">한섭에는 아직 없는 일섭 곡이에요. 예상 한섭 출시일은 <b>일섭 출시일 + 약 1년(' + esc(String(fd.lagDays || 365)) + '일)</b> 근사치예요. 누르면 일섭 기준 난이도로 바로 기록할 수 있어요.</p>' +
-        '<div class="future-song-list">' + jpOnlyFuture.map(futureSongRowHtml).join('') + '</div>' +
-        (jpOnlyStale.length ? '<div class="future-stale-head">기대 시점이 이미 지난 곡 · 한섭 미출시</div><div class="future-song-list">' + jpOnlyStale.map(futureSongRowHtml).join('') + '</div>' : '') +
-      '</section>');
+    }
+    if (filter === 'all' || filter === 'jp') {
       parts.push('<section class="section-card future-section" id="futureEvents">' +
         '<div class="card-title">한섭 미출시 일섭 이벤트 <span class="future-count">' + fd.events.length + '개</span></div>' +
         '<p class="hint">최근 1년 사이 일섭에서 열린(열리는) 이벤트 중 한섭에 아직 오지 않은 이벤트예요. 예상 한섭 일정은 일섭 일정 + 약 ' + esc(String(fd.lagDays || 365)) + '일 근사치예요.</p>' +
         (fd.events.length ? '<div class="future-event-list">' + fd.events.map(futureEventCardHtml).join('') + '</div>' : '<p class="hint">미출시 이벤트가 없어요.</p>') +
       '</section>');
-      if (fd.krEvents.length) {
-        parts.push('<section class="section-card future-section" id="futureKrEvents">' +
-          '<div class="card-title">한섭 공식 예정 이벤트 <span class="future-count">' + fd.krEvents.length + '개</span></div>' +
-          '<p class="hint">한섭 마스터 DB에 공식 일정이 등록된 예정 이벤트예요.</p>' +
-          '<div class="future-kr-event-list">' + fd.krEvents.map(futureKrEventRowHtml).join('') + '</div>' +
-        '</section>');
-      }
-      body = parts.join('');
+    }
+    return parts.join('');
+  }
+
+  function futureGachaBodyHtml(fd) {
+    var counts = L.futureGachaCounts(fd);
+    var filter = normalizeFutureGachaFilter(ui.future.gachaFilter);
+    var list = L.futureGachasOfFilter(fd, filter);
+    var parts = [];
+    parts.push('<section class="section-card future-intro future-gacha-note" id="futureGachaNote">' +
+      '<div class="card-title">🎰 뽑기·복각</div>' +
+      '<p class="hint future-disclaimer">' + esc(L.FUTURE_GACHA_DISCLAIMER) + '</p>' +
+      '<p class="hint">기준일 ' + esc(fd.generatedAt || '—') + ' · 일섭 뽑기 중 최근 1년 안에 시작한 것에서 한섭에 아직 오지 않은 뽑기만 모았어요. 예상 한섭 기간은 일섭 일정 + 약 ' + esc(String(fd.lagDays || 365)) + '일 근사치예요.</p>' +
+    '</section>');
+    parts.push('<div class="chip-row wrap future-chip-row" id="futureGachaChips" role="group" aria-label="뽑기·복각 필터">' + futureGachaFilterChipsHtml(counts) + '</div>');
+    parts.push('<p class="hint future-gacha-summary" id="futureGachaSummary">예상 한섭 뽑기 <b>' + counts.total + '</b>개 · 복각·재등장 <b>' + counts.rerun + '</b> · 한정·페스 <b>' + counts.limitedFes + '</b> · 생일 <b>' + counts.birthday + '</b> · 통상 <b>' + counts.normalAll + '</b> (특수·유료 ' + counts.other + ' 포함)</p>');
+    if (list.length) {
+      parts.push('<div class="future-gacha-list" id="futureGachaList">' + list.map(futureGachaCardHtml).join('') + '</div>');
+    } else {
+      parts.push('<section class="section-card future-empty" id="futureGachaList"><p class="hint">이 분류의 예상 뽑기가 없어요.\n다른 필터를 골라 보세요.</p></section>');
+    }
+    return parts.join('');
+  }
+
+  function futureSongsBodyHtml(fd) {
+    var upcoming = L.futureSongsOfKind(fd, 'krUpcoming');
+    var jpOnly = L.futureSongsOfKind(fd, 'jpOnly');
+    var released = L.futureSongsOfKind(fd, 'krReleased');
+    var jpOnlyFuture = jpOnly.filter(function (s) { return !s.stale; });
+    var jpOnlyStale = jpOnly.filter(function (s) { return s.stale; });
+    var parts = [];
+    parts.push(futureIntroHtml(fd));
+    if (released.length) {
+      parts.push('<section class="section-card future-section" id="futureReleased">' +
+        '<div class="card-title">최근 한섭 출시 <span class="future-count">' + released.length + '곡</span></div>' +
+        '<p class="hint">한섭에 막 출시된 곡이에요. 한섭 곡 목록(곡 기록 DB)에는 다음 데이터 갱신 때 들어가요.</p>' +
+        '<div class="future-song-list">' + released.map(futureSongRowHtml).join('') + '</div>' +
+      '</section>');
+    }
+    parts.push('<section class="section-card future-section" id="futureUpcoming">' +
+      '<div class="card-title">한섭 출시 예정 곡 <span class="future-count">' + upcoming.length + '곡</span></div>' +
+      '<p class="hint">한섭 마스터 DB에 공식 출시일이 등록된 곡이에요. 누르면 바로 기록할 수 있어요.</p>' +
+      (upcoming.length ? '<div class="future-song-list">' + upcoming.map(futureSongRowHtml).join('') + '</div>' : '<p class="hint">아직 예정된 곡이 없어요.</p>') +
+    '</section>');
+    parts.push('<section class="section-card future-section" id="futureJpOnly">' +
+      '<div class="card-title">일섭 선행 곡 <span class="future-count">' + jpOnly.length + '곡</span></div>' +
+      '<p class="hint">한섭에는 아직 없는 일섭 곡이에요. 예상 한섭 출시일은 <b>일섭 출시일 + 약 1년(' + esc(String(fd.lagDays || 365)) + '일)</b> 근사치예요. 누르면 일섭 기준 난이도로 바로 기록할 수 있어요.</p>' +
+      '<div class="future-song-list">' + jpOnlyFuture.map(futureSongRowHtml).join('') + '</div>' +
+      (jpOnlyStale.length ? '<div class="future-stale-head">기대 시점이 이미 지난 곡 · 한섭 미출시</div><div class="future-song-list">' + jpOnlyStale.map(futureSongRowHtml).join('') + '</div>' : '') +
+    '</section>');
+    return parts.join('');
+  }
+
+  function renderFutureScreen() {
+    var view = normalizeFutureView(ui.future.view);
+    ui.future.view = view;
+    ui.future.eventFilter = normalizeFutureEventFilter(ui.future.eventFilter);
+    ui.future.gachaFilter = normalizeFutureGachaFilter(ui.future.gachaFilter);
+    var fd = L.getFutureData();
+    var body;
+    if (!fd) {
+      body = '<section class="section-card future-empty"><p class="hint">미래시 데이터를 불러오지 못했어요.\n인터넷 연결을 확인한 뒤 다시 시도해 주세요.</p>' +
+        '<button type="button" class="btn-outline btn-block" data-action="future-retry">다시 불러오기</button></section>';
+    } else if (view === 'gacha') {
+      body = futureGachaBodyHtml(fd);
+    } else if (view === 'songs') {
+      body = futureSongsBodyHtml(fd);
+    } else {
+      body = futureEventsBodyHtml(fd);
     }
     $('screen').innerHTML = '<div class="screen-col">' +
-      statsHeaderHtml('일섭 선행 곡·이벤트로 미래시를 미리 보고 바로 기록해요') +
+      futureHeaderHtml() +
       '<div class="scroll-area" id="pageScroll"><div class="page-pad future-pad">' + body + '</div></div>' +
     '</div>';
     ensureNotifyBell();
+  }
+
+  function switchFutureView(view) {
+    var next = normalizeFutureView(view);
+    if (ui.future.view === next) return;
+    ui.future.view = next;
+    if (ui.tab === 'future') {
+      renderFutureScreen();
+      var sc = $('pageScroll');
+      if (sc) sc.scrollTop = 0;
+    }
+  }
+
+  /** v1.2.2 미래시 필터 변경 — 화면을 다시 그리고 맨 위로 올린다. */
+  function setFutureFilter(kind, value) {
+    if (kind === 'event') {
+      var ef = normalizeFutureEventFilter(value);
+      if (ui.future.eventFilter === ef) return;
+      ui.future.eventFilter = ef;
+    } else {
+      var gf = normalizeFutureGachaFilter(value);
+      if (ui.future.gachaFilter === gf) return;
+      ui.future.gachaFilter = gf;
+    }
+    if (ui.tab === 'future') {
+      renderFutureScreen();
+      var sc = $('pageScroll');
+      if (sc) sc.scrollTop = 0;
+    }
   }
 
   // ---------------------------------------------------------------- 설정 화면
@@ -7441,6 +7601,7 @@
     ui.renderedTab = ui.tab;
     if (ui.tab === 'songs') renderSongsScreen();
     else if (ui.tab === 'stats') renderStatsScreen();
+    else if (ui.tab === 'future') renderFutureScreen();
     else if (ui.tab === 'community') renderCommunityScreen();
     else if (ui.tab === 'settings') renderSettingsScreen();
     else if (ui.tab === 'inquiries') renderInquiriesScreen();
@@ -7453,7 +7614,7 @@
 
   function switchTab(tab) {
     if (tab === 'inquiries' && !authUserIsAdmin()) return;
-    if (tab !== 'songs' && tab !== 'stats' && tab !== 'community' && tab !== 'settings' && tab !== 'account' && tab !== 'inquiries') return;
+    if (tab !== 'songs' && tab !== 'stats' && tab !== 'future' && tab !== 'community' && tab !== 'settings' && tab !== 'account' && tab !== 'inquiries') return;
     if (tab === ui.tab) return;
     var prev = document.querySelector('#screen .scroll-area');
     if (prev) ui.scrollTops[ui.tab] = prev.scrollTop;
@@ -7475,8 +7636,11 @@
       case 'pick-difficulty': openDifficultySheet(); break;
       case 'pick-status': openStatusSheet(); break;
       case 'pick-sort': openSortSheet(); break;
-      // ---- 통계 · 서열표 (v1.5.5) · 미래시 (v1.2.0)
+      // ---- 통계 · 서열표 (v1.5.5) · 미래시 독립 탭 (v1.2.2)
       case 'stats-view': switchStatsView(target.dataset.view); break;
+      case 'future-view': switchFutureView(target.dataset.view); break;
+      case 'future-event-filter': setFutureFilter('event', target.dataset.filter); break;
+      case 'future-gacha-filter': setFutureFilter('gacha', target.dataset.filter); break;
       case 'tier-basis':
         // 서열표 레벨 기준 토글 — 곡 기록 탭 서버 필터와 같은 상태를 공유한다 (한섭 기준 = 'kr' · 일섭 기준 = 'jp')
         if (target.dataset.basis === 'kr' || target.dataset.basis === 'jp') {
@@ -7488,7 +7652,7 @@
         if (target.dataset.songId) openSongDetail(target.dataset.songId);
         break;
       case 'future-retry':
-        loadStaticAssets().then(function () { if (ui.tab === 'stats' && ui.stats.view === 'future') renderStatsScreen(); });
+        loadStaticAssets().then(function () { if (ui.tab === 'future') renderFutureScreen(); });
         break;
       case 'chart-link':
         // 자작패턴 외부 링크 — <a> 가 새 탭으로 열고, 카드 상세는 열지 않는다
@@ -7764,6 +7928,7 @@
     if (booting) return; // 카탈로그 동기화가 끝나면 어차피 renderTab 이 다시 그린다
     if (ui.tab === 'songs') { recomputeFiltered(); renderSongList(); updateCountRow(); }
     else if (ui.tab === 'stats') renderStatsScreen();
+    else if (ui.tab === 'future') renderFutureScreen();
     else if (ui.tab === 'settings') refreshMyShareCard();
     else if (ui.tab === 'community' && ui.community.segment === 'profiles') refreshPublicList();
     if (detailEntry && detailEntry.refresh) detailEntry.refresh();
@@ -7833,6 +7998,7 @@
           setCatalogInMemory(c);
           if (ui.tab === 'songs') { recomputeFiltered(); renderSongList(); updateCountRow(); }
           else if (ui.tab === 'stats') renderStatsScreen();
+          else if (ui.tab === 'future') renderFutureScreen();
           if (detailEntry && detailEntry.refresh) detailEntry.refresh();
         }, function () {});
       });
