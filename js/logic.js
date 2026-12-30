@@ -15,7 +15,8 @@
   // v1.2.1: 최신 난이도 상수(2026-12-26 · kr_N + jp_N 745곡) · 서열표에서 메들리 제외 · 상수 없는 일반 곡도 자기 공식 레벨 구간에 배치
   // v1.2.2: 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡) · future_kr.json gachas (복각·재등장/페스/한정/생일/통상 분류)
   // v1.2.3: 미래시 멤버·하코·번역 — 이벤트 하코/혼합/월드 링크 + 보너스 멤버 + 속성 + 한국어 제목, 뽑기 픽업/복각 멤버 + 한국어 제목
-  var APP_VERSION = '1.2.3';
+  // v1.2.4: 미래시 비주얼 업그레이드 — 이벤트 배경사진(event/{ab}/screen/bg.webp) · 뽑기 픽업 멤버 각전/각후 썸네일 + 큰 일러스트 라이트박스
+  var APP_VERSION = '1.2.4';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -191,6 +192,22 @@
   var FUTURE_RARITY_LABELS = { '4': '★4', bd: 'BD', '3': '★3', '2': '★2', '1': '★1' };
   /** v1.2.3 카드 얼굴 썸네일 — assetbundleName(res001_no044) → thumbnail/chara/{ab}_normal.webp (4~5KB) */
   var FUTURE_CARD_THUMB_TMPL = 'https://storage.sekai.best/sekai-jp-assets/thumbnail/chara/%s_normal.webp';
+  /** v1.2.4 카드 각후(특훈 후) 얼굴 썸네일 — ★4 · ★3 카드에만 존재 (BD 생일 카드는 없음) */
+  var FUTURE_CARD_AFTER_THUMB_TMPL = 'https://storage.sekai.best/sekai-jp-assets/thumbnail/chara/%s_after_training.webp';
+  /** v1.2.4 카드 큰 일러스트 — character/member/{ab}/card_normal.webp · card_after_training.webp (라이트박스를 열 때만 로드) */
+  var FUTURE_CARD_FULL_TMPL = 'https://storage.sekai.best/sekai-jp-assets/character/member/%s/card_%s.webp';
+  /** v1.2.4 각후(특훈 후) 일러스트가 있는 rarity — ★4 · ★3 만 (BD 생일 카드는 각전만) */
+  var FUTURE_AFTER_RARITIES = ['4', '3'];
+  /** v1.2.4 이벤트 배경사진 — event/{assetbundleName}/screen/bg.webp (2048×1261 · 41/41 이벤트 200 확인) */
+  var FUTURE_EVENT_BG_TMPL = 'https://storage.sekai.best/sekai-jp-assets/event/%s/screen/bg.webp';
+  var FUTURE_EVENT_AB_RE = /^[A-Za-z0-9_]{1,60}$/;
+  /** v1.2.4 뽑기 카드 일러스트 보기 토글 — 각전 | 각후 | 둘 다 (기본 둘 다 = 각전·각후 나란히) */
+  var FUTURE_PICKUP_VIEWS = [
+    { name: 'normal', label: '각전' },
+    { name: 'after', label: '각후' },
+    { name: 'both', label: '둘 다' }
+  ];
+  var FUTURE_DEFAULT_PICKUP_VIEW = 'both';
   var FUTURE_AB_RE = /^res\d+_no\d+$/;
   var FUTURE_DEFAULT_CHAR_COLOR = '#8A94AD';
   var FUTURE_MAX_PICKUP_MEMBERS = 8;
@@ -1613,6 +1630,7 @@
         id: Math.max(0, optInt(ev, 'id', 0)),
         name: String(ev.name == null ? '' : ev.name).trim().slice(0, 120),
         titleKo: optString(ev, 'titleKo').trim().slice(0, 120),
+        assetbundleName: sanitizeFutureEventAb(ev.assetbundleName),
         eventType: optString(ev, 'eventType').slice(0, 40),
         eventTypeLabel: optString(ev, 'eventTypeLabel').slice(0, 40),
         unitLabel: optString(ev, 'unitLabel').slice(0, 40),
@@ -1648,6 +1666,7 @@
         focusUnitLabel: optString(ke, 'focusUnitLabel').trim().slice(0, 40),
         bonusAttr: normalizeFutureAttr(ke.bonusAttr),
         members: parseFutureMembers(ke.members),
+        assetbundleName: sanitizeFutureEventAb(ke.assetbundleName),
         bannerUrl: sanitizeFutureBannerUrl(ke.bannerUrl),
         startAt: Math.max(0, optInt(ke, 'startAt', 0)),
         closedAt: Math.max(0, optInt(ke, 'closedAt', 0)),
@@ -1807,6 +1826,57 @@
   function futureCardThumbUrl(ab) {
     var s = sanitizeFutureCardAb(ab);
     return s ? FUTURE_CARD_THUMB_TMPL.replace('%s', s) : '';
+  }
+
+  /** v1.2.4 카드 assetbundleName → 각후(특훈 후) 얼굴 썸네일 URL (잘못된 값이면 '') */
+  function futureCardAfterThumbUrl(ab) {
+    var s = sanitizeFutureCardAb(ab);
+    return s ? FUTURE_CARD_AFTER_THUMB_TMPL.replace('%s', s) : '';
+  }
+
+  /** v1.2.4 카드 assetbundleName → 큰 일러스트 URL. after=true 면 각후(card_after_training.webp), 아니면 각전(card_normal.webp) */
+  function futureCardFullUrl(ab, after) {
+    var s = sanitizeFutureCardAb(ab);
+    if (!s) return '';
+    return FUTURE_CARD_FULL_TMPL.replace('%s', s).replace('%s', after === true ? 'after_training' : 'normal');
+  }
+
+  /** v1.2.4 이 카드에 각후(특훈 후) 일러스트가 있는지 — ★4 · ★3 이고 카드 ab 가 있을 때만 */
+  function futureHasAfter(p) {
+    if (!p || FUTURE_AFTER_RARITIES.indexOf(p.rarity) < 0) return false;
+    return !!sanitizeFutureCardAb(p.ab);
+  }
+
+  /** v1.2.4 이벤트 assetbundleName 정리 — 영문·숫자·밑줄만(잘못된 값이면 '') */
+  function sanitizeFutureEventAb(v) {
+    var s = String(v == null ? '' : v).trim();
+    return (s.length >= 1 && s.length <= 60 && FUTURE_EVENT_AB_RE.test(s)) ? s : '';
+  }
+
+  /** v1.2.4 이벤트 assetbundleName → 이벤트 배경사진(screen/bg.webp) URL (잘못된 값이면 '') */
+  function eventBgUrl(ab) {
+    var s = sanitizeFutureEventAb(ab);
+    return s ? FUTURE_EVENT_BG_TMPL.replace('%s', s) : '';
+  }
+
+  /** v1.2.4 카드 일러스트 보기 토글 정리 — normal | after | both (기본 both) */
+  function normalizeFuturePickupView(v) {
+    for (var i = 0; i < FUTURE_PICKUP_VIEWS.length; i++) {
+      if (FUTURE_PICKUP_VIEWS[i].name === v) return v;
+    }
+    return FUTURE_DEFAULT_PICKUP_VIEW;
+  }
+
+  /** v1.2.4 픽업 멤버 카드에 보여 줄 일러스트 단계 — view(both/normal/after) 와 각후 유무에 따라 normal · after 배열.
+   *  · both: 각후가 있으면 ['normal','after'], 없으면 ['normal'] (생일 카드는 각전 1장만)
+   *  · normal: ['normal']
+   *  · after: 각후가 있으면 ['after'], 없으면 각전 ['normal'] 로 폴백 (멤버가 사라지지 않게) */
+  function futurePickupHighlights(p, view) {
+    var v = normalizeFuturePickupView(view);
+    var hasAfter = futureHasAfter(p);
+    if (v === 'normal') return ['normal'];
+    if (v === 'after') return hasAfter ? ['after'] : ['normal'];
+    return hasAfter ? ['normal', 'after'] : ['normal'];
   }
 
   function parseFutureCharacters(raw) {
@@ -5332,6 +5402,19 @@
     normalizeFutureRarity: normalizeFutureRarity,
     sanitizeFutureCardAb: sanitizeFutureCardAb,
     futureCardThumbUrl: futureCardThumbUrl,
+    futureCardAfterThumbUrl: futureCardAfterThumbUrl,
+    futureCardFullUrl: futureCardFullUrl,
+    futureHasAfter: futureHasAfter,
+    sanitizeFutureEventAb: sanitizeFutureEventAb,
+    eventBgUrl: eventBgUrl,
+    normalizeFuturePickupView: normalizeFuturePickupView,
+    futurePickupHighlights: futurePickupHighlights,
+    FUTURE_CARD_AFTER_THUMB_TMPL: FUTURE_CARD_AFTER_THUMB_TMPL,
+    FUTURE_CARD_FULL_TMPL: FUTURE_CARD_FULL_TMPL,
+    FUTURE_AFTER_RARITIES: FUTURE_AFTER_RARITIES,
+    FUTURE_EVENT_BG_TMPL: FUTURE_EVENT_BG_TMPL,
+    FUTURE_PICKUP_VIEWS: FUTURE_PICKUP_VIEWS,
+    FUTURE_DEFAULT_PICKUP_VIEW: FUTURE_DEFAULT_PICKUP_VIEW,
     parseFutureCharacters: parseFutureCharacters,
     parseFutureMembers: parseFutureMembers,
     parseFuturePickups: parseFuturePickups,

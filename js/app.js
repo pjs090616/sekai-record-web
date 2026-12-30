@@ -176,12 +176,13 @@
       tierDiff: 'MASTER',
       tierFilter: 'ALL'
     },
-    // v1.2.2 미래시 독립 탭 — 이벤트 | 뽑기·복각 | 곡 · 이벤트 필터(전체/한섭 예정/일섭 예상) · 이벤트 유형 필터(v1.2.3: 전체/하코/혼합/월드 링크) · 뽑기 필터(전체/복각·재등장/한정·페스/생일/통상)
+    // v1.2.2 미래시 독립 탭 — 이벤트 | 뽑기·복각 | 곡 · 이벤트 필터(전체/한섭 예정/일섭 예상) · 이벤트 유형 필터(v1.2.3: 전체/하코/혼합/월드 링크) · 뽑기 필터(전체/복각·재등장/한정·페스/생일/통상) · v1.2.4 카드 일러스트 보기(각전/각후/둘 다)
     future: {
       view: 'events',
       eventFilter: 'all',
       focusFilter: 'all',
-      gachaFilter: 'all'
+      gachaFilter: 'all',
+      pickupView: 'both'
     },
     friends: {
       listLoaded: false,
@@ -2021,6 +2022,10 @@
     return 'all';
   }
 
+  function normalizeFuturePickupView(v) {
+    return L.normalizeFuturePickupView(v);
+  }
+
   /** 유닛 코드 → 유닛 고유 컬러 (하코 배지 강조) */
   function futureFocusUnitColor(unit) {
     var map = { light_sound: '#33AAEE', idol: '#88DD44', street: '#EE1166', theme_park: '#FF9900', school_refusal: '#884499', piapro: '#33CCBB' };
@@ -2068,30 +2073,53 @@
     return '<div class="future-members"><span class="future-members-label">멤버</span><div class="future-member-chips">' + chips + '</div></div>';
   }
 
-  /** 뽑기 픽업/복각 멤버 칩 — 카드 얼굴 썸네일(실패 시 캐릭터 컬러 이니셜 폴백) + 이름 + rarity */
-  function futurePickupChipHtml(p, fd) {
-    var color = L.futureCharacterColor(fd, p.id);
-    var thumb = L.futureCardThumbUrl(p.ab);
+  /** v1.2.4 픽업/복각 멤버 카드에 그릴 일러스트 한 장 (각전 normal 또는 각후 after) — 카드 얼굴 썸네일, 없거나 실패하면 캐릭터 컬러 이니셜 폴백 */
+  function futurePickupPhaseHtml(p, phase, color, ink) {
+    var isAfter = phase === 'after';
+    var thumb = isAfter ? L.futureCardAfterThumbUrl(p.ab) : L.futureCardThumbUrl(p.ab);
     var initial = String(p.name || '?').slice(0, 1);
+    var phaseLabel = isAfter ? '각후' : '각전';
+    return '<span class="future-pickup-face is-' + phase + '" style="--char-color:' + esc(color) + ';--char-ink:' + esc(ink) + '">' +
+        (thumb ? '<img class="future-pickup-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-phase="' + phase + '">' : '') +
+        '<span class="future-pickup-initial" aria-hidden="true">' + esc(initial) + '</span>' +
+        '<span class="future-pickup-phase">' + phaseLabel + '</span>' +
+      '</span>';
+  }
+
+  /** v1.2.4 뽑기 픽업/복각 멤버 카드 — 각전·각후 미니 썸네일(둘 다/각전/각후 보기) + 이름 + rarity. 누르면 큰 일러스트 라이트박스. */
+  function futurePickupChipHtml(p, fd) {
+    var view = normalizeFuturePickupView(ui.future.pickupView);
+    var color = L.futureCharacterColor(fd, p.id);
+    var ink = futureInkFor(color);
+    var phases = L.futurePickupHighlights(p, view);
+    var hasAfter = L.futureHasAfter(p);
+    var ab = L.sanitizeFutureCardAb(p.ab);
     var rarityLabel = L.futureRarityLabel(p.rarity);
     var attrLabel = L.futureAttrLabel(p.attr);
-    var face = '<span class="future-pickup-face" style="--char-color:' + esc(color) + ';--char-ink:' + esc(futureInkFor(color)) + '">' +
-        (thumb ? '<img class="future-pickup-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '') +
-        '<span class="future-pickup-initial" aria-hidden="true">' + esc(initial) + '</span>' +
-      '</span>';
-    return '<span class="future-pickup-chip' + (thumb ? ' has-thumb' : '') + (p.attr ? ' attr-' + esc(p.attr) : '') + '" style="--char-color:' + esc(color) + '" title="' + esc((p.fullName || p.name) + (attrLabel ? ' · ' + attrLabel : '') + (rarityLabel ? ' · ' + rarityLabel : '')) + '">' +
-        face +
+    var thumbs = phases.map(function (ph) { return futurePickupPhaseHtml(p, ph, color, ink); }).join('');
+    var inner = '<span class="future-pickup-thumbs">' + thumbs + '</span>' +
+      '<span class="future-pickup-meta">' +
         '<span class="future-pickup-name">' + esc(p.name) + '</span>' +
         (rarityLabel ? '<span class="future-pickup-rarity r-' + esc(p.rarity) + '">' + esc(rarityLabel) + '</span>' : '') +
       '</span>';
+    var cls = 'future-pickup-card view-' + esc(view) + (phases.length > 1 ? ' is-pair' : ' is-single') + (hasAfter ? ' has-after' : ' no-after');
+    var title = (p.fullName || p.name) + (attrLabel ? ' · ' + attrLabel : '') + (rarityLabel ? ' · ' + rarityLabel : '');
+    if (!ab) {
+      return '<span class="' + cls + ' is-noart" style="--char-color:' + esc(color) + '" title="' + esc(title) + '">' + inner + '</span>';
+    }
+    return '<button type="button" class="' + cls + '" style="--char-color:' + esc(color) + '" data-action="future-card-open" data-ab="' + esc(ab) + '" data-name="' + esc(p.name) + '" data-full-name="' + esc(p.fullName || p.name) + '" data-rarity="' + esc(p.rarity) + '" data-attr="' + esc(p.attr) + '" data-color="' + esc(color) + '" data-has-after="' + (hasAfter ? '1' : '0') + '" title="' + esc(title + ' · 눌러서 큰 일러스트') + '" aria-label="' + esc(title + ' 큰 일러스트 보기') + '">' + inner + '</button>';
   }
 
   function futurePickupRowHtml(g, fd) {
     var pickups = g.pickups || [];
     if (!pickups.length) return '';
+    var view = normalizeFuturePickupView(ui.future.pickupView);
     var chips = pickups.map(function (p) { return futurePickupChipHtml(p, fd); }).join('');
-    return '<div class="future-pickups"><span class="future-pickups-label">' + esc(L.futurePickupRowLabel(g)) + '</span>' +
-      '<div class="future-pickup-chips">' + chips + '</div></div>';
+    var hint = view === 'both' ? '각전 · 각후' : (view === 'after' ? '각후(특훈 후)' : '각전');
+    return '<div class="future-pickups"><div class="future-pickups-head">' +
+        '<span class="future-pickups-label">' + esc(L.futurePickupRowLabel(g)) + '</span>' +
+        '<span class="future-pickups-hint">' + hint + ' · 눌러서 크게 보기</span>' +
+      '</div><div class="future-pickup-grid view-' + view + '">' + chips + '</div></div>';
   }
 
   function futureHeaderHtml() {
@@ -2110,13 +2138,66 @@
       '</header>';
   }
 
-  function futureBannerHtml(ev) {
-    var inner = ev.bannerUrl
-      ? '<img class="future-banner-img" src="' + esc(ev.bannerUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
-      : '<span class="future-banner-fallback">' + esc(ev.eventTypeLabel || '이벤트') + '</span>';
-    return '<div class="future-banner" style="background:linear-gradient(135deg, rgba(51,170,238,0.55), rgba(136,68,153,0.45))">' + inner + '</div>';
+  /** v1.2.4 이벤트 배경사진 실패 시 그라디언트 폴백 — 하코는 유닛 컬러, 혼합·월드 링크는 테마 그라디언트 */
+  function futureEventFallbackStyle(ev) {
+    var uc = futureFocusUnitColor(ev && ev.focusUnit);
+    if (ev && ev.focusType === 'hako' && uc) return 'background:linear-gradient(135deg,' + uc + ',#7B4BC9)';
+    if (ev && ev.focusType === 'mixed') return 'background:linear-gradient(135deg,#B06AB3,#4568DC)';
+    if (ev && ev.focusType === 'world_link') return 'background:linear-gradient(135deg,#F6B73C,#FF7A59 55%,#C06BFF)';
+    return 'background:linear-gradient(135deg,#33AAEE,#884499)';
   }
 
+  /** v1.2.4 미래시 배경사진 img — screen/bg.webp → 실패 시 기존 배너 bannerUrl → 유닛 그라디언트 폴백 */
+  function futureBgImgHtml(ev) {
+    var bg = L.eventBgUrl(ev.assetbundleName);
+    var fallback = ev.bannerUrl || '';
+    var primary = bg || fallback;
+    if (!primary) return '';
+    return '<img class="future-bg-img" src="' + esc(primary) + '"' +
+      (bg && fallback ? ' data-fallback="' + esc(fallback) + '"' : '') +
+      ' alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">';
+  }
+
+  function futureEventCardHtml(ev, fd) {
+    var title = L.futureEventTitle(ev);
+    var orig = ev.name && ev.name !== title ? '<div class="future-event-name-orig">' + esc(ev.name) + '</div>' : '';
+    var hasImg = !!(L.eventBgUrl(ev.assetbundleName) || ev.bannerUrl);
+    return '<article class="future-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
+        '<div class="future-event-hero' + (hasImg ? '' : ' is-fallback') + '" style="' + futureEventFallbackStyle(ev) + '">' +
+          futureBgImgHtml(ev) +
+          '<div class="future-hero-scrim" aria-hidden="true"></div>' +
+          (hasImg ? '' : '<span class="future-banner-fallback">' + esc(ev.eventTypeLabel || '이벤트') + '</span>') +
+          '<div class="future-event-top"><span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' + futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) + '</div>' +
+          '<div class="future-hero-title"><h3 class="future-event-name">' + esc(title) + '</h3>' + orig + '</div>' +
+        '</div>' +
+        '<div class="future-event-body">' +
+          '<div class="future-event-dates">' +
+            '<span class="future-event-jp">일섭 ' + esc(ev.jpStartDate || '—') + ' ~ ' + esc(ev.jpEndDate || '—') + '</span>' +
+            '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(ev.expectedKrStart || '—') + ' ~ ' + esc(ev.expectedKrEnd || '—') + '</span>' +
+          '</div>' +
+          futureMemberChipsHtml(ev.members, fd) +
+        '</div>' +
+      '</article>';
+  }
+
+  function futureKrEventRowHtml(ev, fd) {
+    var title = L.futureEventTitle(ev);
+    var hasImg = !!(L.eventBgUrl(ev.assetbundleName) || ev.bannerUrl);
+    return '<div class="future-kr-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
+        '<div class="future-kr-event-thumb' + (hasImg ? '' : ' is-fallback') + '" style="' + futureEventFallbackStyle(ev) + '">' +
+          futureBgImgHtml(ev) +
+        '</div>' +
+        '<div class="future-kr-event-main">' +
+          '<div class="future-kr-event-top">' +
+            '<span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' +
+            futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) +
+            '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
+          '</div>' +
+          '<div class="future-kr-event-name">' + esc(title) + '</div>' +
+          futureMemberChipsHtml(ev.members, fd) +
+        '</div>' +
+      '</div>';
+  }
   function futureSongRowHtml(s) {
     var unit = L.unitOf(s.unit);
     var dateLine;
@@ -2141,36 +2222,6 @@
         '</span>' +
         icon('chevronRight', 16, 'chev') +
       '</button>';
-  }
-
-  function futureEventCardHtml(ev, fd) {
-    var title = L.futureEventTitle(ev);
-    var orig = ev.name && ev.name !== title ? '<div class="future-event-name-orig">' + esc(ev.name) + '</div>' : '';
-    return '<article class="future-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
-        futureBannerHtml(ev) +
-        '<div class="future-event-body">' +
-          '<div class="future-event-top"><span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' + futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) + '</div>' +
-          '<h3 class="future-event-name">' + esc(title) + '</h3>' + orig +
-          '<div class="future-event-dates">' +
-            '<span class="future-event-jp">일섭 ' + esc(ev.jpStartDate || '—') + ' ~ ' + esc(ev.jpEndDate || '—') + '</span>' +
-            '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(ev.expectedKrStart || '—') + ' ~ ' + esc(ev.expectedKrEnd || '—') + '</span>' +
-          '</div>' +
-          futureMemberChipsHtml(ev.members, fd) +
-        '</div>' +
-      '</article>';
-  }
-
-  function futureKrEventRowHtml(ev, fd) {
-    var title = L.futureEventTitle(ev);
-    return '<div class="future-kr-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
-        '<div class="future-kr-event-top">' +
-          '<span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' +
-          futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) +
-          '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
-        '</div>' +
-        '<div class="future-kr-event-name">' + esc(title) + '</div>' +
-        futureMemberChipsHtml(ev.members, fd) +
-      '</div>';
   }
 
   /** v1.2.2 뽑기 카드 — 배너(logo.webp) + 분류 배지 + 예상 한섭 기간 + 픽업 수 · v1.2.3 한국어 제목 + 픽업/복각 멤버 칩. 배너 실패 시 그라디언트 폴백. */
@@ -2236,6 +2287,15 @@
     }).join('');
   }
 
+  /** v1.2.4 카드 일러스트 보기 토글 — 각전 | 각후 | 둘 다 (기본 둘 다 = 각전·각후 나란히) */
+  function futurePickupViewChipsHtml() {
+    var cur = normalizeFuturePickupView(ui.future.pickupView);
+    return L.FUTURE_PICKUP_VIEWS.map(function (v) {
+      var on = cur === v.name;
+      return '<button type="button" class="chip future-chip future-pickup-view-chip view-' + esc(v.name) + (on ? ' selected' : '') + '" data-action="future-pickup-view" data-view="' + esc(v.name) + '" aria-pressed="' + on + '">' + esc(v.label) + '</button>';
+    }).join('');
+  }
+
   function futureIntroHtml(fd) {
     return '<section class="section-card future-intro" id="futureIntro">' +
       '<div class="card-title">🔭 미래시</div>' +
@@ -2285,6 +2345,10 @@
       '<p class="hint">기준일 ' + esc(fd.generatedAt || '—') + ' · 일섭 뽑기 중 최근 1년 안에 시작한 것에서 한섭에 아직 오지 않은 뽑기만 모았어요. 예상 한섭 기간은 일섭 일정 + 약 ' + esc(String(fd.lagDays || 365)) + '일 근사치예요.</p>' +
     '</section>');
     parts.push('<div class="chip-row wrap future-chip-row" id="futureGachaChips" role="group" aria-label="뽑기·복각 필터">' + futureGachaFilterChipsHtml(counts) + '</div>');
+    parts.push('<div class="future-pickup-view-row" id="futurePickupViewRow">' +
+      '<span class="future-pickup-view-title">카드 일러스트</span>' +
+      '<div class="chip-row wrap future-pickup-view-chips" id="futurePickupViewChips" role="group" aria-label="각전·각후 보기">' + futurePickupViewChipsHtml() + '</div>' +
+    '</div>');
     parts.push('<p class="hint future-gacha-summary" id="futureGachaSummary">예상 한섭 뽑기 <b>' + counts.total + '</b>개 · 복각·재등장 <b>' + counts.rerun + '</b> · 한정·페스 <b>' + counts.limitedFes + '</b> · 생일 <b>' + counts.birthday + '</b> · 통상 <b>' + counts.normalAll + '</b> (특수·유료 ' + counts.other + ' 포함)</p>');
     if (list.length) {
       parts.push('<div class="future-gacha-list" id="futureGachaList">' + list.map(function (g) { return futureGachaCardHtml(g, fd); }).join('') + '</div>');
@@ -2329,6 +2393,7 @@
     ui.future.eventFilter = normalizeFutureEventFilter(ui.future.eventFilter);
     ui.future.focusFilter = normalizeFutureFocusFilter(ui.future.focusFilter);
     ui.future.gachaFilter = normalizeFutureGachaFilter(ui.future.gachaFilter);
+    ui.future.pickupView = normalizeFuturePickupView(ui.future.pickupView);
     var fd = L.getFutureData();
     var body;
     if (!fd) {
@@ -2359,7 +2424,7 @@
     }
   }
 
-  /** v1.2.2 미래시 필터 변경 — 화면을 다시 그리고 맨 위로 올린다. (v1.2.3: 'focus' 이벤트 유형 필터 포함) */
+  /** v1.2.2 미래시 필터 변경 — 화면을 다시 그리고 맨 위로 올린다. (v1.2.3: 'focus' 이벤트 유형 필터 포함 · v1.2.4: 'pickupView' 각전/각후 보기) */
   function setFutureFilter(kind, value) {
     if (kind === 'event') {
       var ef = normalizeFutureEventFilter(value);
@@ -2369,6 +2434,19 @@
       var ff = normalizeFutureFocusFilter(value);
       if (ui.future.focusFilter === ff) return;
       ui.future.focusFilter = ff;
+    } else if (kind === 'pickupView') {
+      var pv = normalizeFuturePickupView(value);
+      if (ui.future.pickupView === pv) return;
+      // 각전/각후 보기 전환은 보고 있던 카드 위치를 그대로 유지한다.
+      var keep = ui.tab === 'future' ? $('pageScroll') : null;
+      var top = keep ? keep.scrollTop : 0;
+      ui.future.pickupView = pv;
+      if (ui.tab === 'future') {
+        renderFutureScreen();
+        var sc2 = $('pageScroll');
+        if (sc2) sc2.scrollTop = top;
+      }
+      return;
     } else {
       var gf = normalizeFutureGachaFilter(value);
       if (ui.future.gachaFilter === gf) return;
@@ -2379,6 +2457,73 @@
       var sc = $('pageScroll');
       if (sc) sc.scrollTop = 0;
     }
+  }
+
+  /** v1.2.4 뽑기 픽업 멤버 카드 라이트박스 — 각전 · 각후 큰 일러스트 비교 (모달을 열 때만 그림을 불러와 초기 로딩 부담 0) */
+  function futureCardLightboxInner(info) {
+    var normalUrl = L.futureCardFullUrl(info.ab, false);
+    var afterUrl = info.hasAfter ? L.futureCardFullUrl(info.ab, true) : '';
+    var rarityLabel = L.futureRarityLabel(info.rarity);
+    var attrLabel = L.futureAttrLabel(info.attr);
+    var color = /^#[0-9A-Fa-f]{6}$/.test(info.color || '') ? info.color : '#8A94AD';
+    var ink = futureInkFor(color);
+    var initial = String(info.name || '?').slice(0, 1);
+    var fullName = info.fullName || info.name || '';
+    function fig(cls, label, url) {
+      return '<figure class="future-light-fig ' + cls + '">' +
+          '<img class="future-light-img" src="' + esc(url) + '" alt="' + esc(fullName + ' ' + label + ' 일러스트') + '" decoding="async" referrerpolicy="no-referrer">' +
+          '<figcaption>' + label + '</figcaption>' +
+          '<span class="future-light-miss">' + label + ' 그림을 불러오지 못했어요.</span>' +
+        '</figure>';
+    }
+    return '<div class="modal-head future-light-head">' +
+        '<div class="future-light-title">' +
+          '<span class="future-light-face" style="--char-color:' + esc(color) + ';--char-ink:' + esc(ink) + '">' + esc(initial) + '</span>' +
+          '<div class="future-light-text">' +
+            '<h2 class="future-light-name">' + esc(fullName) + '</h2>' +
+            '<div class="future-light-badges">' +
+              '<span class="future-light-chip">' + esc(info.name) + '</span>' +
+              (rarityLabel ? '<span class="future-pickup-rarity r-' + esc(info.rarity) + '">' + esc(rarityLabel) + '</span>' : '') +
+              (attrLabel ? '<span class="future-attr-badge attr-' + esc(info.attr) + '">' + esc(attrLabel) + '</span>' : '') +
+            '</div>' +
+          '</div>' +
+          '<button type="button" class="icon-btn future-light-close" data-action="future-light-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-scroll future-light-body' + (afterUrl ? '' : ' is-single') + '">' +
+        fig('is-normal', '각전', normalUrl) +
+        (afterUrl ? fig('is-after', '각후', afterUrl) : '') +
+        '<p class="hint future-light-note">' + (afterUrl ? '각전(특훈 전) · 각후(특훈 후) 일러스트를 함께 보여 줘요.' : '생일 카드는 각전 일러스트만 있어요.') + '</p>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button type="button" class="btn-primary" data-action="future-light-close">닫기</button>' +
+      '</div>';
+  }
+
+  function openFutureCardLightbox(target) {
+    if (!target || !target.dataset) return null;
+    var info = {
+      ab: L.sanitizeFutureCardAb(target.dataset.ab),
+      name: target.dataset.name || '',
+      fullName: target.dataset.fullName || target.dataset.name || '',
+      rarity: target.dataset.rarity || '',
+      attr: target.dataset.attr || '',
+      color: target.dataset.color || '',
+      hasAfter: target.dataset.hasAfter === '1'
+    };
+    if (!info.ab) return null;
+    var layer = createModalLayer();
+    var card = layer.querySelector('.modal-card');
+    card.classList.add('future-light-card');
+    card.innerHTML = futureCardLightboxInner(info);
+    var entry = { el: layer, type: 'modal' };
+    card.addEventListener('click', function (e) {
+      var a = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!a) return;
+      if (a.dataset.action === 'future-light-close') closeModal(entry);
+    });
+    addModal(entry);
+    return entry;
   }
 
   // ---------------------------------------------------------------- 설정 화면
@@ -7755,6 +7900,8 @@
       case 'future-event-filter': setFutureFilter('event', target.dataset.filter); break;
       case 'future-focus-filter': setFutureFilter('focus', target.dataset.filter); break;
       case 'future-gacha-filter': setFutureFilter('gacha', target.dataset.filter); break;
+      case 'future-pickup-view': setFutureFilter('pickupView', target.dataset.view); break;
+      case 'future-card-open': openFutureCardLightbox(target); break;
       case 'tier-basis':
         // 서열표 레벨 기준 토글 — 곡 기록 탭 서버 필터와 같은 상태를 공유한다 (한섭 기준 = 'kr' · 일섭 기준 = 'jp')
         if (target.dataset.basis === 'kr' || target.dataset.basis === 'jp') {
@@ -7925,6 +8072,23 @@
         if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }
       if (t && t.classList && t.classList.contains('future-banner-img')) {
+        t.classList.add('is-error');
+        if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
+      }
+      // v1.2.4 이벤트 배경사진(screen/bg.webp) 실패 → 기존 배너(bannerUrl) → 그라디언트 폴백
+      if (t && t.classList && t.classList.contains('future-bg-img')) {
+        var bgFallback = t.getAttribute('data-fallback');
+        if (bgFallback) {
+          t.removeAttribute('data-fallback');
+          t.setAttribute('src', bgFallback);
+          if (t.parentNode && t.parentNode.classList) t.parentNode.classList.remove('is-fallback');
+          return;
+        }
+        t.classList.add('is-error');
+        if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
+      }
+      // v1.2.4 카드 큰 일러스트(라이트박스) 실패 → 안내 문구 폴백
+      if (t && t.classList && t.classList.contains('future-light-img')) {
         t.classList.add('is-error');
         if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }
