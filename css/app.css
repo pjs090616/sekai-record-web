@@ -3378,3 +3378,48 @@ html[data-theme="dark"] .future-date-tag.is-rerun { color: #FF9AD2; }
   .future-gacha-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .future-gacha-list .future-gacha { align-self: start; }
 }
+
+/* ================================================================ v1.2.3 미래시 멤버 · 하코 · 번역 */
+.future-focus-row { margin-top: -4px; }
+.future-focus-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.45; white-space: nowrap; }
+.future-focus-badge.is-hako { background: var(--focus-color, #33AAEE); color: var(--focus-ink, #FFFFFF); }
+.future-focus-badge.is-mixed { background: rgba(136, 68, 153, 0.16); color: #884499; }
+.future-focus-badge.is-world_link { background: linear-gradient(90deg, #F6B73C, #FF7A59 55%, #C06BFF); color: #FFFFFF; }
+html[data-theme="dark"] .future-focus-badge.is-mixed { background: rgba(200, 140, 255, 0.2); color: #D9B3FF; }
+.future-attr-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 800; line-height: 1.45; white-space: nowrap; }
+.future-attr-badge.attr-cute { background: rgba(255, 111, 168, 0.18); color: #D6337A; }
+.future-attr-badge.attr-cool { background: rgba(74, 168, 255, 0.18); color: #1878B8; }
+.future-attr-badge.attr-pure { background: rgba(86, 201, 122, 0.2); color: #23854A; }
+.future-attr-badge.attr-happy { background: rgba(255, 166, 43, 0.22); color: #B46A00; }
+.future-attr-badge.attr-mysterious { background: rgba(155, 107, 255, 0.2); color: #6C3FD1; }
+html[data-theme="dark"] .future-attr-badge.attr-cute { color: #FF9ACB; }
+html[data-theme="dark"] .future-attr-badge.attr-cool { color: #7CC8F5; }
+html[data-theme="dark"] .future-attr-badge.attr-pure { color: #7BE3A0; }
+html[data-theme="dark"] .future-attr-badge.attr-happy { color: #FFD166; }
+html[data-theme="dark"] .future-attr-badge.attr-mysterious { color: #C9A7FF; }
+.future-event-name-orig, .future-gacha-name-jp { margin-top: -2px; font-size: 11px; color: var(--sub); line-height: 1.3; overflow-wrap: anywhere; }
+.future-members { display: flex; align-items: flex-start; gap: 6px; margin-top: 3px; min-width: 0; }
+.future-members-label { flex: none; padding-top: 3px; font-size: 10.5px; font-weight: 800; color: var(--sub); white-space: nowrap; }
+.future-member-chips { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
+.future-member-chip { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px 1px 2px; border-radius: 999px; border: 1px solid var(--char-color, var(--line)); background: var(--card); font-size: 11px; font-weight: 700; color: var(--ink); line-height: 1.5; white-space: nowrap; }
+.future-char-face { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--char-color, #8A94AD); color: var(--char-ink, #FFFFFF); font-size: 10px; font-weight: 800; line-height: 1; flex: none; }
+.future-pickups { display: flex; align-items: flex-start; gap: 6px; margin-top: 4px; min-width: 0; }
+.future-pickups-label { flex: none; padding-top: 4px; font-size: 10.5px; font-weight: 800; color: var(--sub); white-space: nowrap; }
+.future-pickup-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+.future-pickup-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px 2px 2px; border-radius: 999px; border: 1px solid var(--char-color, var(--line)); background: var(--card); font-size: 11px; font-weight: 700; color: var(--ink); line-height: 1.4; white-space: nowrap; }
+.future-pickup-face { position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; overflow: hidden; background: var(--char-color, #8A94AD); color: var(--char-ink, #FFFFFF); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; }
+.future-pickup-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.future-pickup-thumb.is-error { display: none; }
+.future-pickup-initial { line-height: 1; }
+.future-pickup-name { line-height: 1.2; }
+.future-pickup-rarity { font-size: 9.5px; font-weight: 800; padding: 0 4px; border-radius: 999px; background: var(--track); color: var(--sub); line-height: 1.5; }
+.future-pickup-rarity.r-4 { background: linear-gradient(90deg, #FFD166, #FF9F43); color: #5A3600; }
+.future-pickup-rarity.r-bd { background: rgba(255, 95, 162, 0.18); color: #C2187A; }
+.future-pickup-rarity.r-3 { background: rgba(74, 168, 255, 0.18); color: #1878B8; }
+html[data-theme="dark"] .future-pickup-rarity.r-bd { color: #FF9AD2; }
+html[data-theme="dark"] .future-pickup-rarity.r-3 { color: #7CC8F5; }
+.future-chip-hako.selected { background: linear-gradient(90deg, #33AAEE, #6C7BFF); color: #FFFFFF; border-color: transparent; }
+.future-kr-event { flex-direction: column; align-items: stretch; gap: 3px; }
+.future-kr-event-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.future-kr-event-top .future-date-tag { margin-left: auto; }
+.future-kr-event-name { flex: none; }

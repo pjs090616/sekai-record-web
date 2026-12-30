@@ -176,10 +176,11 @@
       tierDiff: 'MASTER',
       tierFilter: 'ALL'
     },
-    // v1.2.2 미래시 독립 탭 — 이벤트 | 뽑기·복각 | 곡 · 이벤트 필터(전체/한섭 예정/일섭 예상) · 뽑기 필터(전체/복각·재등장/한정·페스/생일/통상)
+    // v1.2.2 미래시 독립 탭 — 이벤트 | 뽑기·복각 | 곡 · 이벤트 필터(전체/한섭 예정/일섭 예상) · 이벤트 유형 필터(v1.2.3: 전체/하코/혼합/월드 링크) · 뽑기 필터(전체/복각·재등장/한정·페스/생일/통상)
     future: {
       view: 'events',
       eventFilter: 'all',
+      focusFilter: 'all',
       gachaFilter: 'all'
     },
     friends: {
@@ -1997,7 +1998,7 @@
     ensureNotifyBell();
   }
 
-  // ------------------------------------------------ v1.2.2 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡)
+  // ------------------------------------------------ v1.2.2 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡) · v1.2.3 멤버·하코·번역
 
   function normalizeFutureView(view) {
     if (view === 'gacha' || view === 'songs') return view;
@@ -2009,11 +2010,88 @@
     return 'all';
   }
 
+  function normalizeFutureFocusFilter(f) {
+    return L.normalizeFutureFocusFilter(f);
+  }
+
   function normalizeFutureGachaFilter(f) {
     for (var i = 0; i < L.FUTURE_GACHA_FILTERS.length; i++) {
       if (L.FUTURE_GACHA_FILTERS[i].name === f) return f;
     }
     return 'all';
+  }
+
+  /** 유닛 코드 → 유닛 고유 컬러 (하코 배지 강조) */
+  function futureFocusUnitColor(unit) {
+    var map = { light_sound: '#33AAEE', idol: '#88DD44', street: '#EE1166', theme_park: '#FF9900', school_refusal: '#884499', piapro: '#33CCBB' };
+    return map[unit] || '';
+  }
+
+  /** 캐릭터 컬러 위에 올릴 글자색 — 밝은 색이면 진한 글자, 어두운 색이면 흰 글자 */
+  function futureInkFor(hex) {
+    var m = /^#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})$/.exec(String(hex || ''));
+    if (!m) return '#FFFFFF';
+    var r = parseInt(m[1], 16) / 255, g = parseInt(m[2], 16) / 255, b = parseInt(m[3], 16) / 255;
+    var lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    return lum > 0.62 ? '#1B2230' : '#FFFFFF';
+  }
+
+  function futureFocusBadgeHtml(ev) {
+    if (!ev || !ev.focusType) return '';
+    var text = L.futureFocusBadgeText(ev);
+    if (!text) return '';
+    var style = '';
+    if (ev.focusType === 'hako') {
+      var uc = futureFocusUnitColor(ev.focusUnit);
+      if (uc) style = ' style="--focus-color:' + uc + ';--focus-ink:' + futureInkFor(uc) + '"'; 
+    }
+    return '<span class="future-focus-badge is-' + esc(ev.focusType) + '"' + style + '>' + esc(text) + '</span>';
+  }
+
+  function futureAttrBadgeHtml(attr) {
+    var label = L.futureAttrLabel(attr);
+    if (!label) return '';
+    return '<span class="future-attr-badge attr-' + esc(attr) + '">' + esc(label) + '</span>';
+  }
+
+  /** 이벤트 보너스 멤버 칩 줄 — 캐릭터 컬러 이니셜 칩 + 이름 */
+  function futureMemberChipsHtml(members, fd) {
+    if (!members || !members.length) return '';
+    var chips = members.map(function (m) {
+      var color = L.futureCharacterColor(fd, m.id);
+      var initial = String(m.name || '?').slice(0, 1);
+      return '<span class="future-member-chip" style="--char-color:' + esc(color) + ';--char-ink:' + esc(futureInkFor(color)) + '" title="' + esc(m.fullName || m.name) + '">' +
+        '<span class="future-char-face" aria-hidden="true">' + esc(initial) + '</span>' +
+        '<span class="future-member-name">' + esc(m.name) + '</span>' +
+      '</span>';
+    }).join('');
+    return '<div class="future-members"><span class="future-members-label">멤버</span><div class="future-member-chips">' + chips + '</div></div>';
+  }
+
+  /** 뽑기 픽업/복각 멤버 칩 — 카드 얼굴 썸네일(실패 시 캐릭터 컬러 이니셜 폴백) + 이름 + rarity */
+  function futurePickupChipHtml(p, fd) {
+    var color = L.futureCharacterColor(fd, p.id);
+    var thumb = L.futureCardThumbUrl(p.ab);
+    var initial = String(p.name || '?').slice(0, 1);
+    var rarityLabel = L.futureRarityLabel(p.rarity);
+    var attrLabel = L.futureAttrLabel(p.attr);
+    var face = '<span class="future-pickup-face" style="--char-color:' + esc(color) + ';--char-ink:' + esc(futureInkFor(color)) + '">' +
+        (thumb ? '<img class="future-pickup-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' : '') +
+        '<span class="future-pickup-initial" aria-hidden="true">' + esc(initial) + '</span>' +
+      '</span>';
+    return '<span class="future-pickup-chip' + (thumb ? ' has-thumb' : '') + (p.attr ? ' attr-' + esc(p.attr) : '') + '" style="--char-color:' + esc(color) + '" title="' + esc((p.fullName || p.name) + (attrLabel ? ' · ' + attrLabel : '') + (rarityLabel ? ' · ' + rarityLabel : '')) + '">' +
+        face +
+        '<span class="future-pickup-name">' + esc(p.name) + '</span>' +
+        (rarityLabel ? '<span class="future-pickup-rarity r-' + esc(p.rarity) + '">' + esc(rarityLabel) + '</span>' : '') +
+      '</span>';
+  }
+
+  function futurePickupRowHtml(g, fd) {
+    var pickups = g.pickups || [];
+    if (!pickups.length) return '';
+    var chips = pickups.map(function (p) { return futurePickupChipHtml(p, fd); }).join('');
+    return '<div class="future-pickups"><span class="future-pickups-label">' + esc(L.futurePickupRowLabel(g)) + '</span>' +
+      '<div class="future-pickup-chips">' + chips + '</div></div>';
   }
 
   function futureHeaderHtml() {
@@ -2065,30 +2143,38 @@
       '</button>';
   }
 
-  function futureEventCardHtml(ev) {
-    return '<article class="future-event">' +
+  function futureEventCardHtml(ev, fd) {
+    var title = L.futureEventTitle(ev);
+    var orig = ev.name && ev.name !== title ? '<div class="future-event-name-orig">' + esc(ev.name) + '</div>' : '';
+    return '<article class="future-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
         futureBannerHtml(ev) +
         '<div class="future-event-body">' +
-          '<div class="future-event-top"><span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span><span class="future-event-unit">' + esc(ev.unitLabel || '') + '</span></div>' +
-          '<h3 class="future-event-name">' + esc(ev.name) + '</h3>' +
+          '<div class="future-event-top"><span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' + futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) + '</div>' +
+          '<h3 class="future-event-name">' + esc(title) + '</h3>' + orig +
           '<div class="future-event-dates">' +
             '<span class="future-event-jp">일섭 ' + esc(ev.jpStartDate || '—') + ' ~ ' + esc(ev.jpEndDate || '—') + '</span>' +
             '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(ev.expectedKrStart || '—') + ' ~ ' + esc(ev.expectedKrEnd || '—') + '</span>' +
           '</div>' +
+          futureMemberChipsHtml(ev.members, fd) +
         '</div>' +
       '</article>';
   }
 
-  function futureKrEventRowHtml(ev) {
-    return '<div class="future-kr-event">' +
-        '<span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' +
-        '<span class="future-kr-event-name">' + esc(ev.name) + '</span>' +
-        '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
+  function futureKrEventRowHtml(ev, fd) {
+    var title = L.futureEventTitle(ev);
+    return '<div class="future-kr-event" data-event-id="' + ev.id + '" data-focus="' + esc(ev.focusType || '') + '">' +
+        '<div class="future-kr-event-top">' +
+          '<span class="future-event-type">' + esc(ev.eventTypeLabel || '이벤트') + '</span>' +
+          futureFocusBadgeHtml(ev) + futureAttrBadgeHtml(ev.bonusAttr) +
+          '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
+        '</div>' +
+        '<div class="future-kr-event-name">' + esc(title) + '</div>' +
+        futureMemberChipsHtml(ev.members, fd) +
       '</div>';
   }
 
-  /** v1.2.2 뽑기 카드 — 배너(logo.webp) + 분류 배지 + 예상 한섭 기간 + 픽업 수. 배너 실패 시 그라디언트 폴백. */
-  function futureGachaCardHtml(g) {
+  /** v1.2.2 뽑기 카드 — 배너(logo.webp) + 분류 배지 + 예상 한섭 기간 + 픽업 수 · v1.2.3 한국어 제목 + 픽업/복각 멤버 칩. 배너 실패 시 그라디언트 폴백. */
+  function futureGachaCardHtml(g, fd) {
     var tag = g.tag;
     var tagLabel = L.futureGachaTagLabel(tag);
     var badgeText = g.isRerun ? '복각·재등장' : tagLabel;
@@ -2099,6 +2185,13 @@
     var jpEnd = L.futureDateFromMs(g.endAt);
     var krStart = L.futureDateFromMs(g.expectedKrStartAt);
     var krEnd = L.futureDateFromMs(g.expectedKrEndAt);
+    var title = L.futureGachaTitle(g);
+    var orig = g.name && g.name !== title ? '<div class="future-gacha-name-jp">' + esc(g.name) + '</div>' : '';
+    var pickupMeta = '';
+    if (g.totalPickups > 0) {
+      var uniq = (g.pickups || []).length;
+      pickupMeta = g.totalPickups === uniq ? ('픽업 ' + g.totalPickups + '명') : ('픽업 카드 ' + g.totalPickups + '장');
+    }
     return '<article class="future-gacha tag-' + esc(tag) + (g.isRerun ? ' is-rerun' : '') + '" data-gacha-id="' + g.id + '" data-tag="' + esc(tag) + '">' +
         '<div class="future-gacha-banner' + (g.bannerUrl ? '' : ' is-fallback') + '">' + img +
           '<span class="future-gacha-fallback">' + esc(badgeText) + '</span>' +
@@ -2106,13 +2199,14 @@
         '<div class="future-gacha-body">' +
           '<div class="future-gacha-top">' +
             '<span class="future-tag-badge tag-' + esc(tag) + '">' + esc(badgeText) + '</span>' +
-            (g.pickupCount > 0 ? '<span class="future-gacha-meta">픽업 ' + g.pickupCount + '명</span>' : '') +
+            (pickupMeta ? '<span class="future-gacha-meta">' + esc(pickupMeta) + '</span>' : '') +
             '<span class="future-gacha-jp">일섭 ' + esc(jpStart || '—') + ' ~ ' + esc(jpEnd || '—') + '</span>' +
           '</div>' +
-          '<h3 class="future-gacha-name">' + esc(g.name) + '</h3>' +
+          '<h3 class="future-gacha-name">' + esc(title) + '</h3>' + orig +
           '<div class="future-gacha-dates">' +
             '<span class="future-date-tag' + (g.isRerun ? ' is-rerun' : '') + '">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(krStart || '—') + ' ~ ' + esc(krEnd || '—') + '</span>' +
           '</div>' +
+          futurePickupRowHtml(g, fd) +
         '</div>' +
       '</article>';
   }
@@ -2122,6 +2216,15 @@
       var on = ui.future.eventFilter === f.name;
       var n = f.name === 'kr' ? counts.kr : (f.name === 'jp' ? counts.jp : counts.all);
       return '<button type="button" class="chip future-chip' + (on ? ' selected' : '') + '" data-action="future-event-filter" data-filter="' + f.name + '" aria-pressed="' + on + '">' + esc(f.label) + ' <span class="chip-count">' + n + '</span></button>';
+    }).join('');
+  }
+
+  /** v1.2.3 이벤트 유형 필터 칩: 전체 41 | 하코 28 | 혼합 7 | 월드 링크 6 */
+  function futureFocusFilterChipsHtml(counts) {
+    return L.FUTURE_FOCUS_FILTERS.map(function (f) {
+      var on = ui.future.focusFilter === f.name;
+      var n = f.name === 'all' ? counts.all : (counts[f.name] || 0);
+      return '<button type="button" class="chip future-chip future-focus-chip' + (f.name === 'hako' ? ' future-chip-hako' : '') + (on ? ' selected' : '') + '" data-action="future-focus-filter" data-filter="' + f.name + '" aria-pressed="' + on + '">' + esc(f.label) + ' <span class="chip-count">' + n + '</span></button>';
     }).join('');
   }
 
@@ -2145,22 +2248,27 @@
 
   function futureEventsBodyHtml(fd) {
     var counts = L.futureEventCounts(fd);
+    var focusCounts = L.futureFocusCounts(fd);
     var filter = normalizeFutureEventFilter(ui.future.eventFilter);
+    var focus = normalizeFutureFocusFilter(ui.future.focusFilter);
+    var krList = L.futureEventsOfFocus(fd.krEvents, focus);
+    var jpList = L.futureEventsOfFocus(fd.events, focus);
     var parts = [];
     parts.push(futureIntroHtml(fd));
     parts.push('<div class="chip-row wrap future-chip-row" id="futureEventChips" role="group" aria-label="이벤트 필터">' + futureEventFilterChipsHtml(counts) + '</div>');
+    parts.push('<div class="chip-row wrap future-chip-row future-focus-row" id="futureFocusChips" role="group" aria-label="이벤트 유형 필터">' + futureFocusFilterChipsHtml(focusCounts) + '</div>');
     if (filter === 'all' || filter === 'kr') {
       parts.push('<section class="section-card future-section" id="futureKrEvents">' +
-        '<div class="card-title">한섭 공식 예정 이벤트 <span class="future-count">' + fd.krEvents.length + '개</span></div>' +
+        '<div class="card-title">한섭 공식 예정 이벤트 <span class="future-count">' + krList.length + '개</span></div>' +
         '<p class="hint">한섭 마스터 DB에 공식 일정이 등록된 예정 이벤트예요.</p>' +
-        (fd.krEvents.length ? '<div class="future-kr-event-list">' + fd.krEvents.map(futureKrEventRowHtml).join('') + '</div>' : '<p class="hint">한섭 공식 예정 이벤트가 없어요.</p>') +
+        (krList.length ? '<div class="future-kr-event-list">' + krList.map(function (ev) { return futureKrEventRowHtml(ev, fd); }).join('') + '</div>' : '<p class="hint">' + (focus === 'all' ? '한섭 공식 예정 이벤트가 없어요.' : '이 유형의 한섭 공식 예정 이벤트가 없어요.') + '</p>') +
       '</section>');
     }
     if (filter === 'all' || filter === 'jp') {
       parts.push('<section class="section-card future-section" id="futureEvents">' +
-        '<div class="card-title">한섭 미출시 일섭 이벤트 <span class="future-count">' + fd.events.length + '개</span></div>' +
+        '<div class="card-title">한섭 미출시 일섭 이벤트 <span class="future-count">' + jpList.length + '개</span></div>' +
         '<p class="hint">최근 1년 사이 일섭에서 열린(열리는) 이벤트 중 한섭에 아직 오지 않은 이벤트예요. 예상 한섭 일정은 일섭 일정 + 약 ' + esc(String(fd.lagDays || 365)) + '일 근사치예요.</p>' +
-        (fd.events.length ? '<div class="future-event-list">' + fd.events.map(futureEventCardHtml).join('') + '</div>' : '<p class="hint">미출시 이벤트가 없어요.</p>') +
+        (jpList.length ? '<div class="future-event-list">' + jpList.map(function (ev) { return futureEventCardHtml(ev, fd); }).join('') + '</div>' : '<p class="hint">' + (focus === 'all' ? '미출시 이벤트가 없어요.' : '이 유형의 미출시 이벤트가 없어요.') + '</p>') +
       '</section>');
     }
     return parts.join('');
@@ -2179,7 +2287,7 @@
     parts.push('<div class="chip-row wrap future-chip-row" id="futureGachaChips" role="group" aria-label="뽑기·복각 필터">' + futureGachaFilterChipsHtml(counts) + '</div>');
     parts.push('<p class="hint future-gacha-summary" id="futureGachaSummary">예상 한섭 뽑기 <b>' + counts.total + '</b>개 · 복각·재등장 <b>' + counts.rerun + '</b> · 한정·페스 <b>' + counts.limitedFes + '</b> · 생일 <b>' + counts.birthday + '</b> · 통상 <b>' + counts.normalAll + '</b> (특수·유료 ' + counts.other + ' 포함)</p>');
     if (list.length) {
-      parts.push('<div class="future-gacha-list" id="futureGachaList">' + list.map(futureGachaCardHtml).join('') + '</div>');
+      parts.push('<div class="future-gacha-list" id="futureGachaList">' + list.map(function (g) { return futureGachaCardHtml(g, fd); }).join('') + '</div>');
     } else {
       parts.push('<section class="section-card future-empty" id="futureGachaList"><p class="hint">이 분류의 예상 뽑기가 없어요.\n다른 필터를 골라 보세요.</p></section>');
     }
@@ -2219,6 +2327,7 @@
     var view = normalizeFutureView(ui.future.view);
     ui.future.view = view;
     ui.future.eventFilter = normalizeFutureEventFilter(ui.future.eventFilter);
+    ui.future.focusFilter = normalizeFutureFocusFilter(ui.future.focusFilter);
     ui.future.gachaFilter = normalizeFutureGachaFilter(ui.future.gachaFilter);
     var fd = L.getFutureData();
     var body;
@@ -2250,12 +2359,16 @@
     }
   }
 
-  /** v1.2.2 미래시 필터 변경 — 화면을 다시 그리고 맨 위로 올린다. */
+  /** v1.2.2 미래시 필터 변경 — 화면을 다시 그리고 맨 위로 올린다. (v1.2.3: 'focus' 이벤트 유형 필터 포함) */
   function setFutureFilter(kind, value) {
     if (kind === 'event') {
       var ef = normalizeFutureEventFilter(value);
       if (ui.future.eventFilter === ef) return;
       ui.future.eventFilter = ef;
+    } else if (kind === 'focus') {
+      var ff = normalizeFutureFocusFilter(value);
+      if (ui.future.focusFilter === ff) return;
+      ui.future.focusFilter = ff;
     } else {
       var gf = normalizeFutureGachaFilter(value);
       if (ui.future.gachaFilter === gf) return;
@@ -7640,6 +7753,7 @@
       case 'stats-view': switchStatsView(target.dataset.view); break;
       case 'future-view': switchFutureView(target.dataset.view); break;
       case 'future-event-filter': setFutureFilter('event', target.dataset.filter); break;
+      case 'future-focus-filter': setFutureFilter('focus', target.dataset.filter); break;
       case 'future-gacha-filter': setFutureFilter('gacha', target.dataset.filter); break;
       case 'tier-basis':
         // 서열표 레벨 기준 토글 — 곡 기록 탭 서버 필터와 같은 상태를 공유한다 (한섭 기준 = 'kr' · 일섭 기준 = 'jp')
@@ -7811,6 +7925,10 @@
         if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }
       if (t && t.classList && t.classList.contains('future-banner-img')) {
+        t.classList.add('is-error');
+        if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
+      }
+      if (t && t.classList && t.classList.contains('future-pickup-thumb')) {
         t.classList.add('is-error');
         if (t.parentNode && t.parentNode.classList) t.parentNode.classList.add('is-fallback');
       }

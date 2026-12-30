@@ -14,7 +14,8 @@
   // v1.2.0: 한섭/일섭 서버별 난이도 — 채보마다 한섭 공식 레벨(krLevel) · 일섭 최신 패치 레벨(jpLevel + jpIsPlus), 일섭 전용 곡(jp_N) · 미래시 · 자작패턴 게시판
   // v1.2.1: 최신 난이도 상수(2026-12-26 · kr_N + jp_N 745곡) · 서열표에서 메들리 제외 · 상수 없는 일반 곡도 자기 공식 레벨 구간에 배치
   // v1.2.2: 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡) · future_kr.json gachas (복각·재등장/페스/한정/생일/통상 분류)
-  var APP_VERSION = '1.2.2';
+  // v1.2.3: 미래시 멤버·하코·번역 — 이벤트 하코/혼합/월드 링크 + 보너스 멤버 + 속성 + 한국어 제목, 뽑기 픽업/복각 멤버 + 한국어 제목
+  var APP_VERSION = '1.2.3';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -169,6 +170,30 @@
   ];
   /** v1.2.2 미래시 뽑기·복각 면책 문구 */
   var FUTURE_GACHA_DISCLAIMER = '※ 일섭 일정 + 약 365일 기준 예상이며, 공식 확정 일정이 아닙니다. 복각·콜라보·특별 뽑기는 한섭과 다르거나 제외될 수 있습니다.';
+  /** v1.2.3 미래시 이벤트 하코/혼합/월드 링크 분류 */
+  var FUTURE_FOCUS_TYPES = ['hako', 'mixed', 'world_link'];
+  var FUTURE_FOCUS_LABELS = { hako: '하코', mixed: '혼합', world_link: '월드 링크' };
+  /** v1.2.3 미래시 이벤트 유형 필터 칩 — 전체 | 하코 | 혼합 | 월드 링크 */
+  var FUTURE_FOCUS_FILTERS = [
+    { name: 'all', label: '전체' },
+    { name: 'hako', label: '하코' },
+    { name: 'mixed', label: '혼합' },
+    { name: 'world_link', label: '월드 링크' }
+  ];
+  /** v1.2.3 미래시 유닛 코드(마스터 DB) → 표시 이름 · event.focusUnitLabel 과 같은 값 */
+  var FUTURE_UNIT_LABELS = {
+    light_sound: 'Leo/need', idol: 'MORE MORE JUMP!', street: 'Vivid BAD SQUAD',
+    theme_park: 'Wonderlands×Showtime', school_refusal: '25시, 나이트코드에서.', piapro: 'VIRTUAL SINGER'
+  };
+  /** v1.2.3 미래시 이벤트 보너스 속성 → 한국어 */
+  var FUTURE_ATTR_LABELS = { cute: '큐트', cool: '쿨', pure: '퓨어', happy: '해피', mysterious: '미스테리어스' };
+  /** v1.2.3 미래시 뽑기 픽업 카드 rarity 코드 → 표시 */
+  var FUTURE_RARITY_LABELS = { '4': '★4', bd: 'BD', '3': '★3', '2': '★2', '1': '★1' };
+  /** v1.2.3 카드 얼굴 썸네일 — assetbundleName(res001_no044) → thumbnail/chara/{ab}_normal.webp (4~5KB) */
+  var FUTURE_CARD_THUMB_TMPL = 'https://storage.sekai.best/sekai-jp-assets/thumbnail/chara/%s_normal.webp';
+  var FUTURE_AB_RE = /^res\d+_no\d+$/;
+  var FUTURE_DEFAULT_CHAR_COLOR = '#8A94AD';
+  var FUTURE_MAX_PICKUP_MEMBERS = 8;
   /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
   var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SHARE_CODE_LENGTH = 6;
@@ -1552,6 +1577,7 @@
   /** data/future_kr.json 을 안전하게 정리한다. */
   function parseFutureData(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var characters = parseFutureCharacters(raw.characters);
     var songs = [];
     var srcSongs = Array.isArray(raw.songs) ? raw.songs : [];
     for (var i = 0; i < srcSongs.length; i++) {
@@ -1586,9 +1612,15 @@
       events.push({
         id: Math.max(0, optInt(ev, 'id', 0)),
         name: String(ev.name == null ? '' : ev.name).trim().slice(0, 120),
+        titleKo: optString(ev, 'titleKo').trim().slice(0, 120),
         eventType: optString(ev, 'eventType').slice(0, 40),
         eventTypeLabel: optString(ev, 'eventTypeLabel').slice(0, 40),
         unitLabel: optString(ev, 'unitLabel').slice(0, 40),
+        focusType: normalizeFutureFocusType(ev.focusType),
+        focusUnit: normalizeFutureUnitCode(ev.focusUnit),
+        focusUnitLabel: optString(ev, 'focusUnitLabel').trim().slice(0, 40),
+        bonusAttr: normalizeFutureAttr(ev.bonusAttr),
+        members: parseFutureMembers(ev.members),
         bannerUrl: banner,
         startAt: Math.max(0, optInt(ev, 'startAt', 0)),
         closedAt: Math.max(0, optInt(ev, 'closedAt', 0)),
@@ -1603,12 +1635,19 @@
     for (var k = 0; k < srcKr.length; k++) {
       var ke = srcKr[k];
       if (!ke || typeof ke !== 'object') continue;
+      var krName = String(ke.name == null ? '' : ke.name).trim().slice(0, 120);
       krEvents.push({
         id: Math.max(0, optInt(ke, 'id', 0)),
-        name: String(ke.name == null ? '' : ke.name).trim().slice(0, 120),
+        name: krName,
+        titleKo: (optString(ke, 'titleKo').trim() || krName).slice(0, 120),
         eventType: optString(ke, 'eventType').slice(0, 40),
         eventTypeLabel: optString(ke, 'eventTypeLabel').slice(0, 40),
         unitLabel: optString(ke, 'unitLabel').slice(0, 40),
+        focusType: normalizeFutureFocusType(ke.focusType),
+        focusUnit: normalizeFutureUnitCode(ke.focusUnit),
+        focusUnitLabel: optString(ke, 'focusUnitLabel').trim().slice(0, 40),
+        bonusAttr: normalizeFutureAttr(ke.bonusAttr),
+        members: parseFutureMembers(ke.members),
         bannerUrl: sanitizeFutureBannerUrl(ke.bannerUrl),
         startAt: Math.max(0, optInt(ke, 'startAt', 0)),
         closedAt: Math.max(0, optInt(ke, 'closedAt', 0)),
@@ -1617,7 +1656,7 @@
         jpStartDate: futureDate(ke.jpStartDate)
       });
     }
-    // v1.2.2 뽑기·복각 (gachas) — 슬림 스키마 그대로 정리한다
+    // v1.2.2 뽑기·복각 (gachas) — 슬림 스키마 그대로 정리한다 · v1.2.3 nameKo · totalPickups · pickups
     var gachas = [];
     var srcGachas = Array.isArray(raw.gachas) ? raw.gachas : [];
     for (var gi = 0; gi < srcGachas.length; gi++) {
@@ -1629,6 +1668,7 @@
       gachas.push({
         id: gid,
         name: String(ga.name == null ? '' : ga.name).trim().slice(0, 120),
+        nameKo: optString(ga, 'nameKo').trim().slice(0, 120),
         gachaType: optString(ga, 'gachaType').slice(0, 20),
         assetbundleName: optString(ga, 'assetbundleName').slice(0, 40),
         startAt: Math.max(0, optInt(ga, 'startAt', 0)),
@@ -1638,6 +1678,8 @@
         tag: gtag,
         isRerun: gtag === 'rerun',
         pickupCount: Math.max(0, Math.min(99, optInt(ga, 'pickupCount', 0))),
+        totalPickups: Math.max(0, Math.min(999, optInt(ga, 'totalPickups', 0))),
+        pickups: parseFuturePickups(ga.pickups),
         bannerUrl: sanitizeFutureBannerUrl(ga.bannerUrl)
       });
     }
@@ -1646,6 +1688,7 @@
       lagDays: Math.max(0, optInt(raw, 'lagDays', 0)),
       note: String(raw.note == null ? '' : raw.note).slice(0, 400),
       lagNote: (raw.lagEvidence && typeof raw.lagEvidence === 'object' && typeof raw.lagEvidence.note === 'string') ? raw.lagEvidence.note.slice(0, 300) : '',
+      characters: characters,
       songs: songs,
       events: events,
       krEvents: krEvents,
@@ -1723,6 +1766,184 @@
     var s = String(u == null ? '' : u);
     if (s.length > 300) return '';
     return /^https:\/\/storage\.sekai\.best\/[A-Za-z0-9._~\-/]+\.(?:webp|png|jpg|jpeg)$/.test(s) ? s : '';
+  }
+
+  // ---------------------------------------------------------------- 미래시 멤버 · 하코 · 번역 (v1.2.3)
+
+  function normalizeFutureFocusType(v) {
+    var s = String(v == null ? '' : v);
+    return FUTURE_FOCUS_TYPES.indexOf(s) >= 0 ? s : '';
+  }
+
+  function normalizeFutureFocusFilter(f) {
+    for (var i = 0; i < FUTURE_FOCUS_FILTERS.length; i++) {
+      if (FUTURE_FOCUS_FILTERS[i].name === f) return f;
+    }
+    return 'all';
+  }
+
+  function normalizeFutureUnitCode(v) {
+    var s = String(v == null ? '' : v);
+    return FUTURE_UNIT_LABELS[s] ? s : '';
+  }
+
+  function normalizeFutureAttr(v) {
+    var s = String(v == null ? '' : v);
+    return FUTURE_ATTR_LABELS[s] ? s : '';
+  }
+
+  function normalizeFutureRarity(v) {
+    var s = String(v == null ? '' : v);
+    return FUTURE_RARITY_LABELS[s] ? s : '';
+  }
+
+  /** 카드 assetbundleName(res001_no044) 정리 — 형식이 아니면 '' */
+  function sanitizeFutureCardAb(v) {
+    var s = String(v == null ? '' : v).trim();
+    return (s.length <= 24 && FUTURE_AB_RE.test(s)) ? s : '';
+  }
+
+  /** 카드 assetbundleName → 카드 얼굴 썸네일 URL (잘못된 값이면 '') */
+  function futureCardThumbUrl(ab) {
+    var s = sanitizeFutureCardAb(ab);
+    return s ? FUTURE_CARD_THUMB_TMPL.replace('%s', s) : '';
+  }
+
+  function parseFutureCharacters(raw) {
+    var byId = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return byId;
+    var keys = Object.keys(raw);
+    for (var i = 0; i < keys.length; i++) {
+      var c = raw[keys[i]];
+      if (!c || typeof c !== 'object') continue;
+      var cid = Math.max(0, optInt(c, 'id', parseInt(keys[i], 10) || 0));
+      if (cid <= 0) continue;
+      var color = String(c.color == null ? '' : c.color).trim();
+      if (!/^#[0-9A-Fa-f]{6}$/.test(color)) color = '';
+      byId[cid] = {
+        id: cid,
+        name: String(c.name == null ? '' : c.name).trim().slice(0, 20),
+        fullName: String(c.fullName == null ? '' : c.fullName).trim().slice(0, 40),
+        unit: normalizeFutureUnitCode(c.unit),
+        color: color
+      };
+    }
+    return byId;
+  }
+
+  function parseFutureMembers(raw) {
+    var out = [];
+    var src = Array.isArray(raw) ? raw : [];
+    var seen = {};
+    for (var i = 0; i < src.length && out.length < 30; i++) {
+      var m = src[i];
+      if (!m || typeof m !== 'object') continue;
+      var id = Math.max(0, optInt(m, 'id', 0));
+      if (id <= 0 || seen[id]) continue;
+      seen[id] = true;
+      out.push({
+        id: id,
+        name: String(m.name == null ? '' : m.name).trim().slice(0, 20),
+        fullName: String(m.fullName == null ? '' : m.fullName).trim().slice(0, 40),
+        unit: normalizeFutureUnitCode(m.unit)
+      });
+    }
+    return out;
+  }
+
+  function parseFuturePickups(raw) {
+    var out = [];
+    var src = Array.isArray(raw) ? raw : [];
+    var seen = {};
+    for (var i = 0; i < src.length && out.length < FUTURE_MAX_PICKUP_MEMBERS; i++) {
+      var p = src[i];
+      if (!p || typeof p !== 'object') continue;
+      var id = Math.max(0, optInt(p, 'id', 0));
+      if (id <= 0 || seen[id]) continue;
+      seen[id] = true;
+      out.push({
+        id: id,
+        name: String(p.name == null ? '' : p.name).trim().slice(0, 20),
+        fullName: String(p.fullName == null ? '' : p.fullName).trim().slice(0, 40),
+        rarity: normalizeFutureRarity(p.rarity),
+        attr: normalizeFutureAttr(p.attr),
+        ab: sanitizeFutureCardAb(p.ab)
+      });
+    }
+    return out;
+  }
+
+  /** 캐릭터 정보 (future.characters 맵) — 없으면 null */
+  function futureCharacter(fd, id) {
+    var d = fd || futureData;
+    if (!d || !d.characters) return null;
+    return d.characters[id] || null;
+  }
+
+  /** 캐릭터 컬러 (없으면 기본 회색) */
+  function futureCharacterColor(fd, id) {
+    var c = futureCharacter(fd, id);
+    return (c && c.color) || FUTURE_DEFAULT_CHAR_COLOR;
+  }
+
+  function futureFocusLabel(type) {
+    return FUTURE_FOCUS_LABELS[type] || '';
+  }
+
+  /** 이벤트 카드 배지 문구: '하코 · Leo/need' · '혼합' · '월드 링크' (focusType 없으면 '') */
+  function futureFocusBadgeText(ev) {
+    if (!ev) return '';
+    if (ev.focusType === 'hako') return ev.focusUnitLabel ? ('하코 · ' + ev.focusUnitLabel) : '하코';
+    if (ev.focusType === 'world_link') return '월드 링크';
+    if (ev.focusType === 'mixed') return '혼합';
+    return '';
+  }
+
+  function futureAttrLabel(attr) { return FUTURE_ATTR_LABELS[attr] || ''; }
+  function futureRarityLabel(r) { return FUTURE_RARITY_LABELS[r] || ''; }
+  function futureUnitLabel(unit) { return FUTURE_UNIT_LABELS[unit] || ''; }
+
+  /** 이벤트 표시 제목: titleKo(한국어 번역) 우선, 없으면 name */
+  function futureEventTitle(ev) {
+    return (ev && (ev.titleKo || ev.name)) || '';
+  }
+
+  /** 뽑기 표시 제목: nameKo(한국어 번역) 우선, 없으면 name */
+  function futureGachaTitle(g) {
+    return (g && (g.nameKo || g.name)) || '';
+  }
+
+  /** 뽑기 카드의 멤버 줄 이름 — 복각·재등장은 '복각 멤버', 나머지는 '픽업 멤버' */
+  function futurePickupRowLabel(g) {
+    return g && g.isRerun ? '복각 멤버' : '픽업 멤버';
+  }
+
+  function futureEventMatchesFocus(ev, focus) {
+    var f = normalizeFutureFocusFilter(focus);
+    if (f === 'all') return true;
+    return !!ev && ev.focusType === f;
+  }
+
+  /** 유형 필터에 맞는 이벤트 목록 */
+  function futureEventsOfFocus(list, focus) {
+    var f = normalizeFutureFocusFilter(focus);
+    var src = Array.isArray(list) ? list : [];
+    if (f === 'all') return src.slice();
+    return src.filter(function (ev) { return ev && ev.focusType === f; });
+  }
+
+  /** 이벤트 유형 개수 요약(한섭 예정 + 일섭 예상): all · hako · mixed · world_link */
+  function futureFocusCounts(data) {
+    var d = data || futureData;
+    var all = [];
+    if (d && Array.isArray(d.krEvents)) all = all.concat(d.krEvents);
+    if (d && Array.isArray(d.events)) all = all.concat(d.events);
+    var counts = { all: all.length, hako: 0, mixed: 0, world_link: 0 };
+    for (var i = 0; i < all.length; i++) {
+      var ft = all[i] && all[i].focusType;
+      if (counts[ft] !== undefined) counts[ft]++;
+    }
+    return counts;
   }
 
   function setFutureData(raw) {
@@ -4893,6 +5114,14 @@
     FUTURE_GACHA_FILTERS: FUTURE_GACHA_FILTERS,
     FUTURE_EVENT_FILTERS: FUTURE_EVENT_FILTERS,
     FUTURE_GACHA_DISCLAIMER: FUTURE_GACHA_DISCLAIMER,
+    FUTURE_FOCUS_TYPES: FUTURE_FOCUS_TYPES,
+    FUTURE_FOCUS_LABELS: FUTURE_FOCUS_LABELS,
+    FUTURE_FOCUS_FILTERS: FUTURE_FOCUS_FILTERS,
+    FUTURE_UNIT_LABELS: FUTURE_UNIT_LABELS,
+    FUTURE_ATTR_LABELS: FUTURE_ATTR_LABELS,
+    FUTURE_RARITY_LABELS: FUTURE_RARITY_LABELS,
+    FUTURE_CARD_THUMB_TMPL: FUTURE_CARD_THUMB_TMPL,
+    FUTURE_MAX_PICKUP_MEMBERS: FUTURE_MAX_PICKUP_MEMBERS,
     EMAIL_DOMAIN: EMAIL_DOMAIN,
     ADMIN_USERNAME: ADMIN_USERNAME,
     ADMIN_EMAIL: ADMIN_EMAIL,
@@ -5096,6 +5325,29 @@
     futureGachaCounts: futureGachaCounts,
     futureEventCounts: futureEventCounts,
     futureDateFromMs: futureDateFromMs,
+    normalizeFutureFocusType: normalizeFutureFocusType,
+    normalizeFutureFocusFilter: normalizeFutureFocusFilter,
+    normalizeFutureUnitCode: normalizeFutureUnitCode,
+    normalizeFutureAttr: normalizeFutureAttr,
+    normalizeFutureRarity: normalizeFutureRarity,
+    sanitizeFutureCardAb: sanitizeFutureCardAb,
+    futureCardThumbUrl: futureCardThumbUrl,
+    parseFutureCharacters: parseFutureCharacters,
+    parseFutureMembers: parseFutureMembers,
+    parseFuturePickups: parseFuturePickups,
+    futureCharacter: futureCharacter,
+    futureCharacterColor: futureCharacterColor,
+    futureFocusLabel: futureFocusLabel,
+    futureFocusBadgeText: futureFocusBadgeText,
+    futureAttrLabel: futureAttrLabel,
+    futureRarityLabel: futureRarityLabel,
+    futureUnitLabel: futureUnitLabel,
+    futureEventTitle: futureEventTitle,
+    futureGachaTitle: futureGachaTitle,
+    futurePickupRowLabel: futurePickupRowLabel,
+    futureEventMatchesFocus: futureEventMatchesFocus,
+    futureEventsOfFocus: futureEventsOfFocus,
+    futureFocusCounts: futureFocusCounts,
 
     parseRecord: parseRecord,
     parseSong: parseSong,
