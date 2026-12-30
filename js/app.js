@@ -23,6 +23,8 @@
     star: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" fill="currentColor" stroke="none"/>',
     starOutline: '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>',
     chevronRight: '<path d="M9 5l7 7-7 7"/>',
+    chevronLeft: '<path d="M15 5l-7 7 7 7"/>',
+    zoom: '<circle cx="11" cy="11" r="7"/><path d="M16.65 16.65L21 21M11 8v6M8 11h6"/>',
     chevronDown: '<path d="M6 9l6 6 6-6"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     sparkle: '<path d="M19 9l1.25-2.75L23 5l-2.75-1.25L19 1l-1.25 2.75L15 5l2.75 1.25L19 9zm-7.5.5L9 4 6.5 9.5 1 12l5.5 2.5L9 20l2.5-5.5L17 12l-5.5-2.5zM19 15l-1.25 2.75L15 19l2.75 1.25L19 23l1.25-2.75L23 19l-2.75-1.25L19 15z" fill="currentColor" stroke="none"/>',
@@ -2059,15 +2061,19 @@
     return '<span class="future-attr-badge attr-' + esc(attr) + '">' + esc(label) + '</span>';
   }
 
-  /** 이벤트 보너스 멤버 칩 줄 — 캐릭터 컬러 이니셜 칩 + 이름 */
-  function futureMemberChipsHtml(members, fd) {
+  /** 이벤트 보너스 멤버 칩 줄 — 캐릭터 컬러 이니셜 칩 + 이름 · v1.2.5 fourStarIds 에 있는 멤버는 금색 ★4 배지 + 테두리 */
+  function futureMemberChipsHtml(members, fd, fourStarIds) {
     if (!members || !members.length) return '';
+    var star4 = Array.isArray(fourStarIds) ? fourStarIds : [];
     var chips = members.map(function (m) {
       var color = L.futureCharacterColor(fd, m.id);
       var initial = String(m.name || '?').slice(0, 1);
-      return '<span class="future-member-chip" style="--char-color:' + esc(color) + ';--char-ink:' + esc(futureInkFor(color)) + '" title="' + esc(m.fullName || m.name) + '">' +
+      var is4 = star4.indexOf(m.id) >= 0;
+      var title = (m.fullName || m.name) + (is4 ? ' · ★4' : '');
+      return '<span class="future-member-chip' + (is4 ? ' is-four-star' : '') + '" style="--char-color:' + esc(color) + ';--char-ink:' + esc(futureInkFor(color)) + '" title="' + esc(title) + '" data-four-star="' + (is4 ? '1' : '0') + '">' +
         '<span class="future-char-face" aria-hidden="true">' + esc(initial) + '</span>' +
         '<span class="future-member-name">' + esc(m.name) + '</span>' +
+        (is4 ? '<span class="future-star4-mark" aria-label="★4">★4</span>' : '') +
       '</span>';
     }).join('');
     return '<div class="future-members"><span class="future-members-label">멤버</span><div class="future-member-chips">' + chips + '</div></div>';
@@ -2120,6 +2126,53 @@
         '<span class="future-pickups-label">' + esc(L.futurePickupRowLabel(g)) + '</span>' +
         '<span class="future-pickups-hint">' + hint + ' · 눌러서 크게 보기</span>' +
       '</div><div class="future-pickup-grid view-' + view + '">' + chips + '</div></div>';
+  }
+
+  /** v1.2.5 한섭 공식 예정 이벤트 행용 ★4 미니 카드 — 한 장(둘 다/각후 보기 = 각후 · 각전 보기 = 각전) + 이름 + ★4 · 누르면 같은 라이트박스 */
+  function futureFourStarMiniHtml(p, fd) {
+    var view = normalizeFuturePickupView(ui.future.pickupView);
+    var hasAfter = L.futureHasAfter(p);
+    var phase = (view === 'normal' || !hasAfter) ? 'normal' : 'after';
+    var color = L.futureCharacterColor(fd, p.id);
+    var ink = futureInkFor(color);
+    var ab = L.sanitizeFutureCardAb(p.ab);
+    var rarityLabel = L.futureRarityLabel(p.rarity);
+    var attrLabel = L.futureAttrLabel(p.attr);
+    var initial = String(p.name || '?').slice(0, 1);
+    var thumb = ab ? (phase === 'after' ? L.futureCardAfterThumbUrl(ab) : L.futureCardThumbUrl(ab)) : '';
+    var title = (p.fullName || p.name) + ' · ' + (rarityLabel || '★4') + (attrLabel ? ' · ' + attrLabel : '');
+    var inner = '<span class="future-mini-face is-' + phase + '" style="--char-color:' + esc(color) + ';--char-ink:' + esc(ink) + '">' +
+        (thumb ? '<img class="future-pickup-thumb" src="' + esc(thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-phase="' + phase + '">' : '') +
+        '<span class="future-pickup-initial" aria-hidden="true">' + esc(initial) + '</span>' +
+        '<span class="future-pickup-phase">' + (phase === 'after' ? '각후' : '각전') + '</span>' +
+      '</span>' +
+      '<span class="future-mini-meta"><span class="future-mini-name">' + esc(p.name) + '</span><span class="future-star4-mark">★4</span></span>';
+    if (!ab) {
+      return '<span class="future-mini-card is-noart" style="--char-color:' + esc(color) + '" title="' + esc(title) + '">' + inner + '</span>';
+    }
+    return '<button type="button" class="future-mini-card" style="--char-color:' + esc(color) + '" data-action="future-card-open" data-ab="' + esc(ab) + '" data-name="' + esc(p.name) + '" data-full-name="' + esc(p.fullName || p.name) + '" data-rarity="' + esc(p.rarity) + '" data-attr="' + esc(p.attr) + '" data-color="' + esc(color) + '" data-has-after="' + (hasAfter ? '1' : '0') + '" title="' + esc(title + ' · 눌러서 크게 보기') + '" aria-label="' + esc(title + ' 크게 보기') + '">' + inner + '</button>';
+  }
+
+  /** v1.2.5 이벤트 ★4 카드 줄 — 뽑기 픽업 카드와 같은 모양(각전·각후 토글을 같이 따름) · 누르면 같은 라이트박스(이름 + 확대). compact = 한섭 행용 미니 카드 */
+  function futureEventFourStarRowHtml(ev, fd, compact) {
+    var cards = (ev && Array.isArray(ev.fourStarCards)) ? ev.fourStarCards : [];
+    if (!cards.length) return '';
+    var view = normalizeFuturePickupView(ui.future.pickupView);
+    var hint = compact
+      ? (view === 'normal' ? '각전' : '각후')
+      : (view === 'both' ? '각전 · 각후' : (view === 'after' ? '각후(특훈 후)' : '각전'));
+    var grid;
+    if (compact) {
+      grid = '<div class="future-mini-grid">' + cards.map(function (c) { return futureFourStarMiniHtml(c, fd); }).join('') + '</div>';
+    } else {
+      grid = '<div class="future-pickup-grid view-' + view + '">' + cards.map(function (c) { return futurePickupChipHtml(c, fd); }).join('') + '</div>';
+    }
+    return '<div class="future-pickups future-event-4star' + (compact ? ' is-compact' : '') + '" data-four-star-row="1" data-count="' + cards.length + '">' +
+        '<div class="future-pickups-head">' +
+          '<span class="future-pickups-label future-4star-label"><span class="future-star4-mark">★4</span> 이벤트 4성 <span class="future-4star-count">' + cards.length + '명</span></span>' +
+          '<span class="future-pickups-hint">' + hint + ' · 눌러서 크게 보기</span>' +
+        '</div>' + grid +
+      '</div>';
   }
 
   function futureHeaderHtml() {
@@ -2175,7 +2228,8 @@
             '<span class="future-event-jp">일섭 ' + esc(ev.jpStartDate || '—') + ' ~ ' + esc(ev.jpEndDate || '—') + '</span>' +
             '<span class="future-date-tag">' + esc(L.JP_EXPECTED_TAG) + ' ' + esc(ev.expectedKrStart || '—') + ' ~ ' + esc(ev.expectedKrEnd || '—') + '</span>' +
           '</div>' +
-          futureMemberChipsHtml(ev.members, fd) +
+          futureMemberChipsHtml(ev.members, fd, ev.fourStarMemberIds) +
+          futureEventFourStarRowHtml(ev, fd) +
         '</div>' +
       '</article>';
   }
@@ -2194,8 +2248,9 @@
             '<span class="future-date-tag is-official">' + esc(ev.krStartDate || '—') + ' ~ ' + esc(ev.krEndDate || '—') + '</span>' +
           '</div>' +
           '<div class="future-kr-event-name">' + esc(title) + '</div>' +
-          futureMemberChipsHtml(ev.members, fd) +
+          futureMemberChipsHtml(ev.members, fd, ev.fourStarMemberIds) +
         '</div>' +
+        futureEventFourStarRowHtml(ev, fd, true) +
       '</div>';
   }
   function futureSongRowHtml(s) {
@@ -2459,24 +2514,20 @@
     }
   }
 
-  /** v1.2.4 뽑기 픽업 멤버 카드 라이트박스 — 각전 · 각후 큰 일러스트 비교 (모달을 열 때만 그림을 불러와 초기 로딩 부담 0) */
-  function futureCardLightboxInner(info) {
+  /** v1.2.5 카드 라이트박스 내용 — mode 'pair' = 각전·각후 큰 비교 / mode 'zoom' = 한 장 전체 화면 확대(각전|각후 전환 · 탭하면 원본 크기)
+   *  어느 모드에서든 맨 위에 캐릭터 한국어 풀네임(fullName)을 크게 보여 준다. */
+  function futureCardLightboxInner(info, state) {
+    var phases = state.phases;
+    var hasAfter = phases.indexOf('after') >= 0;
     var normalUrl = L.futureCardFullUrl(info.ab, false);
-    var afterUrl = info.hasAfter ? L.futureCardFullUrl(info.ab, true) : '';
+    var afterUrl = hasAfter ? L.futureCardFullUrl(info.ab, true) : '';
     var rarityLabel = L.futureRarityLabel(info.rarity);
     var attrLabel = L.futureAttrLabel(info.attr);
     var color = /^#[0-9A-Fa-f]{6}$/.test(info.color || '') ? info.color : '#8A94AD';
     var ink = futureInkFor(color);
     var initial = String(info.name || '?').slice(0, 1);
     var fullName = info.fullName || info.name || '';
-    function fig(cls, label, url) {
-      return '<figure class="future-light-fig ' + cls + '">' +
-          '<img class="future-light-img" src="' + esc(url) + '" alt="' + esc(fullName + ' ' + label + ' 일러스트') + '" decoding="async" referrerpolicy="no-referrer">' +
-          '<figcaption>' + label + '</figcaption>' +
-          '<span class="future-light-miss">' + label + ' 그림을 불러오지 못했어요.</span>' +
-        '</figure>';
-    }
-    return '<div class="modal-head future-light-head">' +
+    var headHtml = '<div class="modal-head future-light-head">' +
         '<div class="future-light-title">' +
           '<span class="future-light-face" style="--char-color:' + esc(color) + ';--char-ink:' + esc(ink) + '">' + esc(initial) + '</span>' +
           '<div class="future-light-text">' +
@@ -2489,17 +2540,64 @@
           '</div>' +
           '<button type="button" class="icon-btn future-light-close" data-action="future-light-close" aria-label="닫기">' + icon('close', 18) + '</button>' +
         '</div>' +
-      '</div>' +
-      '<div class="modal-scroll future-light-body' + (afterUrl ? '' : ' is-single') + '">' +
-        fig('is-normal', '각전', normalUrl) +
-        (afterUrl ? fig('is-after', '각후', afterUrl) : '') +
-        '<p class="hint future-light-note">' + (afterUrl ? '각전(특훈 전) · 각후(특훈 후) 일러스트를 함께 보여 줘요.' : '생일 카드는 각전 일러스트만 있어요.') + '</p>' +
+      '</div>';
+    if (state.mode === 'zoom') {
+      var phase = state.phase === 'after' && hasAfter ? 'after' : 'normal';
+      var isAfter = phase === 'after';
+      var url = isAfter ? afterUrl : normalUrl;
+      var phaseShort = isAfter ? '각후' : '각전';
+      var phaseLong = isAfter ? '각후 (특훈 후)' : '각전 (특훈 전)';
+      var switchHtml = hasAfter
+        ? '<div class="future-zoom-switch" role="group" aria-label="각전·각후 전환">' +
+            '<button type="button" class="future-zoom-phase is-normal' + (!isAfter ? ' selected' : '') + '" data-action="future-light-phase" data-phase="normal" aria-pressed="' + (!isAfter) + '">각전</button>' +
+            '<button type="button" class="future-zoom-phase is-after' + (isAfter ? ' selected' : '') + '" data-action="future-light-phase" data-phase="after" aria-pressed="' + isAfter + '">각후</button>' +
+          '</div>'
+        : '';
+      return headHtml +
+        '<div class="future-zoom-stage">' +
+          '<div class="future-zoom-topline">' +
+            '<button type="button" class="future-zoom-back" data-action="future-light-back">' + icon('chevronLeft', 14) + ' 비교 보기</button>' +
+            '<span class="future-zoom-phase-label is-' + phase + '">' + phaseLong + '</span>' +
+            switchHtml +
+          '</div>' +
+          '<div class="future-zoom-scroll' + (state.zoomed ? ' is-zoomed' : '') + '">' +
+            '<button type="button" class="future-zoom-canvas' + (state.zoomed ? ' is-zoomed' : '') + '" data-action="future-light-toggle-zoom" aria-label="' + esc(state.zoomed ? '화면에 맞추기' : '원본 크기로 더 크게 보기') + '">' +
+              '<img class="future-light-img future-zoom-img" src="' + esc(url) + '" alt="' + esc(fullName + ' ' + phaseLong + ' 일러스트') + '" decoding="async" referrerpolicy="no-referrer">' +
+              '<span class="future-light-miss">' + phaseShort + ' 그림을 불러오지 못했어요.</span>' +
+            '</button>' +
+          '</div>' +
+          '<div class="future-zoom-foot">' +
+            '<span class="future-zoom-name-caption">' + esc(fullName) + '</span>' +
+            (state.zoomed
+              ? '<span class="future-zoom-hint">탭해서 화면에 맞추기 · 밀어서 자세히 보기</span>'
+              : '<span class="future-zoom-hint">' + icon('zoom', 13) + ' 탭하면 원본 크기로 더 크게</span>') +
+          '</div>' +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="btn-outline" data-action="future-light-back">' + icon('chevronLeft', 15) + ' 각전·각후 비교</button>' +
+          '<button type="button" class="btn-primary" data-action="future-light-close">닫기</button>' +
+        '</div>';
+    }
+    function fig(cls, phase, label, sub, url) {
+      return '<button type="button" class="future-light-fig ' + cls + '" data-action="future-light-zoom" data-phase="' + phase + '" aria-label="' + esc(fullName + ' ' + label + ' 크게 보기') + '">' +
+          '<img class="future-light-img" src="' + esc(url) + '" alt="' + esc(fullName + ' ' + label + ' 일러스트') + '" decoding="async" referrerpolicy="no-referrer">' +
+          '<span class="future-light-figcap">' + label + '<small>' + sub + '</small></span>' +
+          '<span class="future-light-zoomtag">' + icon('zoom', 12) + ' 탭하여 확대</span>' +
+          '<span class="future-light-miss">' + label + ' 그림을 불러오지 못했어요.</span>' +
+        '</button>';
+    }
+    return headHtml +
+      '<div class="modal-scroll future-light-body' + (hasAfter ? '' : ' is-single') + '">' +
+        fig('is-normal', 'normal', '각전', '특훈 전', normalUrl) +
+        (hasAfter ? fig('is-after', 'after', '각후', '특훈 후', afterUrl) : '') +
+        '<p class="hint future-light-note">' + (hasAfter ? '각전(특훈 전) · 각후(특훈 후) 일러스트예요. 그림을 누르면 한 장을 전체 화면으로 더 크게 볼 수 있어요.' : '생일 카드는 각전 일러스트만 있어요. 그림을 누르면 전체 화면으로 더 크게 볼 수 있어요.') + '</p>' +
       '</div>' +
       '<div class="modal-actions">' +
         '<button type="button" class="btn-primary" data-action="future-light-close">닫기</button>' +
       '</div>';
   }
 
+  /** v1.2.5 카드 라이트박스 — 각전·각후 큰 비교 → 그림을 누르면 전체 화면 확대(각전|각후 전환 · 탭하면 원본 크기). 뽑기 카드·이벤트 ★4 카드 공용. */
   function openFutureCardLightbox(target) {
     if (!target || !target.dataset) return null;
     var info = {
@@ -2513,14 +2611,70 @@
     };
     if (!info.ab) return null;
     var layer = createModalLayer();
+    layer.classList.add('future-light-layer');
     var card = layer.querySelector('.modal-card');
     card.classList.add('future-light-card');
-    card.innerHTML = futureCardLightboxInner(info);
+    var state = {
+      mode: 'pair',
+      phase: 'normal',
+      phases: L.futureCardPhases({ rarity: info.rarity, ab: info.ab }),
+      zoomed: false
+    };
+    function paint() {
+      card.classList.toggle('is-zoom', state.mode === 'zoom');
+      card.classList.toggle('is-pair', state.mode === 'pair');
+      card.innerHTML = futureCardLightboxInner(info, state);
+    }
+    function safePhase(ph) {
+      return ph === 'after' && state.phases.indexOf('after') >= 0 ? 'after' : 'normal';
+    }
+    paint();
     var entry = { el: layer, type: 'modal' };
     card.addEventListener('click', function (e) {
       var a = e.target.closest ? e.target.closest('[data-action]') : null;
       if (!a) return;
-      if (a.dataset.action === 'future-light-close') closeModal(entry);
+      var act = a.dataset.action;
+      if (act === 'future-light-close') { closeModal(entry); return; }
+      if (act === 'future-light-zoom') {
+        state.mode = 'zoom';
+        state.phase = safePhase(a.dataset.phase);
+        state.zoomed = false;
+        paint();
+        return;
+      }
+      if (act === 'future-light-back') {
+        state.mode = 'pair';
+        state.zoomed = false;
+        paint();
+        return;
+      }
+      if (act === 'future-light-phase') {
+        var nextPh = safePhase(a.dataset.phase);
+        if (nextPh !== state.phase) {
+          state.phase = nextPh;
+          state.zoomed = false;
+          paint();
+        }
+        return;
+      }
+      if (act === 'future-light-toggle-zoom') {
+        // 원본 크기로 키울 때는 누른 지점 근처가 화면 가운데 오도록 스크롤한다.
+        var cx = 0.5, cy = 0.5;
+        if (e.clientX != null && a.getBoundingClientRect && e.target && e.target.getBoundingClientRect) {
+          var r = e.target.getBoundingClientRect();
+          if (r.width > 0 && r.height > 0) {
+            cx = (e.clientX - r.left) / r.width;
+            cy = (e.clientY - r.top) / r.height;
+          }
+        }
+        state.zoomed = !state.zoomed;
+        paint();
+        var sc = card.querySelector('.future-zoom-scroll');
+        if (sc && state.zoomed) {
+          sc.scrollLeft = Math.max(0, Math.round(cx * sc.scrollWidth - sc.clientWidth / 2));
+          sc.scrollTop = Math.max(0, Math.round(cy * sc.scrollHeight - sc.clientHeight / 2));
+        }
+      }
     });
     addModal(entry);
     return entry;

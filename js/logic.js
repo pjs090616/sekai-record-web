@@ -16,7 +16,8 @@
   // v1.2.2: 미래시 독립 탭 (이벤트 | 뽑기·복각 | 곡) · future_kr.json gachas (복각·재등장/페스/한정/생일/통상 분류)
   // v1.2.3: 미래시 멤버·하코·번역 — 이벤트 하코/혼합/월드 링크 + 보너스 멤버 + 속성 + 한국어 제목, 뽑기 픽업/복각 멤버 + 한국어 제목
   // v1.2.4: 미래시 비주얼 업그레이드 — 이벤트 배경사진(event/{ab}/screen/bg.webp) · 뽑기 픽업 멤버 각전/각후 썸네일 + 큰 일러스트 라이트박스
-  var APP_VERSION = '1.2.4';
+  // v1.2.5: 이벤트 ★4 — 이벤트별 fourStarCards · fourStarMemberIds(eventCards.json ⋈ cards.json) · 큰 썸네일 + 전체 화면 확대 라이트박스(이름 표시)
+  var APP_VERSION = '1.2.5';
   // v1.1.4 원격 점검 모드 — siteConfig/status 단일 문서 (Android v1.1.4 와 100% 같은 스키마)
   //   { maintenance: boolean, message: string (<=300자), eta: string (<=80자), updatedAt: string (ISO), updatedBy: string }
   var SITE_CONFIG_COLLECTION = 'siteConfig';
@@ -211,6 +212,8 @@
   var FUTURE_AB_RE = /^res\d+_no\d+$/;
   var FUTURE_DEFAULT_CHAR_COLOR = '#8A94AD';
   var FUTURE_MAX_PICKUP_MEMBERS = 8;
+  /** v1.2.5 이벤트 ★4 카드 최대 장수 — 월드 링크 'Connect to SEKAI!' 26명이 가장 많다 */
+  var FUTURE_MAX_EVENT_CARDS = 30;
   /** 친구 코드: 헷갈리는 0 · O · 1 · I 를 뺀 32글자(영문 대문자 + 숫자 2~9) 6자리. */
   var SHARE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var SHARE_CODE_LENGTH = 6;
@@ -1639,6 +1642,8 @@
         focusUnitLabel: optString(ev, 'focusUnitLabel').trim().slice(0, 40),
         bonusAttr: normalizeFutureAttr(ev.bonusAttr),
         members: parseFutureMembers(ev.members),
+        fourStarMemberIds: parseFutureIdList(ev.fourStarMemberIds),
+        fourStarCards: parseFutureFourStarCards(ev.fourStarCards),
         bannerUrl: banner,
         startAt: Math.max(0, optInt(ev, 'startAt', 0)),
         closedAt: Math.max(0, optInt(ev, 'closedAt', 0)),
@@ -1666,6 +1671,8 @@
         focusUnitLabel: optString(ke, 'focusUnitLabel').trim().slice(0, 40),
         bonusAttr: normalizeFutureAttr(ke.bonusAttr),
         members: parseFutureMembers(ke.members),
+        fourStarMemberIds: parseFutureIdList(ke.fourStarMemberIds),
+        fourStarCards: parseFutureFourStarCards(ke.fourStarCards),
         assetbundleName: sanitizeFutureEventAb(ke.assetbundleName),
         bannerUrl: sanitizeFutureBannerUrl(ke.bannerUrl),
         startAt: Math.max(0, optInt(ke, 'startAt', 0)),
@@ -1921,26 +1928,69 @@
     return out;
   }
 
-  function parseFuturePickups(raw) {
+  /** 카드 목록(픽업 · 이벤트 ★4 공용) — {id(characterId), name, fullName, rarity, attr, ab} · id 중복 제거 */
+  function parseFutureCardList(raw, max, onlyFourStar) {
     var out = [];
     var src = Array.isArray(raw) ? raw : [];
     var seen = {};
-    for (var i = 0; i < src.length && out.length < FUTURE_MAX_PICKUP_MEMBERS; i++) {
+    for (var i = 0; i < src.length && out.length < max; i++) {
       var p = src[i];
       if (!p || typeof p !== 'object') continue;
       var id = Math.max(0, optInt(p, 'id', 0));
       if (id <= 0 || seen[id]) continue;
+      var rarity = normalizeFutureRarity(p.rarity);
+      if (onlyFourStar && rarity !== '4') continue;
       seen[id] = true;
       out.push({
         id: id,
         name: String(p.name == null ? '' : p.name).trim().slice(0, 20),
         fullName: String(p.fullName == null ? '' : p.fullName).trim().slice(0, 40),
-        rarity: normalizeFutureRarity(p.rarity),
+        rarity: rarity,
         attr: normalizeFutureAttr(p.attr),
         ab: sanitizeFutureCardAb(p.ab)
       });
     }
     return out;
+  }
+
+  function parseFuturePickups(raw) {
+    return parseFutureCardList(raw, FUTURE_MAX_PICKUP_MEMBERS, false);
+  }
+
+  /** v1.2.5 이벤트 ★4 카드 목록 (fourStarCards) — rarity '4' 만 · 최대 30장 */
+  function parseFutureFourStarCards(raw) {
+    return parseFutureCardList(raw, FUTURE_MAX_EVENT_CARDS, true);
+  }
+
+  /** v1.2.5 이벤트 ★4 멤버 characterId 목록 (fourStarMemberIds) — 양의 정수 · 중복 제거 */
+  function parseFutureIdList(raw, max) {
+    var out = [];
+    var seen = {};
+    var src = Array.isArray(raw) ? raw : [];
+    var limit = max || FUTURE_MAX_EVENT_CARDS;
+    for (var i = 0; i < src.length && out.length < limit; i++) {
+      var id = strictInt(src[i]);
+      if (id == null || id <= 0 || seen[id]) continue;
+      seen[id] = true;
+      out.push(id);
+    }
+    return out;
+  }
+
+  /** v1.2.5 이벤트 보너스 멤버가 그 이벤트의 ★4 멤버인지 (fourStarMemberIds 포함 여부) */
+  function futureIsFourStarMember(ev, id) {
+    if (!ev || !Array.isArray(ev.fourStarMemberIds)) return false;
+    return ev.fourStarMemberIds.indexOf(Number(id)) >= 0;
+  }
+
+  /** v1.2.5 라이트박스에서 보여 줄 일러스트 단계 — 각후가 있으면 ['normal', 'after'], 없으면 ['normal'] */
+  function futureCardPhases(card) {
+    return futureHasAfter(card) ? ['normal', 'after'] : ['normal'];
+  }
+
+  /** v1.2.5 일러스트 단계 표시 이름 */
+  function futurePhaseLabel(phase) {
+    return phase === 'after' ? '각후' : '각전';
   }
 
   /** 캐릭터 정보 (future.characters 맵) — 없으면 null */
@@ -5428,6 +5478,12 @@
     futureEventTitle: futureEventTitle,
     futureGachaTitle: futureGachaTitle,
     futurePickupRowLabel: futurePickupRowLabel,
+    parseFutureFourStarCards: parseFutureFourStarCards,
+    parseFutureIdList: parseFutureIdList,
+    futureIsFourStarMember: futureIsFourStarMember,
+    futureCardPhases: futureCardPhases,
+    futurePhaseLabel: futurePhaseLabel,
+    FUTURE_MAX_EVENT_CARDS: FUTURE_MAX_EVENT_CARDS,
     futureEventMatchesFocus: futureEventMatchesFocus,
     futureEventsOfFocus: futureEventsOfFocus,
     futureFocusCounts: futureFocusCounts,

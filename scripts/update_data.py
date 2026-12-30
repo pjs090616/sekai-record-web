@@ -298,6 +298,70 @@ def build_event_focus(event, deck_rows, units_by_id, chars_map):
     return result('mixed', None)
 
 
+def group_event_cards(rows):
+    """eventCards.json → {eventId: [cardId, ...]} (한섭 KR DB 행에는 id 필드가 없다)."""
+    out = {}
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        try:
+            out.setdefault(int(r.get('eventId') or 0), []).append(int(r.get('cardId') or 0))
+        except Exception:
+            continue
+    return out
+
+
+def build_event_four_stars(card_ids, cards_by_id, chars_map, thumb_ok=None):
+    """이벤트 하나의 eventCards.json cardId 목록 ⋈ cards.json → ★4 카드 목록 (v1.2.5).
+
+    - cardRarityType == 'rarity_4' 인 카드만 남긴다. 이벤트 보상 ★3·★2 와 생일(BD)·★3 픽업은 제외.
+    - 캐릭터별 중복 제거(1명 1장) · 유닛 순(UNIT_ORDER) → characterId 순으로 정렬.
+    - 항목 = {id(characterId), name, fullName, rarity: '4', attr, ab(카드 assetbundleName · 썸네일/일러스트용)}.
+      뽑기 pickups 와 같은 스키마라서 앱의 futurePickupChipHtml·라이트박스를 그대로 쓴다.
+    - ab 는 thumbnail/chara/{ab}_normal.webp 가 HTTP 200 인 것만 남기고 아니면 ''.
+    - 유닛 Memories 이벤트(2026-10~12, 221·222·226·227·230·231)·치어풀 카니발 테스트 이벤트(224)는
+      eventCards.json 행이 없다(그 대신 Memories 가챠는 예전 ★4 복각 픽업이라 새 이벤트 ★4 카드가 아니다) → [].
+    """
+    cards_by_id = cards_by_id or {}
+    chars_map = chars_map or {}
+    best = {}
+    for cid in card_ids or []:
+        card = cards_by_id.get(int(cid or 0))
+        if not card:
+            continue
+        ch_id, rarity_type, attr, ab = card
+        if rarity_type != 'rarity_4':
+            continue
+        ch = chars_map.get(str(ch_id))
+        if not ch or ch_id in best:
+            continue
+        best[ch_id] = {
+            'id': ch_id,
+            'name': ch['name'],
+            'fullName': ch['fullName'],
+            'rarity': '4',
+            'attr': attr,
+            'ab': ab,
+        }
+
+    def order_key(ent):
+        u = (chars_map.get(str(ent['id'])) or {}).get('unit') or ''
+        return (UNIT_ORDER.index(u) if u in UNIT_ORDER else 99, ent['id'])
+
+    entries = sorted(best.values(), key=order_key)
+    if thumb_ok is not None:
+        for ent in entries:
+            ab = ent.get('ab') or ''
+            if not ab:
+                continue
+            if ab not in thumb_ok:
+                thumb_ok[ab] = (fetch_status(CARD_THUMB_TMPL % ab) == 200)
+                time.sleep(0.03)
+            if not thumb_ok.get(ab):
+                ent['ab'] = ''
+    return entries
+
+
 def gacha_summary(g):
     info = g.get('gachaInformation')
     return str(info.get('summary') or '') if isinstance(info, dict) else ''
@@ -582,6 +646,10 @@ def main():
     jp_cards_raw = fetch_json(JP_DB + 'cards.json')
     cards_by_id = slim_cards(jp_cards_raw)
     del jp_cards_raw
+    # v1.2.5 이벤트 ★4 — eventCards.json(이벤트별 카드 목록) ⋈ cards.json(rarity_4). 한섭 이벤트는 KR DB.
+    jp_event_cards_by_event = group_event_cards(fetch_json(JP_DB + 'eventCards.json'))
+    kr_event_cards_by_event = group_event_cards(fetch_json(KR_DB + 'eventCards.json'))
+    kr_cards_by_id = slim_cards(fetch_json(KR_DB + 'cards.json'))
     jp_units = fetch_json(JP_DB + 'gameCharacterUnits.json')
     jp_deck = fetch_json(JP_DB + 'eventDeckBonuses.json')
     kr_deck = fetch_json(KR_DB + 'eventDeckBonuses.json')
@@ -600,6 +668,7 @@ def main():
     old_event_titles = {str(e.get('id')): str(e.get('titleKo') or '') for e in (old_future.get('events') or []) if isinstance(e, dict)}
     old_gacha_names = {str(g.get('id')): str(g.get('nameKo') or '') for g in (old_future.get('gachas') or []) if isinstance(g, dict)}
     gacha_thumb_ok = {}
+    event_card_thumb_ok = {}
     jp_gachas = fetch_json(JP_DB + 'gachas.json')
     kr_gachas = fetch_json(KR_DB + 'gachas.json')
     try:
@@ -879,6 +948,8 @@ def main():
         start_at = int(e.get('startAt') or 0)
         closed_at = int(e.get('closedAt') or 0)
         focus = build_event_focus(e, deck_by_event.get(int(e['id']), []), units_by_id, chars_map)
+        four_star = build_event_four_stars(jp_event_cards_by_event.get(int(e['id']), []), cards_by_id, chars_map,
+                                            thumb_ok=(None if args.no_banner_check else event_card_thumb_ok))
         eid_s = str(int(e['id']))
         future_events.append({
             'id': e['id'],
@@ -893,6 +964,8 @@ def main():
             'focusUnitLabel': focus['focusUnitLabel'],
             'bonusAttr': focus['bonusAttr'],
             'members': focus['members'],
+            'fourStarMemberIds': [c['id'] for c in four_star],
+            'fourStarCards': four_star,
             'assetbundleName': ab,
             'bannerUrl': banner,
             'startAt': start_at,
@@ -919,6 +992,8 @@ def main():
                 banner = cand
         kr_name = str(e.get('name') or '')
         focus = build_event_focus(e, kr_deck_by_event.get(int(e['id']), []), units_by_id, chars_map)
+        four_star = build_event_four_stars(kr_event_cards_by_event.get(int(e['id']), []), kr_cards_by_id, chars_map,
+                                            thumb_ok=(None if args.no_banner_check else event_card_thumb_ok))
         kr_upcoming_events.append({
             'id': e['id'],
             'name': kr_name,
@@ -931,6 +1006,8 @@ def main():
             'focusUnitLabel': focus['focusUnitLabel'],
             'bonusAttr': focus['bonusAttr'],
             'members': focus['members'],
+            'fourStarMemberIds': [c['id'] for c in four_star],
+            'fourStarCards': four_star,
             'assetbundleName': ab,
             'bannerUrl': banner,
             'startAt': int(e.get('startAt') or 0),
@@ -950,8 +1027,8 @@ def main():
         'generatedAt': today,
         'generatedAtIso': now.isoformat(timespec='seconds'),
         'sources': {
-            'jp': 'Sekai-World/sekai-master-db-diff (musics.json · events.json · gachas.json · cards.json · eventDeckBonuses.json · gameCharacterUnits.json)',
-            'kr': 'Sekai-World/sekai-master-db-kr-diff (musics.json · events.json · gachas.json · eventDeckBonuses.json · gameCharacters.json)',
+            'jp': 'Sekai-World/sekai-master-db-diff (musics.json · events.json · gachas.json · cards.json · eventCards.json · eventDeckBonuses.json · gameCharacterUnits.json)',
+            'kr': 'Sekai-World/sekai-master-db-kr-diff (musics.json · events.json · gachas.json · cards.json · eventCards.json · eventDeckBonuses.json · gameCharacters.json)',
             'translations': 'data/future_translations.json (이벤트 titleKo · 뽑기 nameKo 수동 번역 사전)',
         },
         'characters': chars_map,
@@ -964,7 +1041,8 @@ def main():
         },
         'note': '예상 한섭 일정은 일섭 출시일 + 약 1년(%d일) 근사치이며 공식 확정 일정이 아닙니다. '
                 '한섭 마스터 DB 에 이미 공식 일정이 등록된 곡(krUpcoming)·이벤트(krEvents)는 한섭 공식 날짜를 표시합니다. '
-                '이벤트 하코/혼합/월드 링크 · 보너스 멤버 · 속성은 마스터 DB eventDeckBonuses 로, 픽업/복각 멤버는 gachas.json gachaPickups 로 계산했습니다.' % lag_days,
+                '이벤트 하코/혼합/월드 링크 · 보너스 멤버 · 속성은 마스터 DB eventDeckBonuses 로, 픽업/복각 멤버는 gachas.json gachaPickups 로 계산했습니다. '
+                '이벤트 ★4 카드(fourStarCards · fourStarMemberIds)는 eventCards.json ⋈ cards.json(rarity_4) 입니다.' % lag_days,
         'songs': future_songs,
         'events': future_events,
         'krEvents': kr_upcoming_events,
@@ -1011,6 +1089,14 @@ def main():
     jp_title_ko = sum(1 for e in future_events if e.get('titleKo'))
     kr_title_ko = sum(1 for e in kr_upcoming_events if e.get('titleKo'))
     print('  이벤트 한국어 제목: 일섭 %d/%d (titleKo) · 한섭 %d/%d (공식 제목)' % (jp_title_ko, len(future_events), kr_title_ko, len(kr_upcoming_events)))
+    jp_has4 = [e for e in future_events if e.get('fourStarCards')]
+    kr_has4 = [e for e in kr_upcoming_events if e.get('fourStarCards')]
+    print('  이벤트 ★4 카드: 일섭 %d/%d (카드 %d장) · 한섭 %d/%d (카드 %d장)' % (
+        len(jp_has4), len(future_events), sum(len(e['fourStarCards']) for e in jp_has4),
+        len(kr_has4), len(kr_upcoming_events), sum(len(e['fourStarCards']) for e in kr_has4)))
+    no4 = [e['id'] for e in all_events if not e.get('fourStarCards')]
+    if no4:
+        print('  ★4 카드 없는 이벤트(유닛 Memories·테스트 이벤트): %s' % ', '.join(str(x) for x in no4))
     gacha_name_ko = sum(1 for g in future_gachas if g.get('nameKo'))
     with_pickups = sum(1 for g in future_gachas if g.get('pickups'))
     rerun = [g for g in future_gachas if g['isRerun']]

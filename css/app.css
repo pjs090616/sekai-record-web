@@ -3847,3 +3847,425 @@ html[data-theme="dark"] .future-pickup-card {
   .future-light-body.is-single { grid-template-columns: 1fr; max-width: 620px; margin: 0 auto; }
   .future-light-note { grid-column: 1 / -1; }
 }
+
+/* ================================================================
+   v1.2.5 이벤트 ★4 · 더 큰 각전·각후 썸네일 · 전체 화면 확대 라이트박스(이름 표시)
+   - 픽업/이벤트 ★4 카드: 각전·각후 썸네일을 54px(단일 보기 70px)로 키우고 모바일 2열 그리드
+   - 이벤트 카드: 보너스 멤버 칩 ★4 금색 배지 + 테두리, ★4 카드 줄(눌러서 같은 라이트박스)
+   - 라이트박스: 모바일 화면 가득(좌우 6px 여백) · 이름 20px · 그림을 누르면 전체 화면 확대(각전|각후 전환 · 탭하면 원본 크기)
+   ================================================================ */
+
+/* ---------- ★4 금색 배지 (멤버 칩 · 이벤트 4성 라벨) ---------- */
+.future-star4-mark {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.55;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #5A3600;
+  background: linear-gradient(90deg, #FFE07A, #FFB020);
+  box-shadow: 0 1px 3px rgba(180, 100, 0, 0.28);
+}
+html[data-theme="dark"] .future-star4-mark {
+  color: #3A2400;
+  background: linear-gradient(90deg, #FFE08A, #FFB52E);
+}
+.future-member-chip.is-four-star {
+  border-color: #F5A623;
+  border-width: 2px;
+  padding-right: 3px;
+  gap: 4px;
+  background: linear-gradient(180deg, #FFF6DC, #FFFFFF);
+  box-shadow: 0 1px 4px rgba(245, 166, 35, 0.38);
+}
+html[data-theme="dark"] .future-member-chip.is-four-star {
+  border-color: #FFC24A;
+  background: linear-gradient(180deg, rgba(255, 190, 60, 0.22), rgba(255, 190, 60, 0.06));
+}
+.future-member-chip.is-four-star .future-member-name { font-weight: 800; }
+
+/* ---------- 픽업/이벤트 ★4 카드 — 더 큰 각전·각후 썸네일 ---------- */
+.future-pickup-grid {
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 7px;
+}
+.future-pickup-grid.view-normal,
+.future-pickup-grid.view-after {
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+}
+.future-pickup-card {
+  padding: 6px 4px 5px;
+  gap: 4px;
+  border-radius: 13px;
+}
+.future-pickup-thumbs { gap: 3px; }
+.future-pickup-face {
+  width: 54px;
+  height: 54px;
+  border-radius: 12px;
+  font-size: 19px;
+}
+.future-pickup-grid.view-normal .future-pickup-face,
+.future-pickup-grid.view-after .future-pickup-face {
+  width: 70px;
+  height: 70px;
+  font-size: 22px;
+}
+.future-pickup-phase { font-size: 9px; line-height: 15px; padding: 0 4px 0 3px; }
+.future-pickup-name { font-size: 12px; }
+.future-pickup-card .future-pickup-rarity { font-size: 10px; padding: 0 5px; }
+
+/* ---------- 이벤트 카드 ★4 줄 ---------- */
+.future-event-4star {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.future-4star-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #8A5A00;
+  padding-top: 0;
+}
+html[data-theme="dark"] .future-4star-label { color: #FFD166; }
+.future-4star-count { font-size: 10px; font-weight: 700; color: var(--sub); }
+.future-event-4star .future-pickup-card {
+  box-shadow: 0 0 0 1.5px rgba(255, 170, 40, 0.85), 0 3px 8px rgba(255, 150, 40, 0.18);
+}
+.future-event-4star .future-pickup-card.is-noart {
+  box-shadow: 0 0 0 1.5px rgba(255, 170, 40, 0.85);
+}
+.future-pickups-hint.is-4star { color: #8A5A00; }
+html[data-theme="dark"] .future-pickups-hint.is-4star { color: #FFD166; }
+
+/* 한섭 공식 예정 이벤트 행: ★4 줄이 썸네일 아래 전체 너비로 내려간다 */
+.future-kr-event { flex-wrap: wrap; }
+.future-kr-event > .future-event-4star {
+  flex: 1 0 100%;
+  width: 100%;
+  margin-top: 4px;
+  padding-top: 7px;
+}
+
+/* ---------- 라이트박스 — 모바일 화면 가득 · 이름 크게 ---------- */
+.future-light-layer {
+  padding: calc(6px + env(safe-area-inset-top, 0px)) 6px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+.future-light-card {
+  max-width: 640px;
+  max-height: calc(100dvh - 12px);
+  border-radius: 18px;
+}
+.future-light-head { padding: 12px 12px 0; }
+.future-light-face { width: 46px; height: 46px; border-radius: 13px; font-size: 19px; }
+.future-light-name {
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.22;
+}
+.future-light-badges { gap: 5px; margin-top: 4px; }
+.future-light-body { padding: 10px 12px 4px; gap: 10px; }
+.future-light-fig {
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #2A3350, #4A3B7A);
+  box-shadow: 0 4px 14px rgba(15, 18, 40, 0.18);
+  min-height: 96px;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+.future-light-fig:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.future-light-figcap {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #FFFFFF;
+  background: rgba(15, 18, 40, 0.7);
+  box-shadow: 0 1px 4px rgba(10, 12, 30, 0.3);
+}
+.future-light-figcap small { font-size: 10px; font-weight: 600; opacity: 0.92; }
+.future-light-fig.is-after .future-light-figcap { background: linear-gradient(90deg, #FFB020, #FF7A59); }
+.future-light-zoomtag {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #FFFFFF;
+  background: rgba(15, 18, 40, 0.72);
+  box-shadow: 0 1px 4px rgba(10, 12, 30, 0.3);
+}
+.future-light-fig:active .future-light-zoomtag { background: rgba(15, 18, 40, 0.92); }
+
+/* ---------- 확대(zoom) 모드 — 한 장 전체 화면 ---------- */
+.future-light-card.is-zoom {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 12px);
+  max-height: calc(100dvh - 12px);
+}
+.future-zoom-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px 0;
+}
+.future-zoom-topline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex: none;
+}
+.future-zoom-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.future-zoom-phase-label {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.5;
+  white-space: nowrap;
+  color: #FFFFFF;
+}
+.future-zoom-phase-label.is-normal { background: #3A4866; }
+.future-zoom-phase-label.is-after { background: linear-gradient(90deg, #FFB020, #FF7A59); }
+.future-zoom-switch {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--track);
+}
+.future-zoom-phase {
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.future-zoom-phase.selected { background: var(--card); color: var(--ink); box-shadow: 0 1px 4px rgba(15, 18, 40, 0.18); }
+.future-zoom-phase.is-after.selected { background: linear-gradient(90deg, #FFB020, #FF7A59); color: #FFFFFF; }
+.future-zoom-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 38%, #2B3358 0%, #141933 72%);
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+.future-zoom-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: transparent;
+}
+.future-zoom-img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.future-zoom-scroll.is-zoomed { display: block; }
+.future-zoom-canvas.is-zoomed {
+  display: block;
+  width: max-content;
+  height: auto;
+  min-width: 100%;
+  min-height: 100%;
+  cursor: zoom-out;
+}
+.future-zoom-canvas.is-zoomed .future-zoom-img {
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+  flex: none;
+}
+.future-zoom-canvas .future-light-miss {
+  position: static;
+  display: none;
+  color: rgba(255, 255, 255, 0.92);
+}
+.future-zoom-canvas.is-fallback { width: 100%; height: 100%; cursor: default; }
+.future-zoom-canvas.is-fallback .future-light-miss { display: block; }
+.future-zoom-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 2px;
+  min-width: 0;
+}
+.future-zoom-name-caption {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 900;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.future-zoom-hint {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sub);
+  white-space: nowrap;
+}
+.future-light-card.is-zoom .modal-actions { padding: 8px 12px 10px; }
+.future-light-card.is-zoom .future-light-close { flex: none; }
+
+@media (min-width: 900px) {
+  .future-light-layer { padding: 24px; }
+  .future-light-card { max-width: 1120px; }
+  .future-light-card.is-zoom {
+    max-width: 1120px;
+    height: calc(100dvh - 48px);
+    max-height: calc(100dvh - 48px);
+  }
+  .future-light-body { grid-template-columns: 1fr 1fr; }
+  .future-event-4star .future-pickup-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
+}
+
+/* ---------- 한섭 공식 예정 이벤트 행 — ★4 미니 카드(한 장 + 이름 + ★4) ---------- */
+.future-event-4star.is-compact { margin-top: 4px; padding-top: 7px; }
+.future-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+  gap: 5px;
+}
+.future-mini-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 4px 2px 3px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(245, 166, 35, 0.92);
+  background: linear-gradient(180deg, #FFF8E3, var(--card) 82%);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 2px 6px rgba(245, 166, 35, 0.16);
+  transition: transform 0.12s ease;
+}
+html[data-theme="dark"] .future-mini-card {
+  background: linear-gradient(180deg, rgba(255, 190, 60, 0.18), var(--card) 82%);
+  border-color: #FFC24A;
+}
+.future-mini-card:active { transform: scale(0.96); }
+.future-mini-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.future-mini-card.is-noart { cursor: default; }
+.future-mini-face {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--char-color, #8A94AD);
+  color: var(--char-ink, #FFFFFF);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 800;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.95), 0 2px 6px rgba(15, 18, 40, 0.22);
+}
+.future-mini-face.is-after { box-shadow: 0 0 0 2px #FFC24A, 0 2px 8px rgba(255, 150, 40, 0.38); }
+.future-mini-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+  line-height: 1.25;
+}
+.future-mini-name {
+  min-width: 0;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.future-mini-card .future-star4-mark { font-size: 8.5px; padding: 0 3px; flex: none; }
